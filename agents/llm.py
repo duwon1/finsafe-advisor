@@ -1,0 +1,66 @@
+"""LLM 호출 인터페이스. 테스트는 FakeLLM, 실제 실행은 OllamaLLM."""
+import os
+from typing import Protocol, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+T = TypeVar("T", bound=BaseModel)
+
+DEFAULT_MODEL = "qwen3.5:9b"
+
+
+class LLMOutputError(Exception):
+    """LLM 답이 JSON이 아니거나 형식이 맞지 않다."""
+
+
+class LLM(Protocol):
+    def chat_json(self, system: str, user: str, schema: type[T]) -> T: ...
+
+
+class FakeLLM:
+    """미리 정한 응답을 순서대로 schema로 검증해 돌려준다."""
+
+    def __init__(self, responses: list[BaseModel | dict | str]):
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+
+    def chat_json(self, system: str, user: str, schema: type[T]) -> T:
+        self.calls.append({"system": system, "user": user, "schema": schema})
+        assert self.responses, "FakeLLM 응답이 바닥났습니다"
+        response = self.responses.pop(0)
+        try:
+            if isinstance(response, str):
+                return schema.model_validate_json(response)
+            if isinstance(response, dict):
+                return schema.model_validate(response)
+            return schema.model_validate(response.model_dump())
+        except ValidationError as e:
+            raise LLMOutputError(str(e)) from e
+
+
+class OllamaLLM:
+    def __init__(self, model: str | None = None, host: str | None = None,
+                 temperature: float = 0.0, client=None):
+        self.model = model or os.environ.get("OLLAMA_MODEL") or DEFAULT_MODEL
+        self.temperature = temperature
+        if client is None:
+            import ollama
+            client = ollama.Client(host=host)
+        self.client = client
+
+    def chat_json(self, system: str, user: str, schema: type[T]) -> T:
+        error: ValidationError | None = None
+        for _ in range(2):
+            response = self.client.chat(
+                model=self.model,
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}],
+                format=schema.model_json_schema(),
+                think=False,
+                options={"temperature": self.temperature},
+            )
+            try:
+                return schema.model_validate_json(response.message.content)
+            except ValidationError as e:
+                error = e
+        raise LLMOutputError(str(error)) from error
