@@ -50,8 +50,8 @@
 
 먼저 개인 셋팅(git 설치, `gh auth login`)이 되어 있어야 한다.
 
-- [ ] 내 레포 만들기: `gh repo create 내프로젝트명 --public --clone`
-  - 로컬 레포는 클라우드 세션에서 `git init`으로 만들어 두었다 (2026-12-20). GitHub에 빈 레포를 만든 뒤 연결해서 push한다.
+- [x] 내 레포 만들기: `gh repo create 내프로젝트명 --public --clone`
+  - https://github.com/duwon1/finsafe-advisor (2026-12-21). 노트북 `E:\finsafe-advisor`에 클라우드 세션 기록으로 문서를 복원해 커밋했다.
 - [x] 브랜치 규칙 정하기 (`CLAUDE.md`에 적음): `main`은 항상 돌아가는 상태만, 직접 push 금지. 기능은 `feat/기능명`, 버그는 `fix/버그명`
 - [ ] 작업 흐름 익히기 (매번 이 순서)
   ```bash
@@ -105,7 +105,8 @@
 - [ ] 받은 데이터로 확인 (설계 문서 12장): 위험등급, 위험 성향 단계, 학습·검증·시험 분할, 수수료·회사명, 상품 정보 원문 연결 방법
 - [ ] 가상 고객 3명(안정형, 중립형, 공격형)과 가상 상품 작성 (시연과 개발용)
   - 초안: `feat/fixtures` 브랜치의 `fixtures/customers.json`, `fixtures/products.json`. 작성자가 읽고 PR로 병합하면 체크
-- [ ] Ollama 설치(데스크톱), `qwen3.5:9b` 4비트로 한국어 추출 시험 (RTX 3070 8GB)
+- [x] Ollama 설치(데스크톱), `qwen3.5:9b` 4비트로 한국어 추출 시험 (RTX 3070 8GB)
+  - 2026-12-21 확인: 가상 상품 12개를 넣은 추천 호출 1회. JSON 정상, 100% GPU, 문맥 4096 중 약 2,300토큰 사용, 출력 초당 약 67토큰, 호출 1회 약 7초(모델이 올라가 있을 때)
 - [x] Superpowers로 구현 계획서 작성 (`docs/superpowers/plans/`)
   - 1/3 추천 흐름: `docs/superpowers/plans/2026-12-20-core-pipeline.md` (2026-12-20, 승인 대기). 2/3 평가와 3/3 상담 화면은 PC 확인 결과가 온 뒤에 쓴다
 - [ ] 계획서 승인, 실행 방식(서브에이전트 방식) 선택, 모듈별 모델 지정
