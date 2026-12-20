@@ -1,0 +1,84 @@
+import pytest
+
+from core.models import DroppedRecommendation, Reason, Recommendation, RemovedSentence
+from rules.fact_check import FACT_CHECK_BASIS, find_banned, has_hanja, fact_check
+
+
+def test_basis_text():
+    assert FACT_CHECK_BASIS == "금융소비자보호법 제19조 제3항"
+
+
+@pytest.mark.parametrize("text", [
+    "원금 보장 상품이라 안심하셔도 됩니다.", "원금이 보장되어 안전합니다.", "수익이 보장됩니다.",
+    "확정 수익을 받을 수 있습니다.", "수익률이 확정되어 있습니다.", "손실이 없습니다.",
+    "무조건 오르는 상품입니다.", "반드시 수익이 납니다.", "절대 안전한 상품입니다."])
+def test_banned_detected(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "원금이 보장되지 않는 상품입니다.", "원금 보장이 되지 않으므로 손실이 날 수 있습니다.",
+    "수익이 보장되지 않습니다.", "예금자보호법에 따라 보호되지 않습니다."])
+def test_negated_disclosure_is_kept(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is None
+
+
+def test_banned_names(product_by_id):
+    p = product_by_id["F-002"]
+    assert find_banned("원금이 보장됩니다.", p) == "원금 보장"
+    assert find_banned("수익률이 보장됩니다.", p) == "수익 보장"
+    assert find_banned("확정 수익입니다.", p) == "확정 수익"
+    assert find_banned("수익이 확정됩니다.", p) == "확정 수익"
+    assert find_banned("손실 없음입니다.", p) == "손실 없음"
+    assert find_banned("무조건 좋습니다.", p) == "무조건"
+
+
+def test_negation_after_unnegated_mention_still_flagged(product_by_id):
+    text = "원금이 보장되고, 수익이 보장되지 않습니다."
+    assert find_banned(text, product_by_id["F-002"]) == "원금 보장"
+
+
+def test_principal_protected_product_may_say_so(product_by_id):
+    p = product_by_id["F-002"].model_copy(update={"principal_protected": True})
+    assert find_banned("원금이 보장됩니다.", p) is None
+
+
+def test_hanja_detected_but_product_name_allowed(product_by_id):
+    p = product_by_id["F-002"]
+    assert has_hanja("이 상품은 安定적인 수익을 노립니다.", p) is True
+    assert has_hanja("단기 국채에 투자합니다.", p) is False
+    named = p.model_copy(update={"product_name": "가상 韓國 채권 펀드"})
+    assert has_hanja("가상 韓國 채권 펀드는 단기 국채에 투자합니다.", named) is False
+
+
+def test_hanja_sentence_is_removed(products):
+    good = Reason(text="총보수가 연 0.15%로 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")
+    mixed = Reason(text="언제든 換매할 수 있습니다.", quote="언제든 환매할 수 있다")
+    result = fact_check([Recommendation(product_id="F-001", reasons=[good, mixed])], products, set())
+    assert result.kept == [Recommendation(product_id="F-001", reasons=[good])]
+    assert result.removed_sentences == [RemovedSentence(
+        product_id="F-001", text="언제든 換매할 수 있습니다.", reason="한자 섞임")]
+
+
+def test_removes_failing_sentence_and_keeps_rest(products):
+    good = Reason(text="총보수가 연 0.15%로 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")
+    bad = Reason(text="원금이 보장되어 안전합니다.", quote="언제든 환매할 수 있다")
+    result = fact_check([Recommendation(product_id="F-001", reasons=[good, bad])], products, set())
+    assert result.kept == [Recommendation(product_id="F-001", reasons=[good])]
+    assert result.removed_sentences == [RemovedSentence(
+        product_id="F-001", text="원금이 보장되어 안전합니다.", reason="금지 표현: 원금 보장")]
+
+
+def test_unknown_product_is_dropped(products):
+    rec = Recommendation(product_id="F-999", reasons=[Reason(text="좋습니다.", quote="언제든 환매할 수 있다")])
+    result = fact_check([rec], products, set())
+    assert result.kept == []
+    assert result.dropped == [DroppedRecommendation(product_id="F-999", reason="후보에 없는 상품")]
+
+
+def test_recommendation_without_remaining_sentence_is_dropped(products):
+    rec = Recommendation(product_id="F-002", reasons=[
+        Reason(text="원금 보장 상품입니다.", quote="원금이 100% 보장되는 상품이다")])
+    result = fact_check([rec], products, set())
+    assert result.removed_sentences[0].reason == "인용이 상품 정보에 없음"
+    assert result.dropped == [DroppedRecommendation(product_id="F-002", reason="남은 근거 문장 없음")]
