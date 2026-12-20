@@ -1,7 +1,7 @@
 import pytest
 
 from core.models import DroppedRecommendation, Reason, Recommendation, RemovedSentence
-from rules.fact_check import FACT_CHECK_BASIS, find_banned, has_hanja, fact_check
+from rules.fact_check import FACT_CHECK_BASIS, check_numbers, find_banned, has_hanja, fact_check
 
 
 def test_basis_text():
@@ -23,6 +23,23 @@ def test_banned_detected(text, product_by_id):
     "원금 보장이 안 됩니다.", "원금 보장 안됩니다.", "원금이 보장이 안 돼요."])
 def test_negated_disclosure_is_kept(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is None
+
+
+@pytest.mark.parametrize("text", [
+    "손실이 없다고 보장할 수 없습니다.", "원금 보장 상품이 아닙니다.", "예금처럼 원금이 보장되는 상품은 아닙니다.",
+    "원금을 보장하지 못합니다.", "원금이 보장된다고 할 수 없습니다.", "수익이 확정되지 않습니다.",
+    "수익률이 확정되어 있지 않습니다.", "무조건 수익이 나는 것은 아닙니다.", "절대 안전한 상품은 아닙니다.",
+    "반드시 수익이 나는 것은 아닙니다."])
+def test_other_negated_disclosures_are_kept(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is None
+
+
+@pytest.mark.parametrize("text", [
+    "원금 손실이 전혀 없습니다.", "확정된 수익을 받을 수 있습니다.", "절대로 안전합니다.", "원금이 전액 보장됩니다.",
+    "원금 보장, 걱정 없습니다.", "손실 걱정이 없습니다.", "원금이 보장되고, 수익이 보장되지 않습니다.",
+    "원금이 보장되므로 걱정하지 않으셔도 됩니다."])
+def test_more_banned_forms_detected(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is not None
 
 
 def test_banned_names(product_by_id):
@@ -84,3 +101,13 @@ def test_recommendation_without_remaining_sentence_is_dropped(products):
     result = fact_check([rec], products, set())
     assert result.removed_sentences[0].reason == "인용이 상품 정보에 없음"
     assert result.dropped == [DroppedRecommendation(product_id="F-002", reason="남은 근거 문장 없음")]
+
+
+def test_candidate_product_ids_are_not_numbers(products, product_by_id):
+    # 「F-002」의 2는 상품 정보의 숫자가 아니라 흐름이 프롬프트에 넣은 후보 ID다
+    compare = Reason(text="F-002보다 보수가 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")
+    result = fact_check([Recommendation(product_id="F-001", reasons=[compare])], products, set())
+    assert result.kept == [Recommendation(product_id="F-001", reasons=[compare])]
+    f001 = product_by_id["F-001"]
+    assert check_numbers("2가지 장점이 있습니다.", f001, set(), product_ids=["F-001", "F-002"]) == (
+        "숫자가 상품 정보와 다름: 2")

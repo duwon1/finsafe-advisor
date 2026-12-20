@@ -70,3 +70,14 @@ def test_invented_or_excluded_products_never_reach_the_customer(customer_by_id, 
 def test_unreadable_llm_output_ends_with_error(customer_by_id, products):
     result = consult(customer_by_id["C-A"], A_QUESTION, products, FakeLLM(["not json"]))
     assert (result.status, result.message) == ("오류", ERROR_MESSAGE)
+
+
+def test_customer_age_in_reason_is_not_a_wrong_number(customer_by_id, products):
+    # 「60대」는 흐름이 추천 프롬프트에 넣은 고객 나이다. F-001 설명에는 60이 없다.
+    age = {"text": "60대 고객님께 맞습니다.", "quote": "총보수는 연 0.15%이며 환매수수료는 없다"}
+    llm = FakeLLM([A_CONDITIONS, {"recommendations": [{"product_id": "F-001", "reasons": [age]}]}])
+    result = consult(customer_by_id["C-A"], A_QUESTION, products, llm)
+    assert result.status == "추천"
+    assert result.removed_sentences == []
+    assert [r.text for r in result.recommendations[0].reasons] == ["60대 고객님께 맞습니다."]
+

@@ -26,7 +26,7 @@ from core.models import (
     RemovedSentence,
     Status,
 )
-from rules.fact_check import FACT_CHECK_BASIS, fact_check
+from rules.fact_check import FACT_CHECK_BASIS, extract_numbers, fact_check
 from rules.suitability import SUITABILITY_BASIS, check_suitability
 
 DIAGNOSIS_MESSAGE = "투자성향 진단 결과가 없어 추천할 수 없습니다. 먼저 투자성향 진단을 받아 주세요."
@@ -107,7 +107,9 @@ def build_graph(llm: LLM):
         return {"selected": selected}
 
     def verify(state: FlowState) -> dict:
-        numbers = condition_numbers(state["question"], state["conditions"])
+        # 고객 나이("60대")도 흐름이 추천 프롬프트에 넣은 값이라 틀린 숫자가 아니다
+        numbers = (condition_numbers(state["question"], state["conditions"])
+                   | set(extract_numbers(state["customer"].age)))
         result = fact_check(state["selected"], state["allowed"], numbers)
         state["log"].add(
             STEP_FACT,
