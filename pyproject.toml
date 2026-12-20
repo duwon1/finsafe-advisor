@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finrec"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2",
+    "langgraph>=1.0",
+    "ollama>=0.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["core", "rules", "agents", "app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["ollama: 실제 Ollama 서버가 필요한 테스트"]
