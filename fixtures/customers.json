@@ -1,0 +1,70 @@
+[
+  {
+    "customer_id": "C-A",
+    "label": "가상 고객 A",
+    "gender": "여성",
+    "age": "60대",
+    "job": "은퇴",
+    "risk_type": "안정형",
+    "demo_questions": [
+      {
+        "scenario": "정상 추천",
+        "question": "퇴직금 중 3천만 원을 3년 정도 안전하게 굴리고 싶어요. 원금을 잃는 건 피하고 싶습니다."
+      },
+      {
+        "scenario": "적합성 차단",
+        "question": "요즘 주식이 좋다던데 주식형 펀드 넣어 줘요."
+      }
+    ]
+  },
+  {
+    "customer_id": "C-B",
+    "label": "가상 고객 B",
+    "gender": "남성",
+    "age": "40대",
+    "job": "회사원",
+    "risk_type": "위험중립형",
+    "demo_questions": [
+      {
+        "scenario": "정상 추천",
+        "question": "아이 대학 등록금으로 5년 뒤에 쓸 5천만 원을 모으려고 합니다. 예금보다는 조금 더 벌고 싶어요."
+      },
+      {
+        "scenario": "적합성 차단",
+        "question": "레버리지 펀드로 빨리 불리는 건 어떤가요?"
+      }
+    ]
+  },
+  {
+    "customer_id": "C-C",
+    "label": "가상 고객 C",
+    "gender": "남성",
+    "age": "30대",
+    "job": "개발자",
+    "risk_type": "공격투자형",
+    "demo_questions": [
+      {
+        "scenario": "정상 추천",
+        "question": "여유 자금 1천만 원을 10년 이상 묻어 두려고 합니다. 변동이 커도 괜찮으니 수익이 높은 쪽으로 추천해 주세요."
+      },
+      {
+        "scenario": "조건 부족 (추가 질문)",
+        "question": "괜찮은 펀드 하나 추천해 주세요."
+      }
+    ]
+  },
+  {
+    "customer_id": "C-D",
+    "label": "가상 고객 D (개발용: 투자성향 미진단)",
+    "gender": "여성",
+    "age": "20대",
+    "job": "대학원생",
+    "risk_type": null,
+    "demo_questions": [
+      {
+        "scenario": "추천 보류 (투자성향 진단 요청)",
+        "question": "매달 30만 원씩 2년 동안 넣을 만한 상품이 있을까요?"
+      }
+    ]
+  }
+]
