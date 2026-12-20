@@ -1,0 +1,37 @@
+from agents.extractor import (
+    EXTRACT_SYSTEM_PROMPT,
+    FOLLOW_UP_MESSAGE,
+    condition_numbers,
+    extract_conditions,
+    needs_more_info,
+)
+from agents.llm import FakeLLM
+from core.models import Conditions
+
+
+def test_extract_conditions_sends_question_and_returns_conditions():
+    llm = FakeLLM([{"purpose": "노후 자금", "period_months": 36, "amount_won": 30000000}])
+    result = extract_conditions("퇴직금 3천만 원을 3년 굴리고 싶어요", llm)
+    assert result == Conditions(purpose="노후 자금", period_months=36, amount_won=30000000)
+    assert "퇴직금 3천만 원을 3년 굴리고 싶어요" in llm.calls[0]["user"]
+    assert llm.calls[0]["system"] == EXTRACT_SYSTEM_PROMPT
+    assert llm.calls[0]["schema"] is Conditions
+
+
+def test_needs_more_info_only_when_all_missing():
+    assert needs_more_info(Conditions())
+    assert not needs_more_info(Conditions(period_months=12))
+
+
+def test_condition_numbers():
+    numbers = condition_numbers("3천만 원을 3년", Conditions(period_months=36, amount_won=30000000))
+    assert numbers == {"3", "36", "30000000", "3000"}
+
+
+def test_condition_numbers_skips_missing_and_indivisible_values():
+    assert condition_numbers("", Conditions(period_months=18, amount_won=15000)) == {"18", "15000"}
+    assert condition_numbers("", Conditions()) == set()
+
+
+def test_follow_up_message_text():
+    assert FOLLOW_UP_MESSAGE == "추천을 위해 투자 목적, 투자 기간, 투자 금액 중 아시는 것을 알려 주세요."
