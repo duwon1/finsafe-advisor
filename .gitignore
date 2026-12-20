@@ -1,0 +1,43 @@
+# 비밀 키
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# AI Hub 데이터: 레포 밖에 두는 것이 원칙이고, 실수로 안에 두어도 올라가지 않게 막는다
+data/
+aihub/
+*.zip
+*.tar
+*.tar.gz
+
+# 평가 결과 원본 (레코드 단위 출력에 데이터 내용이 섞인다). 집계 숫자만 docs/에 옮겨 커밋한다
+eval/results/
+eval/outputs/
+logs/
+*.jsonl
+
+# 모델 파일
+models/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+
+# Superpowers 작업 기록 (지워지기 전에 요약을 docs/process/로 옮긴다)
+.superpowers/
+
+# 편집기, OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
