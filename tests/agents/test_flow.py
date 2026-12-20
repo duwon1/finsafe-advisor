@@ -81,3 +81,10 @@ def test_customer_age_in_reason_is_not_a_wrong_number(customer_by_id, products):
     assert result.removed_sentences == []
     assert [r.text for r in result.recommendations[0].reasons] == ["60대 고객님께 맞습니다."]
 
+
+def test_unreadable_recommender_output_ends_with_error(customer_by_id, products):
+    result = consult(customer_by_id["C-A"], A_QUESTION, products, FakeLLM([A_CONDITIONS, "not json"]))
+    assert (result.status, result.message) == ("오류", ERROR_MESSAGE)
+    last = result.log["entries"][-1]
+    assert (last["step"], last["result"]) == ("추천 선택", "오류")
+    assert result.log["approval"] is None

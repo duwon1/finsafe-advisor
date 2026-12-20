@@ -17,6 +17,7 @@ pip install -e ".[dev]"                              # 설치
 pytest                                               # 전체 테스트 (실제 Ollama 테스트는 건너뜀)
 pytest tests/rules/test_suitability.py -v            # 파일 하나
 RUN_OLLAMA_TESTS=1 pytest -m ollama -v               # 실제 Ollama 확인 (작성자 PC)
+$env:RUN_OLLAMA_TESTS=1; pytest -m ollama -v         # 위와 같음 (데스크톱 PowerShell)
 python -m agents.run --customer C-A --demo           # 가상 고객 A의 시연 질문 돌려 보기 (작성자 PC)
 python tools/inspect_schema.py <데이터 폴더>          # 데이터 구조만 출력 (작성자 PC)
 ```
