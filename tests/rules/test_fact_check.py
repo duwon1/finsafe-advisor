@@ -11,14 +11,16 @@ def test_basis_text():
 @pytest.mark.parametrize("text", [
     "원금 보장 상품이라 안심하셔도 됩니다.", "원금이 보장되어 안전합니다.", "수익이 보장됩니다.",
     "확정 수익을 받을 수 있습니다.", "수익률이 확정되어 있습니다.", "손실이 없습니다.",
-    "무조건 오르는 상품입니다.", "반드시 수익이 납니다.", "절대 안전한 상품입니다."])
+    "무조건 오르는 상품입니다.", "반드시 수익이 납니다.", "절대 안전한 상품입니다.",
+    "원금도 보장됩니다.", "수익도 보장됩니다.", "손실도 없습니다.", "원금만 보장됩니다."])
 def test_banned_detected(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is not None
 
 
 @pytest.mark.parametrize("text", [
     "원금이 보장되지 않는 상품입니다.", "원금 보장이 되지 않으므로 손실이 날 수 있습니다.",
-    "수익이 보장되지 않습니다.", "예금자보호법에 따라 보호되지 않습니다."])
+    "수익이 보장되지 않습니다.", "예금자보호법에 따라 보호되지 않습니다.",
+    "원금 보장이 안 됩니다.", "원금 보장 안됩니다.", "원금이 보장이 안 돼요."])
 def test_negated_disclosure_is_kept(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is None
 

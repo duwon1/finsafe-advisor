@@ -51,8 +51,8 @@ FACT_CHECK_BASIS = "금융소비자보호법 제19조 제3항"
 
 # 출처: 금융소비자보호법 제19조 제3항 — "불확실한 사항에 대하여 단정적 판단을 제공하거나
 # 확실하다고 오인하게 할 소지가 있는 내용"을 알리는 것을 금지한다.
-# 조사(이/은/을/가)와 띄어쓰기가 달라도 잡는다. 목록 순서대로 처음 걸린 이름을 돌려준다.
-_PARTICLE = r"\s*(?:[이은을가]\s*)?"
+# 조사(이/은/을/가/도/만/까지)와 띄어쓰기가 달라도 잡는다. 목록 순서대로 처음 걸린 이름을 돌려준다.
+_PARTICLE = r"\s*(?:(?:[이은을가도만]|까지)\s*)?"
 _BANNED: list[tuple[str, re.Pattern[str]]] = [
     ("원금 보장", re.compile(rf"원금{_PARTICLE}보장")),
     ("수익 보장", re.compile(rf"수익(?:률)?{_PARTICLE}보장")),
@@ -63,7 +63,7 @@ _BANNED: list[tuple[str, re.Pattern[str]]] = [
     ("절대 안전", re.compile(r"절대\s*안전")),
 ]
 # 부정형 위험 고지("원금이 보장되지 않습니다")는 금지 표현이 아니다.
-_NEGATION_RE = re.compile(r"않|없|안 되")
+_NEGATION_RE = re.compile("않|없|안\\s*[\ub3fc-\ub433]")
 _NEGATION_WINDOW = 6
 _GUARANTEE_NAMES = {"원금 보장", "수익 보장"}
 
