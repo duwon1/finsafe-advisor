@@ -1,0 +1,25 @@
+from agents.flow import DIAGNOSIS_MESSAGE
+from agents.run import format_result, main
+from core.models import ConsultResult, Exclusion, Reason, Recommendation, RemovedSentence
+
+
+def test_format_result_shows_every_part(products):
+    result = ConsultResult(
+        status="추천", customer_id="C-A", question="q",
+        exclusions=[Exclusion(product_id="F-008", product_name="가상 누리 코리아성장 증권투자신탁[주식]",
+                              reason="상품 위험 2등급, 안정형 허용 범위(6등급) 밖", basis="금융소비자보호법 제17조 제3항")],
+        recommendations=[Recommendation(product_id="F-001", reasons=[
+            Reason(text="총보수가 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")])],
+        removed_sentences=[RemovedSentence(product_id="F-001", text="원금이 보장되어 안전합니다.", reason="금지 표현: 원금 보장")])
+    text = format_result(result, products)
+    assert "⛔ 제외: 가상 누리 코리아성장 증권투자신탁[주식] (상품 위험 2등급, 안정형 허용 범위(6등급) 밖)" in text
+    assert "추천: 가상 한빛 개인 MMF" in text
+    assert '근거: "총보수는 연 0.15%이며 환매수수료는 없다"' in text
+    assert "✂ 지운 문장: 원금이 보장되어 안전합니다. (금지 표현: 원금 보장)" in text
+
+
+def test_main_saves_decision_log(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
+    assert main(["--customer", "C-D", "--question", "추천해 주세요"]) == 0
+    assert DIAGNOSIS_MESSAGE in capsys.readouterr().out
+    assert len(list(tmp_path.glob("*.json"))) == 1

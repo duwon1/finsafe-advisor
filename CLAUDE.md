@@ -13,10 +13,13 @@ Python, FastAPI, LangGraph, Gradio, Ollama(데스크톱 RTX 3070의 로컬 Qwen3
 ## 명령
 
 ```bash
-python tools/inspect_schema.py <데이터 폴더>   # 데이터 구조(필드 이름, 집계)만 출력. 작성자 PC에서 돌린다
+pip install -e ".[dev]"                              # 설치
+pytest                                               # 전체 테스트 (실제 Ollama 테스트는 건너뜀)
+pytest tests/rules/test_suitability.py -v            # 파일 하나
+RUN_OLLAMA_TESTS=1 pytest -m ollama -v               # 실제 Ollama 확인 (작성자 PC)
+python -m agents.run --customer C-A --demo           # 가상 고객 A의 시연 질문 돌려 보기 (작성자 PC)
+python tools/inspect_schema.py <데이터 폴더>          # 데이터 구조만 출력 (작성자 PC)
 ```
-
-구현 코드와 테스트는 아직 없다. 생기면 설치, 전체 테스트, 테스트 파일 하나 실행, 서버 실행, 평가 실행 명령을 이 절에 적는다.
 
 ## 구조
 
@@ -27,7 +30,7 @@ python tools/inspect_schema.py <데이터 폴더>   # 데이터 구조(필드 �
 - 적합성 검사가 추천보다 먼저 돌고, 추천 LLM은 검사를 통과한 후보만 받는다. 기준선 A(LLM 단독)는 모든 후보를 받는다.
 - LLM은 Ollama 로컬 모델이다. 판단 기록은 JSON 파일로 저장한다.
 - AI Hub 데이터는 레포 밖에 있고, 코드는 환경 변수 `AIHUB_DATA_DIR`의 경로에서 읽는다. 개발과 테스트는 `fixtures/`의 가상 고객과 가상 상품으로 한다.
-- 계획된 폴더: `rules/`(적합성, 사실 검증), `agents/`(추출, 추천, 흐름), `eval/`(평가셋, 지표, 기준선), `app/`(기록, 서버, 화면). 계획서가 승인되면 만든다.
+- 폴더: `core/`(모델, 가상 데이터 읽기), `rules/`(적합성, 사실 검증), `agents/`(추출, 추천, 흐름, 실행 명령), `app/`(판단 기록). `eval/`(평가셋, 지표, 기준선)과 서버, 화면은 2/3, 3/3 계획서에서 만든다.
 
 ## 작업 방식
 
