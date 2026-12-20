@@ -105,7 +105,7 @@
 - [ ] 받은 데이터로 확인 (설계 문서 12장): 위험등급, 위험 성향 단계, 학습·검증·시험 분할, 수수료·회사명, 상품 정보 원문 연결 방법
 - [ ] 가상 고객 3명(안정형, 중립형, 공격형)과 가상 상품 작성 (시연과 개발용)
   - 초안: `feat/fixtures` 브랜치의 `fixtures/customers.json`, `fixtures/products.json`. 작성자가 읽고 PR로 병합하면 체크
-- [ ] Ollama 설치, 7~8B 모델 4비트로 한국어 추출 시험 (RTX 3070 8GB)
+- [ ] Ollama 설치(데스크톱), `qwen3.5:9b` 4비트로 한국어 추출 시험 (RTX 3070 8GB)
 - [x] Superpowers로 구현 계획서 작성 (`docs/superpowers/plans/`)
   - 1/3 추천 흐름: `docs/superpowers/plans/2026-12-20-core-pipeline.md` (2026-12-20, 승인 대기). 2/3 평가와 3/3 상담 화면은 PC 확인 결과가 온 뒤에 쓴다
 - [ ] 계획서 승인, 실행 방식(서브에이전트 방식) 선택, 모듈별 모델 지정

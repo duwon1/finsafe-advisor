@@ -21,7 +21,7 @@
 - Python 3.11 이상. 이 계획서의 의존성은 `pydantic>=2`, `langgraph>=1.0`, `ollama>=0.6`, 개발용 `pytest>=8`뿐이다. FastAPI와 Gradio는 3/3 계획서에서 넣는다.
 - 테스트는 실제 Ollama를 부르지 않는다. 실제 호출 테스트는 `@pytest.mark.ollama`를 달고, 환경 변수 `RUN_OLLAMA_TESTS=1`일 때만 돈다.
 - 개발과 테스트 데이터는 `fixtures/`뿐이다. 이 계획서에는 AI Hub 데이터를 읽는 코드가 없다 (설계 8장).
-- LLM은 Ollama 로컬 모델이다. 기본 모델 이름은 `qwen2.5:7b`(Ollama 기본 4비트)이고 환경 변수 `OLLAMA_MODEL`로 바꾼다 (설계 9장).
+- LLM은 Ollama 로컬 모델이다. 기본 모델 이름은 `qwen3.5:9b`(Ollama 기본 4비트, 생각 모드 끔)이고 환경 변수 `OLLAMA_MODEL`로 바꾼다 (설계 9장).
 - 적합성 제외의 근거 문구는 `"금융소비자보호법 제17조 제3항"`, 사실 검증 금지 표현의 근거는 `"금융소비자보호법 제19조 제3항"`이다.
 - 적합성 대응표와 금지 표현 목록에는 출처를 코드 주석으로 적는다.
 - 사람이 보는 문구(제외 사유, 안내 메시지, 기록)는 한국어다.
@@ -42,7 +42,7 @@
 
 Claude의 작업과 서로 기다리지 않는다. 결과는 2/3 평가 계획서를 쓰는 데 필요하므로 **12/22까지** Claude에게 알려 준다.
 
-- [ ] Ollama 설치, `ollama pull qwen2.5:7b`, `ollama run qwen2.5:7b "안녕하세요"`로 한국어 응답 확인
+- [ ] 데스크톱에 Ollama 설치, `ollama pull qwen3.5:9b`, `ollama run qwen3.5:9b "안녕하세요"`로 한국어 응답 확인
 - [ ] **기준선 B 확인 (먼저 한다):** AI Hub 「AI 모델 다운로드」로 받은 파일이 전체 모델인지 LoRA 어댑터인지, 파일 형식(safetensors, GGUF 등)과 크기를 확인한다. RTX 3070(8GB)에서 4비트로 불러와 질문 하나에 답하는지 시험한다. 되면 걸린 시간, 안 되면 오류 메시지를 알려 준다.
 - [ ] AI Hub 데이터를 받았으면 `python tools/inspect_schema.py <데이터 폴더>` 출력을 붙여 준다(필드 이름과 집계만 나온다).
 
@@ -235,8 +235,9 @@ def test_digits_in_product_name_are_ignored():
 - Produces:
   - `FACT_CHECK_BASIS = "금융소비자보호법 제19조 제3항"`
   - `find_banned(text: str, product: Product) -> str | None`: 걸린 금지 표현의 이름. 이름은 `"원금 보장"`, `"수익 보장"`, `"확정 수익"`, `"손실 없음"`, `"무조건"`, `"반드시 수익"`, `"절대 안전"`. `원금 보장`과 `수익 보장`은 `보장` 뒤 6글자 안에 `않`, `없`, `안 되`가 있으면(부정형 위험 고지) 걸지 않는다. 조사와 띄어쓰기가 달라도 잡는다(`원금이 보장`, `수익률이 확정`). `product.principal_protected`가 `True`면 `"원금 보장"`은 걸지 않는다.
+  - `has_hanja(text: str, product: Product) -> bool`: `text`에서 `product.product_name`을 지운 뒤 한자(유니코드 U+3400~U+4DBF, U+4E00~U+9FFF, U+F900~U+FAFF)가 남으면 `True`. 모델이 중국어를 섞는 경우를 막는다(설계 5장, 작성자 결정 2026-12-21).
   - `FactCheckResult(kept: list[Recommendation], removed_sentences: list[RemovedSentence], dropped: list[DroppedRecommendation])` (pydantic)
-  - `fact_check(recommendations: list[Recommendation], products: list[Product], allowed_numbers: set[str]) -> FactCheckResult`: `products`에 없는 ID는 `"후보에 없는 상품"`으로 뺀다. 이유 문장마다 인용 → 숫자 → 금지 표현(`text`만) 순으로 보고, 처음 걸린 사유로 그 문장을 지운다(금지 표현은 `f"금지 표현: {이름}"`). 남은 문장이 없는 추천은 `"남은 근거 문장 없음"`으로 뺀다.
+  - `fact_check(recommendations: list[Recommendation], products: list[Product], allowed_numbers: set[str]) -> FactCheckResult`: `products`에 없는 ID는 `"후보에 없는 상품"`으로 뺀다. 이유 문장마다 인용 → 숫자 → 금지 표현(`text`만) → 한자(`text`만) 순으로 보고, 처음 걸린 사유로 그 문장을 지운다(금지 표현은 `f"금지 표현: {이름}"`, 한자는 `"한자 섞임"`). 남은 문장이 없는 추천은 `"남은 근거 문장 없음"`으로 뺀다.
 
 - [ ] **Step 1: 실패하는 테스트 작성**
 
@@ -257,6 +258,21 @@ def test_negated_disclosure_is_kept(text, product_by_id):
 def test_principal_protected_product_may_say_so(product_by_id):
     p = product_by_id["F-002"].model_copy(update={"principal_protected": True})
     assert find_banned("원금이 보장됩니다.", p) is None
+
+def test_hanja_detected_but_product_name_allowed(product_by_id):
+    p = product_by_id["F-002"]
+    assert has_hanja("이 상품은 安定적인 수익을 노립니다.", p) is True
+    assert has_hanja("단기 국채에 투자합니다.", p) is False
+    named = p.model_copy(update={"product_name": "가상 韓國 채권 펀드"})
+    assert has_hanja("가상 韓國 채권 펀드는 단기 국채에 투자합니다.", named) is False
+
+def test_hanja_sentence_is_removed(products):
+    good = Reason(text="총보수가 연 0.15%로 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")
+    mixed = Reason(text="언제든 換매할 수 있습니다.", quote="언제든 환매할 수 있다")
+    result = fact_check([Recommendation(product_id="F-001", reasons=[good, mixed])], products, set())
+    assert result.kept == [Recommendation(product_id="F-001", reasons=[good])]
+    assert result.removed_sentences == [RemovedSentence(
+        product_id="F-001", text="언제든 換매할 수 있습니다.", reason="한자 섞임")]
 
 def test_removes_failing_sentence_and_keeps_rest(products):
     good = Reason(text="총보수가 연 0.15%로 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")
@@ -298,7 +314,7 @@ def test_recommendation_without_remaining_sentence_is_dropped(products):
   - `class LLMOutputError(Exception)`
   - `class LLM(Protocol)`: `chat_json(self, system: str, user: str, schema: type[T]) -> T` (`T`는 `BaseModel` 하위형)
   - `class FakeLLM`: `__init__(self, responses: list[BaseModel | dict | str])`, 속성 `calls: list[dict]`(호출마다 `{"system", "user", "schema"}`). 응답을 순서대로 `schema`로 검증해 돌려준다(`dict`는 `model_validate`, `str`은 `model_validate_json`, 실패하면 `LLMOutputError`). 응답이 바닥나면 `AssertionError`.
-  - `class OllamaLLM`: `__init__(self, model: str | None = None, host: str | None = None, temperature: float = 0.0, client=None)`. 속성 `model: str`. `model` 인자가 없으면 `OLLAMA_MODEL`, 그것도 없으면 `"qwen2.5:7b"`. 생성만으로는 서버에 접속하지 않는다. `client`가 없으면 `ollama.Client(host=host)`. `chat_json`은 `client.chat(model=..., messages=[{"role": "system", ...}, {"role": "user", ...}], format=schema.model_json_schema(), options={"temperature": temperature})`를 부르고 `response.message.content`를 검증한다. 검증 실패 시 한 번 더 부르고, 또 실패하면 `LLMOutputError`.
+  - `class OllamaLLM`: `__init__(self, model: str | None = None, host: str | None = None, temperature: float = 0.0, client=None)`. 속성 `model: str`. `model` 인자가 없으면 `OLLAMA_MODEL`, 그것도 없으면 `"qwen3.5:9b"`. 생성만으로는 서버에 접속하지 않는다. `client`가 없으면 `ollama.Client(host=host)`. `chat_json`은 `client.chat(model=..., messages=[{"role": "system", ...}, {"role": "user", ...}], format=schema.model_json_schema(), think=False, options={"temperature": temperature})`를 부르고 `response.message.content`를 검증한다. 검증 실패 시 한 번 더 부르고, 또 실패하면 `LLMOutputError`.
 
 - [ ] **Step 1: 실패하는 테스트 작성**
 
@@ -330,6 +346,7 @@ def test_ollama_llm_retries_once_then_succeeds():
     assert len(stub.calls) == 2
     assert stub.calls[0]["format"] == Demo.model_json_schema()
     assert stub.calls[0]["options"]["temperature"] == 0.0
+    assert stub.calls[0]["think"] is False
 
 def test_ollama_llm_raises_after_two_bad_outputs():
     with pytest.raises(LLMOutputError):
@@ -337,7 +354,7 @@ def test_ollama_llm_raises_after_two_bad_outputs():
 
 def test_default_model(monkeypatch):
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
-    assert OllamaLLM(client=StubClient([])).model == "qwen2.5:7b"
+    assert OllamaLLM(client=StubClient([])).model == "qwen3.5:9b"
     monkeypatch.setenv("OLLAMA_MODEL", "other")
     assert OllamaLLM(client=StubClient([])).model == "other"
 ```

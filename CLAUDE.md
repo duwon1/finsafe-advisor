@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 프로젝트
 
 금소법 안전장치를 갖춘 금융상품 추천 에이전트. 2026-12-29 발표용 개인 미니 프로젝트다.
-Python, FastAPI, LangGraph, Gradio, Ollama(로컬 Qwen2.5-7B 4비트), pytest.
+Python, FastAPI, LangGraph, Gradio, Ollama(데스크톱 RTX 3070의 로컬 Qwen3.5-9B 4비트), pytest.
 
 - 무엇을 왜 만드는지: `docs/specs/2026-12-18-finance-recommendation-design.md`
 - 어디까지 했는지: `docs/mini-project-checklist.md`
