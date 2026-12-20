@@ -21,7 +21,11 @@
 
 ### 수요의 근거
 
-금융위원회 「민관합동 금융권 AX 추진 방안」(2026-12-01)과 금융소비자보호법을 근거로 한다. 원문 인용과 쪽수는 `docs/research/finance-recommendation-sources.md`에 있다.
+금융위원회 「민관합동 금융권 AX 추진 방안」(2026-12-01)과 금융소비자보호법을 근거로 한다. 원문은 아래 링크에 있다.
+
+- 금융위 보도자료: https://www.fsc.go.kr/no010101/88286 (본문 PDF: https://fsc.go.kr/comm/getFile?fileNo=2&fileTy=ATTACH&srvcId=BBSTY1&upperNo=88287)
+- 금융소비자보호법: https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=277247
+- AI Hub 데이터: https://aihub.or.kr/aihubdata/data/view.do?dataSetSn=71938
 
 - **AI를 못 쓰는 이유 (10쪽):** "현재 금융상품 설명시 할루시네이션 등 불완전판매 리스크 우려 등으로 AI 활용 불가"
 - **정부가 제시한 방향 (10쪽):** "적합성 원칙 판단시 AI 추천사유 로그 활용", "추천 주요근거, 이해상충 가능성 등에 대한 소비자 사전고지"
@@ -212,7 +216,7 @@ flowchart TD
 
 ## 7. 개발 과정 (Superpowers로 진행)
 
-오케스트레이션 도구 47개를 조사·평가한 결과(`docs/research/orchestration/4-evaluation.md`)를 보고 작성자가 Superpowers로 정했다.
+오케스트레이션 도구 47개를 조사·평가한 결과를 보고 작성자가 Superpowers로 정했다.
 
 - **순서:** 설계 문서 승인 → 계획서(`docs/superpowers/plans/`) → 계획서 승인 → 작업마다 새 서브에이전트가 구현(테스트 먼저) → 작업마다 새 리뷰어가 검토 → 브랜치 전체 리뷰 → PR
 

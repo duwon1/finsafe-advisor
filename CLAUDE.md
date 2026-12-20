@@ -9,7 +9,6 @@ Python, FastAPI, LangGraph, Gradio, Ollama(로컬 Qwen2.5-7B 4비트), pytest.
 
 - 무엇을 왜 만드는지: `docs/specs/2026-12-18-finance-recommendation-design.md`
 - 어디까지 했는지: `docs/mini-project-checklist.md`
-- 데이터 필드 구조와 근거 출처: `docs/research/finance-recommendation-sources.md`
 
 ## 명령
 
