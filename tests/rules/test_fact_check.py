@@ -50,6 +50,31 @@ def test_more_banned_forms_detected(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is not None
 
 
+@pytest.mark.parametrize("text", [
+    # 같은 문장 뒤쪽의 "않/못"은 다른 말을 부정한다 (~며, 상품으로, ~기 때문에)
+    "원금이 보장되며 손실이 나지 않습니다.", "원금이 보장되는 상품으로 위험하지 않습니다.",
+    "원금이 보장되는 상품으로 손실이 발생하지 않습니다.",
+    "원금이 보장되는 안전한 상품으로 손실 걱정은 하지 않으셔도 됩니다.",
+    "원금이 보장되기 때문에 손실이 나지 않습니다.", "원금 보장 상품이며 만기에 이자를 지급하지 않습니다.",
+    # 무조건·반드시·절대는 서술 전체를 부정할 때만 풀린다. "손해 보지 않습니다"는 단정이다
+    "무조건 손해 보지 않습니다.", "절대 안전한 상품이며 손실이 나지 않습니다.",
+    # 예전 판도 놓치던 손실 단정
+    "절대 손해 보지 않습니다.", "손실이 날 일이 없습니다.", "원금을 잃을 일이 없습니다."])
+def test_banned_with_unrelated_negation_detected(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "원금 보장 상품과 달리 손실이 날 수 있습니다.", "원금이 보장된다고 보기 어렵습니다.",
+    "절대 안전하지 않습니다.", "무조건 수익이 나지는 않습니다.", "무조건 안전하다고 할 수 없습니다.",
+    "원금이 보장되지 않으며 손실이 날 수 있습니다.", "원금이 보장되지 않기 때문에 손실이 날 수 있습니다.",
+    "원금 보장 상품으로 볼 수 없습니다.", "원금이 보장되는 상품으로 오해하시면 안 됩니다.",
+    "원금 보장 상품으로 판매되지 않습니다.", "원금 보장은 법으로 정해져 있지 않습니다.",
+    "원금 보장이 제대로 되지 않습니다."])
+def test_negation_across_new_boundaries_is_kept(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is None
+
+
 def test_banned_names(product_by_id):
     p = product_by_id["F-002"]
     assert find_banned("원금이 보장됩니다.", p) == "원금 보장"
