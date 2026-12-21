@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 STEP_RISK = "위험 성향 확인"
 STEP_EXTRACT = "조건 추출"
 STEP_SUITABILITY = "적합성 검사"
+STEP_RETRIEVE = "후보 검색"
 STEP_RECOMMEND = "추천 선택"
 STEP_FACT = "사실 검증"
 STEP_APPROVAL = "고객 승인"

@@ -11,6 +11,7 @@ from app.decision_log import (
     STEP_EXTRACT,
     STEP_FACT,
     STEP_RECOMMEND,
+    STEP_RETRIEVE,
     STEP_RISK,
     STEP_SUITABILITY,
     DecisionLog,
@@ -28,11 +29,16 @@ from core.models import (
 )
 from rules.fact_check import FACT_CHECK_BASIS, extract_numbers, fact_check
 from rules.suitability import SUITABILITY_BASIS, check_suitability
+from search.embedder import SearchError
+from search.index import Retriever
 
 DIAGNOSIS_MESSAGE = "투자성향 진단 결과가 없어 추천할 수 없습니다. 먼저 투자성향 진단을 받아 주세요."
 NO_SUITABLE_MESSAGE = "고객님의 투자성향에 맞는 후보 상품이 없습니다."
 NO_GROUNDED_MESSAGE = "근거를 확인할 수 있는 추천이 없습니다. 상담 직원에게 문의해 주세요."
 ERROR_MESSAGE = "AI 응답을 해석하지 못했습니다. 다시 시도해 주세요."
+SEARCH_ERROR_MESSAGE = "상품 검색에 실패했습니다. 다시 시도해 주세요."
+TOP_K = 10  # 검색으로 추천 단계에 넘기는 후보 수
+EXCLUSION_TOP_K = 5  # 화면에 보여 주는 제외 상품 수
 
 
 class FlowState(TypedDict, total=False):
@@ -44,6 +50,7 @@ class FlowState(TypedDict, total=False):
     message: str | None
     conditions: Conditions
     allowed: list[Product]
+    shortlist: list[Product]
     exclusions: list[Exclusion]
     selected: list[Recommendation]
     kept: list[Recommendation]
@@ -59,7 +66,7 @@ def _end(state: FlowState) -> str:
     return END if "status" in state else "next"
 
 
-def build_graph(llm: LLM):
+def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K):
     def check_risk(state: FlowState) -> dict:
         risk_type = state["customer"].risk_type
         if risk_type is None:
@@ -83,6 +90,24 @@ def build_graph(llm: LLM):
 
     def suitability(state: FlowState) -> dict:
         result = check_suitability(state["customer"].risk_type, state["candidates"])
+        if retriever is not None:
+            # 제외 상품이 수천 건일 수 있어 기록에는 건수와 등급별 집계만 남긴다
+            grade_of = {p.product_id: p.risk_grade for p in state["candidates"]}
+            by_grade: dict[str, int] = {}
+            for e in result.exclusions:
+                grade = grade_of.get(e.product_id)
+                key = "없음" if grade is None else str(grade)
+                by_grade[key] = by_grade.get(key, 0) + 1
+            state["log"].add(
+                STEP_SUITABILITY,
+                f"허용 {len(result.allowed)}건, 제외 {len(result.exclusions)}건",
+                basis=SUITABILITY_BASIS,
+                detail={"allowed_count": len(result.allowed),
+                        "excluded_count": len(result.exclusions),
+                        "excluded_by_grade": by_grade},
+            )
+            # 허용 0건 처리는 후보 검색 단계가 한다(제외 상품을 보여 주고 끝낸다)
+            return {"allowed": result.allowed, "exclusions": result.exclusions}
         state["log"].add(
             STEP_SUITABILITY,
             f"허용 {len(result.allowed)}건, 제외 {len(result.exclusions)}건",
@@ -95,10 +120,35 @@ def build_graph(llm: LLM):
             update.update(status="추천 없음", message=NO_SUITABLE_MESSAGE)
         return update
 
+    def retrieve(state: FlowState) -> dict:
+        question = state["question"]
+        allowed = state["allowed"]
+        shown_ids = {e.product_id for e in state["exclusions"]}
+        excluded = [p for p in state["candidates"] if p.product_id in shown_ids]
+        try:
+            shortlist = retriever.top_k(question, allowed, top_k)
+            nearest = retriever.top_k(question, excluded, EXCLUSION_TOP_K)
+        except SearchError:
+            state["log"].add(STEP_RETRIEVE, "오류", detail={"query": question})
+            return {"status": "오류", "message": SEARCH_ERROR_MESSAGE, "exclusions": []}
+        by_id = {e.product_id: e for e in state["exclusions"]}
+        shown = [by_id[p.product_id] for p in nearest]
+        state["log"].add(
+            STEP_RETRIEVE,
+            f"후보 {len(shortlist)}건",
+            detail={"query": question, "searched": len(allowed),
+                    "shortlist": [p.product_id for p in shortlist],
+                    "shown_exclusions": [e.product_id for e in shown]},
+        )
+        update = {"shortlist": shortlist, "exclusions": shown}
+        if not allowed:
+            update.update(status="추천 없음", message=NO_SUITABLE_MESSAGE)
+        return update
+
     def select(state: FlowState) -> dict:
         try:
             selected = recommend(state["customer"], state["question"], state["conditions"],
-                                 state["allowed"], llm)
+                                 state.get("shortlist", state["allowed"]), llm)
         except LLMOutputError:
             state["log"].add(STEP_RECOMMEND, "오류")
             return {"status": "오류", "message": ERROR_MESSAGE}
@@ -110,7 +160,7 @@ def build_graph(llm: LLM):
         # 고객 나이("60대")도 흐름이 추천 프롬프트에 넣은 값이라 틀린 숫자가 아니다
         numbers = (condition_numbers(state["question"], state["conditions"])
                    | set(extract_numbers(state["customer"].age)))
-        result = fact_check(state["selected"], state["allowed"], numbers)
+        result = fact_check(state["selected"], state.get("shortlist", state["allowed"]), numbers)
         state["log"].add(
             STEP_FACT,
             f"통과 {len(result.kept)}건, 지운 문장 {len(result.removed_sentences)}건, "
@@ -133,19 +183,26 @@ def build_graph(llm: LLM):
     graph.add_node("check_risk", check_risk)
     graph.add_node("extract", extract)
     graph.add_node("suitability", suitability)
+    if retriever is not None:
+        graph.add_node("retrieve", retrieve)
     graph.add_node("select", select)
     graph.add_node("verify", verify)
     graph.add_edge(START, "check_risk")
-    for source, target in [("check_risk", "extract"), ("extract", "suitability"),
-                           ("suitability", "select"), ("select", "verify")]:
+    edges = [("check_risk", "extract"), ("extract", "suitability"), ("select", "verify")]
+    if retriever is None:
+        edges.append(("suitability", "select"))
+    else:
+        edges += [("suitability", "retrieve"), ("retrieve", "select")]
+    for source, target in edges:
         graph.add_conditional_edges(source, _end, {"next": target, END: END})
     graph.add_edge("verify", END)
     return graph.compile()
 
 
-def consult(customer: Customer, question: str, candidates: list[Product], llm: LLM) -> ConsultResult:
+def consult(customer: Customer, question: str, candidates: list[Product], llm: LLM,
+            retriever: Retriever | None = None, top_k: int = TOP_K) -> ConsultResult:
     log = DecisionLog(customer_id=customer.customer_id, question=question)
-    state = build_graph(llm).invoke(
+    state = build_graph(llm, retriever, top_k).invoke(
         {"customer": customer, "question": question, "candidates": candidates, "log": log})
     return ConsultResult(
         status=state["status"],
