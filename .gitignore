@@ -32,6 +32,7 @@ models/
 *.safetensors
 *.bin
 *.pt
+*.npz
 
 # Superpowers 작업 기록 (지워지기 전에 요약을 docs/process/로 옮긴다)
 .superpowers/
