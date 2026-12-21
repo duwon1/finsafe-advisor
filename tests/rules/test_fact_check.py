@@ -73,7 +73,9 @@ def test_banned_with_unrelated_negation_detected(text, product_by_id):
     "원금 보장을 원하시는 분께는 예금을 권하며 이 상품은 적합하지 않습니다.",
     "원금 보장을 원하시면 예금을 권하며 이 상품은 권하지 않습니다.",
     # 무조건·반드시·절대를 말한 서술 전체를 부정한다
-    "반드시 수익이 나지 않을 수 있습니다.", "반드시 수익이 나지 않을 수도 있습니다."])
+    "반드시 수익이 나지 않을 수 있습니다.", "반드시 수익이 나지 않을 수도 있습니다.",
+    # 문장 끝 "~지 않은 상품입니다"도 적합성 경고다
+    "원금 보장을 원하시는 분께는 적합하지 않은 상품입니다.", "확정 수익을 원하시는 분께는 맞지 않은 상품입니다."])
 def test_suitability_warning_is_kept(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is None
 
