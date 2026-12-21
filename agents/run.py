@@ -8,6 +8,7 @@ from agents.llm import OllamaLLM
 from app.decision_log import DecisionLog
 from core.fixtures import get_customer, load_products
 from core.models import ConsultResult, Product
+from search import build
 
 
 def format_result(result: ConsultResult, products: list[Product]) -> str:
@@ -37,10 +38,14 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--question")
     group.add_argument("--demo", action="store_true")
+    parser.add_argument("--catalog", action="store_true")  # 가상 상품 대신 AI Hub 상품과 검색을 쓴다
     args = parser.parse_args(argv)
 
     customer = get_customer(args.customer)
-    products = load_products()
+    if args.catalog:
+        products, retriever = build.open_retriever()
+    else:
+        products, retriever = load_products(), None
     llm = OllamaLLM()
     if args.demo:
         asks = [(d.scenario, d.question) for d in customer.demo_questions]
@@ -49,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     for scenario, question in asks:
         if scenario:
             print(f"=== {scenario}: {question}")
-        result = consult(customer, question, products, llm)
+        result = consult(customer, question, products, llm, retriever=retriever)
         print(format_result(result, products))
         DecisionLog.model_validate(result.log).save()
     return 0

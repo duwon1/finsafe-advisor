@@ -34,6 +34,9 @@ $env:RUN_OLLAMA_TESTS=1; pytest -m ollama -v       # 실제 Ollama 확인
 python -m agents.run --customer C-A --demo          # 가상 고객 A의 시연 질문 돌려 보기
 python -m agents.run --customer C-B --question "..." # 질문 하나
 python tools/inspect_schema.py <데이터 폴더>         # AI Hub 데이터의 필드 이름과 집계만 출력
+python -m search.build [--out 색인.npz]             # 상품 색인 만들기 (집계 숫자만 출력)
+python -m agents.run --customer C-A --question "..." --catalog  # AI Hub 상품 + 검색으로 상담 (작성자만)
+# 환경 변수: AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3)
 ```
 
 Ollama 서버는 데스크톱을 재부팅하면 꺼진다. 쓰기 전에 `http://127.0.0.1:11434/api/version`이 응답하는지 본다.
