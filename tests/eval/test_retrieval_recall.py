@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import eval.retrieval_recall as rr
 from core.models import Product
 from eval.labels import Label
@@ -49,3 +51,14 @@ def test_main_prints_one_json_without_text(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "recall@1" in json.loads(out)
     assert "채권 상품 추천" not in out and "펀드" not in out
+
+
+def test_non_positive_k_or_limit_exits_before_loading(monkeypatch):
+    def boom(*args):
+        raise AssertionError("데이터를 읽으면 안 된다")
+
+    monkeypatch.setattr(rr, "aihub_data_dir", boom)
+    for argv in (["--k", "0"], ["--k", "10", "-1"], ["--limit", "0"]):
+        with pytest.raises(SystemExit) as exc:
+            main(argv)
+        assert exc.value.code == 2

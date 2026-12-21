@@ -1,7 +1,9 @@
 import json
 
+import pytest
+
 from search.build import main, open_retriever
-from search.embedder import FakeEmbedder
+from search.embedder import FakeEmbedder, SearchError
 from search.index import Retriever, load_index
 
 SEC = {"product_name": "가짜 채권 펀드", "product_type": "채권형", "risk_grade": "5등급(낮은위험)",
@@ -65,3 +67,15 @@ def test_open_retriever_returns_products_and_retriever(tmp_path, monkeypatch):
     products, retriever = open_retriever(embedder=embedder)
     assert len(products) == 2
     assert isinstance(retriever, Retriever)
+
+
+def test_open_retriever_rejects_stale_index(tmp_path, monkeypatch):
+    write(tmp_path, "증권_02_가짜 채권 펀드", SEC)
+    monkeypatch.setenv("AIHUB_DATA_DIR", str(tmp_path))
+    out = tmp_path / "index.npz"
+    embedder = FakeEmbedder(["채권"])
+    assert main(["--out", str(out)], embedder=embedder) == 0
+    write(tmp_path, "증권_02_가짜 주식 펀드", {**SEC, "product_name": "가짜 주식 펀드"})
+    monkeypatch.setenv("PRODUCT_INDEX_PATH", str(out))
+    with pytest.raises(SearchError, match="색인에 없는 상품이 1개"):
+        open_retriever(embedder=embedder)

@@ -47,7 +47,10 @@ class OllamaEmbedder:
                 # 8GB GPU에는 추천 모델이 올라가 있으므로 임베딩은 CPU로 돌린다
                 response = self.client.embed(model=self.model, input=batch,
                                              options={"num_gpu": 0})
+                embeddings = response.embeddings
             except Exception as e:
                 raise SearchError(f"임베딩 서버 호출에 실패했습니다: {e}") from e
-            vectors.extend(response.embeddings)
+            if len(embeddings) != len(batch):
+                raise SearchError("임베딩 응답 수가 요청과 다릅니다")
+            vectors.extend(embeddings)
         return vectors

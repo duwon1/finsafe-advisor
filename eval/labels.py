@@ -5,9 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from core.catalog import normalize_name
 from core.models import RiskType
 
-# 질문에 먼저 나오는 단어가 아니라 이 순서로 확인한다 (계획서 Task 6).
+# 이 순서는 참고용일 뿐, 질문에서 가장 먼저 나오는 단어를 고른다.
 RISK_WORDS: list[RiskType] = ["공격투자형", "적극투자형", "위험중립형", "안정추구형", "안정형"]
 
 
@@ -18,9 +19,10 @@ class Label(BaseModel):
 
 
 def _risk_type(question: str) -> RiskType | None:
-    """질문에서 가장 먼저 나오는 5단계 단어. 같은 위치면 긴 단어(안정추구형)가 이긴다."""
-    found = [(question.find(word), i, word) for i, word in enumerate(RISK_WORDS) if word in question]
-    return min(found)[2] if found else None
+    """공백을 모두 지운 질문에서 가장 먼저 나오는 5단계 단어."""
+    text = normalize_name(question)
+    found = [(text.find(word), word) for word in RISK_WORDS if word in text]
+    return min(found)[1] if found else None
 
 
 def _gold_names(value) -> list[str]:

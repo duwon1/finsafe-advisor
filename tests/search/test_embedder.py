@@ -45,3 +45,21 @@ def test_empty_input_makes_no_call():
     client = StubClient()
     assert OllamaEmbedder(client=client).embed([]) == []
     assert client.calls == []
+
+
+def test_wrong_vector_count_becomes_search_error():
+    class Short:
+        def embed(self, **kwargs):
+            return SimpleNamespace(embeddings=[[1.0]])
+
+    with pytest.raises(SearchError, match="임베딩 응답 수가 요청과 다릅니다"):
+        OllamaEmbedder(client=Short()).embed(["a", "b"])
+
+
+def test_malformed_response_becomes_search_error():
+    class Malformed:
+        def embed(self, **kwargs):
+            return SimpleNamespace()
+
+    with pytest.raises(SearchError):
+        OllamaEmbedder(client=Malformed()).embed(["a"])

@@ -128,8 +128,8 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
         try:
             shortlist = retriever.top_k(question, allowed, top_k)
             nearest = retriever.top_k(question, excluded, EXCLUSION_TOP_K)
-        except SearchError:
-            state["log"].add(STEP_RETRIEVE, "오류", detail={"query": question})
+        except SearchError as e:
+            state["log"].add(STEP_RETRIEVE, "오류", detail={"query": question, "reason": str(e)})
             return {"status": "오류", "message": SEARCH_ERROR_MESSAGE, "exclusions": []}
         by_id = {e.product_id: e for e in state["exclusions"]}
         shown = [by_id[p.product_id] for p in nearest]

@@ -71,12 +71,22 @@ def measure(labels: list[Label], products: list[Product], retriever, ks: list[in
     return result
 
 
+def _positive(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError("1 이상의 정수여야 합니다")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.retrieval_recall")
     parser.add_argument("--split", choices=["Training", "Validation"], default="Training")
-    parser.add_argument("--limit", type=int)
+    parser.add_argument("--limit", type=_positive)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--k", type=int, nargs="+", default=[10, 20, 50])
+    parser.add_argument("--k", type=_positive, nargs="+", default=[10, 20, 50])
     args = parser.parse_args(argv)
     labels = load_labels(aihub_data_dir(), args.split)
     if args.limit is not None and args.limit < len(labels):

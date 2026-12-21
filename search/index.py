@@ -50,23 +50,31 @@ class Retriever:
         if index.model != embedder.model:
             raise SearchError(f"색인을 만든 임베딩 모델({index.model})과 "
                               f"지금 모델({embedder.model})이 다릅니다")
+        if len(index.ids) != index.vectors.shape[0]:
+            raise SearchError("색인 파일이 손상됐습니다. 색인을 다시 만드세요")
         self.index = index
         self.embedder = embedder
         self._row = {pid: i for i, pid in enumerate(index.ids)}
         self._last: tuple[str, np.ndarray] | None = None  # 마지막 질문의 벡터 하나
 
     def _query_vector(self, query: str) -> np.ndarray:
-        if self._last is None or self._last[0] != query:
-            vector = np.asarray(self.embedder.embed([query])[0], dtype=np.float32)
-            self._last = (query, _normalize(vector))
-        return self._last[1]
+        last = self._last  # 한 번만 읽는다. 두 스레드가 섞여 남의 벡터를 받지 않게
+        if last is not None and last[0] == query:
+            return last[1]
+        vector = _normalize(np.asarray(self.embedder.embed([query])[0], dtype=np.float32))
+        self._last = (query, vector)
+        return vector
+
+    def check_covers(self, products: list[Product]) -> None:
+        """색인에 없는 상품이 있으면 SearchError."""
+        missing = sum(1 for p in products if p.product_id not in self._row)
+        if missing:
+            raise SearchError(f"색인에 없는 상품이 {missing}개 있습니다. 색인을 다시 만드세요")
 
     def top_k(self, query: str, products: list[Product], k: int) -> list[Product]:
         if not products:
             return []
-        missing = sum(1 for p in products if p.product_id not in self._row)
-        if missing:
-            raise SearchError(f"색인에 없는 상품이 {missing}개 있습니다. 색인을 다시 만드세요")
+        self.check_covers(products)
         rows = [self._row[p.product_id] for p in products]
         scores = self.index.vectors[rows] @ self._query_vector(query)
         order = np.argsort(-scores, kind="stable")[:k]

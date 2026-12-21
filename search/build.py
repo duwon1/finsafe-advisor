@@ -38,7 +38,9 @@ def open_retriever(embedder: Embedder | None = None) -> tuple[list[Product], Ret
     if not path:
         raise RuntimeError("PRODUCT_INDEX_PATH 환경 변수가 필요합니다")
     products = load_aihub_securities(aihub_data_dir())
-    return products, Retriever(load_index(Path(path)), embedder or OllamaEmbedder())
+    retriever = Retriever(load_index(Path(path)), embedder or OllamaEmbedder())
+    retriever.check_covers(products)  # 낡은 색인은 첫 질문이 아니라 여기서 알린다
+    return products, retriever
 
 
 if __name__ == "__main__":

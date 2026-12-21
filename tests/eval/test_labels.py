@@ -32,3 +32,9 @@ def test_product_names_string_is_decoded_or_wrapped(tmp_path):
     write(tmp_path, TYPE_DIR, "증권_02_00002", "질문 둘", "A")
     labels = load_labels(tmp_path, "Validation")
     assert [x.gold_names for x in labels] == [["A", "B"], ["A"]]
+
+
+def test_spaced_risk_words_are_found(tmp_path):
+    write(tmp_path, TYPE_DIR, "증권_02_00001", "저는 안정 추구형 고객입니다", ["A"])
+    write(tmp_path, TYPE_DIR, "증권_02_00002", "저는 위험 중립형 고객입니다", ["A"])
+    assert [x.risk_type for x in load_labels(tmp_path, "Validation")] == ["안정추구형", "위험중립형"]

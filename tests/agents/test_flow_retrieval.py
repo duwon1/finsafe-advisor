@@ -65,6 +65,7 @@ def test_search_failure_ends_with_error_status(customer_by_id, products):
     result = consult(customer_by_id["C-C"], QUESTION, products, llm, retriever=Broken())
     assert (result.status, result.message, result.exclusions) == ("오류", SEARCH_ERROR_MESSAGE, [])
     assert entry(result, "후보 검색")["result"] == "오류"
+    assert entry(result, "후보 검색")["detail"]["reason"] == "down"
     assert len(llm.calls) == 1
 
 

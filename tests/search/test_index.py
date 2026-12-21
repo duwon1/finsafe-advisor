@@ -84,3 +84,11 @@ def test_missing_file_and_model_mismatch():
     other.model = "other"
     with pytest.raises(SearchError, match="다릅니다"):
         Retriever(build_index(ALL, FakeEmbedder(["채권"])), other)
+
+
+def test_corrupt_index_is_rejected():
+    e = FakeEmbedder(["채권", "주식"])
+    index = build_index(ALL, e)
+    index.ids = index.ids[:-1]
+    with pytest.raises(SearchError, match="색인 파일이 손상됐습니다"):
+        Retriever(index, e)
