@@ -44,8 +44,10 @@
 
 ## 1. 로고 만들기 [수업]
 
-- [ ] 무료 사이트에서 프로젝트 로고 만들기: Bizhows AI 로고(bizhows.com/ko/v/ai/logo), Looka(looka.com), Hatchful(hatchful.shopify.com), Brandmark(brandmark.io)
-- [ ] 로고 파일을 저장소 `docs/assets/`에 넣기
+- [x] 무료 사이트에서 프로젝트 로고 만들기: Bizhows AI 로고(bizhows.com/ko/v/ai/logo), Looka(looka.com), Hatchful(hatchful.shopify.com), Brandmark(brandmark.io)
+  - 2026-12-21: 무료 사이트 대신 Claude가 시안 40여 개를 그리고 작성자가 골랐다(글자 없는 그라데이션 입체 상자, 3차 12번)
+- [x] 로고 파일을 저장소 `docs/assets/`에 넣기
+  - `docs/assets/logo.svg`와 투명 배경 PNG(512, 256, 128, 64, 32)
 
 ## 2. 깃허브 셋팅 [수업]
 
