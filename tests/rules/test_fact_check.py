@@ -70,7 +70,9 @@ def test_banned_with_unrelated_negation_detected(text, product_by_id):
     "원금이 보장되지 않으며 손실이 날 수 있습니다.", "원금이 보장되지 않기 때문에 손실이 날 수 있습니다.",
     "원금 보장 상품으로 볼 수 없습니다.", "원금이 보장되는 상품으로 오해하시면 안 됩니다.",
     "원금 보장 상품으로 판매되지 않습니다.", "원금 보장은 법으로 정해져 있지 않습니다.",
-    "원금 보장이 제대로 되지 않습니다."])
+    "원금 보장이 제대로 되지 않습니다.", "원금 보장 상품으로 운용되지 않습니다.",
+    "원금 보장 상품으로 만들어지지 않았습니다.", "원금 보장 상품으로 구성되어 있지 않습니다.",
+    "원금이 보장되는 상품으로 안내할 수 없습니다.", "원금 보장 상품으로 추천하지 않습니다."])
 def test_negation_across_new_boundaries_is_kept(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is None
 
