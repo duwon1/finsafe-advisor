@@ -96,6 +96,20 @@ _NEGATION_RE = re.compile("않|못|아[니닌님닙]|수\\s*없|안\\s*[\ub3fc-\
 # - "~지 않을 수(도) 있습니다": "반드시 수익이 나지 않을 수 있습니다"
 _WHOLE_ONLY = {"무조건", "반드시 수익", "절대 안전"}
 _WHOLE_NEGATION_RE = re.compile(r"(?:것[은이]\s*아닙|아(?:닙니다|니다)\s*$|지\s*않을\s*수\s*(?:도\s*)?있)")
+# 금지 표현 자신의 서술에 바로 붙은 부정도 그 단정을 부정한다. 걸린 곳 바로 뒤에서 시작하는 꼴만 본다.
+# - 절대 안전: "안전" + "하지 (는) 않/못" ("절대 안전하지 않습니다")
+# - 반드시 수익: "수익(이/을)" + "나/내/얻/생기" + "지 (는) 않/못" ("반드시 수익을 얻지는 못합니다")
+# - 무조건: 이익·보장 서술 자체의 부정만 — "수익/이익(이/을) 나/내/얻/생기/보장하/보장되", "오르", "상승하",
+#   "보장하/보장되" + "지 (는) 않/못" ("무조건 수익이 나지는 않습니다", "무조건 오르지는 않습니다").
+#   "무조건 손해 보지 않습니다", "무조건 손실이 나지 않습니다"는 손실 서술의 부정이라 단정이므로 여기에 없다.
+_OWN_NEGATION = r"지\s*(?:는\s*)?(?:않|못)"
+_GAIN_PREDICATE = r"(?:나|내|얻|생기|보장하|보장되)"
+_OWN_NEGATION_RE = {
+    "절대 안전": re.compile(rf"하{_OWN_NEGATION}"),
+    "반드시 수익": re.compile(rf"\s*(?:[이을가도은는]\s*)?(?:나|내|얻|생기){_OWN_NEGATION}"),
+    "무조건": re.compile(
+        rf"\s*(?:(?:수익|이익)\s*(?:[이을가도은는]\s*)?{_GAIN_PREDICATE}|오르|상승하|보장하|보장되){_OWN_NEGATION}"),
+}
 # 금지 표현이 고객이 바라는 조건 안에 있으면("반드시 수익이 나야 하는 분께는", "원금 보장을 원하시면") 단정이 아니라
 # 적합성 경고일 수 있다. 같은 절에 바라는 말이 있을 때만 이 경로를 쓴다. "야 하" 혼자(의무)는 바라는 말이 아니다.
 _DESIRE_RE = re.compile(r"(?:원하|찾|바라|필요하|중시|선호|야\s*하는\s*(?:분|고객|자금))")
@@ -119,7 +133,7 @@ def _is_negated(name: str, text: str, match: re.Match[str]) -> bool:
         sentence = re.split(r"[.!?]", rest, maxsplit=1)[0]
         return bool(_UNSUITABLE_RE.search(sentence))
     if name in _WHOLE_ONLY:
-        return bool(_WHOLE_NEGATION_RE.search(clause))
+        return bool(_WHOLE_NEGATION_RE.search(clause) or _OWN_NEGATION_RE[name].match(clause))
     if _NEGATION_RE.search(clause):
         return True
     return name in _NONE_NEGATES and "없" in clause[:_NONE_WINDOW]

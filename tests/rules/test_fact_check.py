@@ -103,6 +103,22 @@ def test_contrast_is_not_an_exception(text, product_by_id):
 
 
 @pytest.mark.parametrize("text", [
+    # 금지 표현 자신의 서술에 바로 붙은 부정은 그 단정을 부정한다
+    "절대 안전하지 않습니다.", "절대 안전한 것은 아닙니다.",
+    "반드시 수익이 나지는 않습니다.", "반드시 수익을 얻지는 못합니다.",
+    "무조건 수익이 나지는 않습니다.", "무조건 수익을 보장하지 못합니다.", "무조건 오르지는 않습니다."])
+def test_negation_of_own_predicate_is_kept(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is None
+
+
+@pytest.mark.parametrize("text", [
+    # 무조건 뒤 손실 서술의 부정은 손실이 없다는 단정이다
+    "무조건 손실이 나지 않습니다.", "무조건 손해를 보지 않습니다."])
+def test_negated_loss_predicate_after_unconditional_detected(text, product_by_id):
+    assert find_banned(text, product_by_id["F-002"]) is not None
+
+
+@pytest.mark.parametrize("text", [
     # 새 절 끝(~며, ~기 때문에, 상품으로, ~돼) 뒤의 "않/못"은 금지 표현을 부정하지 않는다
     "수익이 보장되며 원금 손실도 발생하지 않습니다.", "확정 수익을 드리며 변동성이 크지 않습니다.",
     "원금이 보장되며 원금 손실 걱정은 하지 않으셔도 됩니다.", "수익률이 확정되며 시장 변동에 영향을 받지 않습니다.",
