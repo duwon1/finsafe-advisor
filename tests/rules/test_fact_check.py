@@ -83,7 +83,8 @@ def test_banned_with_unrelated_negation_detected(text, product_by_id):
     "절대 안전하다고 생각하시면 안 됩니다.", "무조건 믿으시면 안 됩니다.",
     "반드시 수익이 난다고 보장하지 않습니다.", "무조건 안전하다고 보장하지 못합니다.",
     "무조건 수익을 보장하지 못합니다.", "절대 안전하다고 할 수는 없습니다.",
-    "원금 보장 상품으로 안전하다고 오해하시면 안 됩니다."])
+    "원금 보장 상품으로 안전하다고 오해하시면 안 됩니다.", "원금 보장 상품으로 위험성 평가를 받지 않았습니다.",
+    "원금 보장 상품으로 안전성을 평가받지 않았습니다."])
 def test_negation_across_new_boundaries_is_kept(text, product_by_id):
     assert find_banned(text, product_by_id["F-002"]) is None
 
