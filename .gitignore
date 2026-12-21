@@ -41,3 +41,6 @@ models/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 패키지 빌드 산출물
+*.egg-info/
