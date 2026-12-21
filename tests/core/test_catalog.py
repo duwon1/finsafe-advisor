@@ -1,0 +1,56 @@
+import json
+
+import pytest
+
+from core.catalog import aihub_data_dir, load_aihub_securities, normalize_name
+
+
+def write(root, folder, stem, record, bom=True):
+    d = root / "Training" / "01.원천데이터" / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{stem}.json").write_text(json.dumps(record, ensure_ascii=False),
+                                    encoding="utf-8-sig" if bom else "utf-8")
+
+
+SEC = {"product_name": " 가짜 채권 펀드 ", "product_type": "채권형", "risk_grade": "5등급(낮은위험)",
+       "protected_type": "원금 비보장형", "investment_strategy": "국공채에 70% 이상 투자한다."}
+
+
+def test_loads_securities_and_skips_insurance(tmp_path):
+    write(tmp_path, "TS_1.상품_1.증권_02.채권형", "증권_02_가짜 채권 펀드", SEC)
+    write(tmp_path, "TS_1.상품_2.보험_01.연금", "보험_01_가짜 연금", {"product_name": "가짜 연금", "product_type": "연금", "company": "가짜생명"}, bom=False)
+    [p] = load_aihub_securities(tmp_path)
+    assert (p.category, p.product_type, p.product_name, p.company) == ("증권", "채권형", "가짜 채권 펀드", "")
+    assert (p.risk_grade, p.risk_label, p.principal_protected) == (5, "5등급(낮은위험)", False)
+    assert p.description == "국공채에 70% 이상 투자한다."
+    assert p.product_id.startswith("S-") and len(p.product_id) == 12
+
+
+def test_same_name_in_two_files_gets_two_ids_in_stable_order(tmp_path):
+    write(tmp_path, "a", "증권_01_같은 이름(A)", SEC)
+    write(tmp_path, "b", "증권_01_같은 이름(C)", SEC)
+    first, second = load_aihub_securities(tmp_path), load_aihub_securities(tmp_path)
+    assert len({p.product_id for p in first}) == 2
+    assert [p.product_id for p in first] == [p.product_id for p in second] == sorted(p.product_id for p in first)
+
+
+def test_unreadable_grade_becomes_none(tmp_path):
+    write(tmp_path, "a", "증권_01_등급 없음", {**SEC, "risk_grade": "-"})
+    assert load_aihub_securities(tmp_path)[0].risk_grade is None
+
+
+def test_missing_folder_says_which_path(tmp_path):
+    with pytest.raises(FileNotFoundError, match="01.원천데이터"):
+        load_aihub_securities(tmp_path)
+
+
+def test_data_dir_env(monkeypatch, tmp_path):
+    monkeypatch.delenv("AIHUB_DATA_DIR", raising=False)
+    with pytest.raises(RuntimeError, match="AIHUB_DATA_DIR"):
+        aihub_data_dir()
+    monkeypatch.setenv("AIHUB_DATA_DIR", str(tmp_path))
+    assert aihub_data_dir() == tmp_path
+
+
+def test_normalize_name():
+    assert normalize_name(" 가짜  채권\t펀드 ") == "가짜채권펀드"
