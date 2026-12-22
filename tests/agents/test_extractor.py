@@ -53,13 +53,13 @@ def test_prompt_tells_not_to_guess_risk_preference():
     assert "짐작하지 말고 null" in EXTRACT_SYSTEM_PROMPT
 
 
-def test_prompt_excludes_rejected_or_already_held_product_types():
-    assert "싫다고 하거나 이미 가지고 있다고 하거나" in EXTRACT_SYSTEM_PROMPT
+def test_prompt_excludes_rejected_product_types():
+    assert "싫다고 하거나 그것 말고 다른 것을 찾는다고 한 종류는 쓰지 마세요" in EXTRACT_SYSTEM_PROMPT
     assert "원하는 종류가 아니니 쓰지 마세요" in EXTRACT_SYSTEM_PROMPT
 
 
 def test_prompt_reads_safety_with_high_return_as_low():
-    assert "안전과 높은 수익을 함께 말하면 \"낮게\"로 쓰세요" in EXTRACT_SYSTEM_PROMPT
+    assert "높은 수익을 함께 바라더라도 \"낮게\"로 쓰세요" in EXTRACT_SYSTEM_PROMPT
 
 
 def test_prompt_does_not_copy_the_check_questions():
