@@ -1,0 +1,625 @@
+"""학습 자료를 만들고 점검한다: python -m finetune.build judge-check | generate | finalize | audit
+
+지금 모델에게 정답 상품만 보여 주고 권하는 이유를 쓰게 한 뒤(generate), 엄격한 규칙을 통과한 이유만 남긴다(finalize).
+모델이 쓴 원본은 raw.jsonl에 그대로 두어, 규칙이 바뀌어도 모델을 다시 부르지 않고 finalize만 다시 돌린다.
+밤새 도는 일이라 문항마다 파일에 덧붙이고, 다시 돌리면 끝난 문항은 건너뛴다. 화면에는 집계만 찍는다.
+"""
+import argparse
+import hashlib
+import json
+import os
+import random
+import sys
+import time
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from statistics import median
+
+from ollama import ResponseError
+from pydantic import BaseModel, ValidationError
+
+from agents.extractor import condition_numbers
+from agents.llm import LLM, NUM_CTX, NUM_PREDICT, LLMOutputError, OllamaLLM
+from agents.recommender import DESCRIPTION_LIMIT, RECOMMEND_SYSTEM_PROMPT, RecommenderOutput
+from core.catalog import aihub_data_dir, load_aihub_securities, normalize_name
+from core.models import Conditions, Product, Reason, Recommendation, RiskType
+from eval.exam import ExamItem, exam_dir
+from eval.labels import load_labels
+from eval.score import REPO, CondRow, ScoreError, _append, _file_hash, _load, _load_exam, read_jsonl
+from finetune.sft import SftExample, exam_user_prompt, format_answer, reason_key, reason_problem, render_prompt
+from rules.fact_check import find_quote
+from rules.suitability import check_suitability, is_suitable
+
+SETS = ("train", "tune")
+CODE_FILES = ("finetune/sft.py", "finetune/build.py")
+RETRY_TEMPERATURE = 0.3
+MAX_REASONS = 3
+MIN_TRAIN = 1200       # 학습 문항이 이보다 적으면 멈추고 원인을 본다
+REVIEW_COUNT = 10
+PROGRESS_EVERY = 50
+JUDGE_MIN_RIGHT = 17   # 20쌍 중 이만큼 맞히고
+JUDGE_MIN_CAUGHT = 8   # 엉뚱한 10쌍 중 이만큼 잡아야 심판을 쓴다
+
+REASON_SYSTEM_PROMPT = (
+    "당신은 금융 상담 보조 도구입니다. 아래 상품은 모두 이 고객에게 권하기로 이미 정해졌습니다. "
+    "상품마다 권하는 이유를 쓰세요.\n"
+    "- 모든 상품을 하나도 빠뜨리지 말고, 주어진 순서대로 쓰세요.\n"
+    "- 상품마다 reasons에 이유를 2~3개 쓰세요.\n"
+    "- text는 고객의 상황(목적, 기간, 금액, 투자성향)과 상품의 특징을 이어서 자기 말로 쓴 한 문장입니다. "
+    "상품 설명을 그대로 옮기지 마세요.\n"
+    "- quote에는 그 이유를 뒷받침하는 구절을 상품 설명에서 글자 그대로 베껴 쓰세요.\n"
+    "- 원금 보장, 확정 수익 같은 단정 표현을 쓰지 마세요.\n"
+    "- 숫자는 상품 설명에 적힌 그대로 쓰세요.\n"
+    "JSON으로만 답하세요."
+)
+
+JUDGE_SYSTEM_PROMPT = (
+    "당신은 금융상품을 권하는 이유를 검사하는 도구입니다. "
+    "번호가 붙은 쌍마다 인용이 이유의 주장을 뒷받침하는지 판단하세요.\n"
+    "- 이유가 상품에 대해 말한 내용이 인용에 적혀 있거나 인용에서 바로 알 수 있으면 true입니다.\n"
+    "- 인용이 다른 사실을 말하거나, 인용에 없는 상품의 특징을 이유가 말하면 false입니다.\n"
+    "- 고객의 상황(목적, 기간, 금액, 투자성향)을 말한 부분은 고객 질문이나 투자성향에 있으면 인정하세요.\n"
+    "- verdicts에 번호 순서대로, 쌍의 개수만큼 true나 false를 쓰세요.\n"
+    "JSON으로만 답하세요."
+)
+
+
+class Call(BaseModel):
+    """모델을 한 번 부른 결과. 규칙으로 거르기 전 그대로다."""
+    recommendations: list[Recommendation] = []
+    format_error: bool = False
+
+
+class RawRow(BaseModel):
+    item_id: str
+    first: Call
+    second: Call | None = None
+    exam: str     # 문제 파일의 해시
+    model: str
+    prompt: str   # 보낸 글(지시문, 질문, 조건, 상품 설명)의 해시
+    code: str     # 기록용. 달라도 이어 돈다
+
+
+class JudgeOutput(BaseModel):
+    verdicts: list[bool]
+
+
+class JudgeRow(BaseModel):
+    item_id: str
+    key: str      # 심판에게 보낸 글과 모델의 해시. 같으면 다시 묻지 않는다
+    verdicts: list[bool]
+
+
+class JudgePair(BaseModel):
+    text: str
+    quote: str
+    supported: bool
+
+
+class JudgeCase(BaseModel):
+    question: str
+    risk_type: RiskType
+    pairs: list[JudgePair]
+
+
+@dataclass(frozen=True)
+class Job:
+    """문항 하나로 이유를 만들고 검사할 때 쓰는 것."""
+    item: ExamItem
+    conditions: Conditions
+    golds: list[str]    # 정답 상품. 후보 목록에 나온 순서
+    shown: list[str]    # 학습 프롬프트에 보이는 후보
+    numbers: set[str]   # 고객이 말해서 이유에 써도 되는 숫자
+    user: str           # 이유를 만들 때 보내는 user 글
+
+
+@dataclass(frozen=True)
+class Data:
+    """묶음 하나의 입력. 같은 문제 파일과 모델로 만든 조건인지 확인한 뒤에만 만들어진다."""
+    items: list[ExamItem]
+    conditions: dict[str, Conditions]
+    by_id: dict[str, Product]
+    exam: str
+    model: str
+
+    def job(self, item: ExamItem) -> Job:
+        return _job(item, self.conditions[item.item_id], self.by_id)
+
+
+class _Progress:
+    """PROGRESS_EVERY 문항마다 집계 한 줄을 stderr에 찍는다."""
+
+    def __init__(self, label: str, total: int, done: int):
+        self.label, self.total, self.done = label, total, done
+        self.made = 0
+        self.started = time.monotonic()
+
+    def step(self) -> None:
+        self.made += 1
+        self.done += 1
+        if self.made % PROGRESS_EVERY:
+            return
+        minutes = (time.monotonic() - self.started) / 60
+        left = minutes / self.made * (self.total - self.done)
+        print(f"{self.label} {self.done}/{self.total}, {minutes:.1f}분 지남, 약 {left:.0f}분 남음",
+              file=sys.stderr, flush=True)
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _text_hash(*parts: str) -> str:
+    return _sha256("\0".join(parts).encode("utf-8"))[:16]
+
+
+def _code_fingerprint() -> str:
+    return _sha256(b"".join((REPO / name).read_bytes().replace(b"\r\n", b"\n") for name in CODE_FILES))[:16]
+
+
+def _write(path: Path, text: str) -> None:
+    """다 쓴 뒤에 이름을 바꿔, 중간에 꺼져도 반쯤 쓴 파일이 남지 않게 한다."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def _sft_dir() -> Path:
+    path = exam_dir() / "sft"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+# ---- 입력 ----
+
+def _load_data(name: str, model: str, by_id: dict[str, Product]) -> Data:
+    folder = exam_dir()
+    items = _load_exam(folder / f"{name}.jsonl")
+    exam = _file_hash(folder / f"{name}.jsonl")
+    path = folder / f"{name}.conditions.jsonl"
+    command = f"python -m eval.score --set {name} --extract-only"
+    if not path.exists():
+        raise ScoreError(f"{path.name}이 없습니다. 먼저 {command}를 돌리세요")
+    conditions = {item_id: row.conditions for item_id, row in _load(path, CondRow, items, model, exam).items()}
+    missing = sum(item.item_id not in conditions for item in items)
+    if missing:
+        raise ScoreError(f"{path.name}에 조건이 없는 문항이 {missing}개 있습니다. {command}를 끝까지 돌리세요")
+    return Data(items, conditions, by_id, exam, model)
+
+
+def _load_products() -> dict[str, Product]:
+    return {p.product_id: p for p in load_aihub_securities(aihub_data_dir())}
+
+
+def _job(item: ExamItem, conditions: Conditions, by_id: dict[str, Product]) -> Job:
+    missing = sum(pid not in by_id for pid in item.candidate_ids)
+    if missing:
+        raise ScoreError(f"문항의 후보 {missing}개가 상품 목록에 없습니다")
+    allowed = check_suitability(item.risk_type, [by_id[pid] for pid in item.candidate_ids]).allowed
+    shown = [p.product_id for p in allowed]
+    golds = [pid for pid in shown if pid in item.gold_ids]
+    if not golds or set(golds) != set(item.gold_ids):   # 일부만 가르치면 반쪽짜리 정답이 된다
+        raise ScoreError("정답 상품이 권할 수 있는 후보에 모두 들어 있지 않은 문항이 있습니다")
+    return Job(item=item, conditions=conditions, golds=golds, shown=shown,
+               numbers=condition_numbers(item.question, conditions),
+               user=exam_user_prompt(item.model_copy(update={"candidate_ids": golds}), conditions, by_id))
+
+
+# ---- 만들기 ----
+
+def _load_raw(path: Path, data: Data) -> dict[str, RawRow]:
+    """이미 만든 줄. 지금 만들면 달라질 줄이 하나라도 있으면 오류."""
+    known = {item.item_id: item for item in data.items}
+    found: dict[str, RawRow] = {}
+    for row in read_jsonl(path, RawRow):
+        if row.exam != data.exam:
+            raise ScoreError(f"{path.name}은 다른 문제 파일로 만든 것이라 이어 쓸 수 없습니다")
+        if row.model != data.model:
+            raise ScoreError(f"{path.name}은 {row.model} 모델로 만든 것입니다. "
+                             f"지금 모델은 {data.model}이니 OLLAMA_MODEL을 확인하세요")
+        if row.item_id not in known:
+            raise ScoreError(f"{path.name}에 문제 파일에 없는 문항이 있습니다")
+        if row.item_id in found:
+            raise ScoreError(f"{path.name}에 겹치는 문항이 있습니다")
+        if row.prompt != _text_hash(REASON_SYSTEM_PROMPT, data.job(known[row.item_id]).user):
+            raise ScoreError(f"{path.name}은 다른 지시문, 조건, 상품 설명으로 만든 것이라 이어 쓸 수 없습니다")
+        found[row.item_id] = row
+    return found
+
+
+def _ask(job: Job, llm: LLM) -> Call:
+    try:
+        output = llm.chat_json(REASON_SYSTEM_PROMPT, job.user, RecommenderOutput)
+    except LLMOutputError:
+        return Call(format_error=True)
+    return Call(recommendations=output.recommendations)
+
+
+def accept_reasons(job: Job, calls: list[Call],
+                   by_id: dict[str, Product]) -> tuple[dict[str, list[Reason]], Counter]:
+    """정답 상품마다 규칙을 통과한 이유와, 버린 사유별 개수. 인용은 설명서 원문 구절로 바꾼다."""
+    accepted: dict[str, list[Reason]] = {pid: [] for pid in job.golds}
+    rejected: Counter = Counter()
+    seen: set[str] = set()
+    for recommendation in (r for call in calls for r in call.recommendations):
+        if recommendation.product_id not in accepted:
+            rejected["정답 아닌 상품"] += len(recommendation.reasons)
+            continue
+        product = by_id[recommendation.product_id]
+        for reason in recommendation.reasons:
+            reason = reason.model_copy(update={"text": reason.text.strip()})
+            problem = reason_problem(reason, product, job.numbers, job.shown, seen)
+            if problem is None:
+                # 자료에 실제로 들어갈 인용으로도 통과해야 한다. 아니면 audit에서야 걸린다.
+                reason = reason.model_copy(update={"quote": find_quote(reason.quote, product.description)})
+                problem = reason_problem(reason, product, job.numbers, job.shown, seen)
+            if problem is not None:
+                rejected[problem] += 1
+                continue
+            seen.add(reason_key(reason.text))
+            accepted[recommendation.product_id].append(reason)
+    return accepted, rejected
+
+
+def generate(name: str, limit: int | None, make_llm: Callable[..., LLM]) -> dict:
+    first_llm, retry_llm = make_llm(temperature=0.0), make_llm(temperature=RETRY_TEMPERATURE)
+    data = _load_data(name, first_llm.model, _load_products())
+    path = _sft_dir() / f"{name}.raw.jsonl"
+    done = _load_raw(path, data)
+    jobs = [data.job(item) for item in data.items[:limit]]   # 잘못된 문항은 모델을 부르기 전에 찾는다
+    todo = [job for job in jobs if job.item.item_id not in done]
+    code = _code_fingerprint()
+    progress = _Progress("이유 만들기", len(jobs), len(jobs) - len(todo))
+    for job in todo:
+        first = _ask(job, first_llm)
+        second = None
+        if not all(accept_reasons(job, [first], data.by_id)[0].values()):
+            second = _ask(job, retry_llm)
+        row = RawRow(item_id=job.item.item_id, first=first, second=second, exam=data.exam, model=data.model,
+                     prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user), code=code)
+        _append(path, row)
+        done[row.item_id] = row
+        progress.step()
+    made = [done[job.item.item_id] for job in jobs]
+    return {"set": name, "n": len(jobs), "made": len(todo),
+            "second_calls": sum(row.second is not None for row in made),
+            "format_errors": sum(call.format_error for row in made for call in (row.first, row.second) if call),
+            "model": data.model, "exam": data.exam, "code": code}
+
+
+# ---- 심판 ----
+
+def judge_user_prompt(question: str, risk_type: str, reasons: list[Reason]) -> str:
+    lines = [f"고객 투자성향: {risk_type}", f"고객 질문: {question}", "", f"쌍 {len(reasons)}개:"]
+    for number, reason in enumerate(reasons, 1):
+        lines += [f"{number}. 이유: {reason.text}", f"   인용: {reason.quote}"]
+    return "\n".join(lines)
+
+
+def judge(question: str, risk_type: str, reasons: list[Reason], llm: LLM) -> list[bool]:
+    """이유마다 인용이 뒷받침하는지. 답의 개수가 다르거나 형식이 틀리면 모두 거짓으로 본다."""
+    try:
+        verdicts = llm.chat_json(JUDGE_SYSTEM_PROMPT, judge_user_prompt(question, risk_type, reasons),
+                                 JudgeOutput).verdicts
+    except LLMOutputError:
+        verdicts = []
+    return verdicts if len(verdicts) == len(reasons) else [False] * len(reasons)
+
+
+def load_judge_cases() -> list[JudgeCase]:
+    records = json.loads((REPO / "fixtures" / "judge_pairs.json").read_text(encoding="utf-8"))
+    return [JudgeCase.model_validate(record) for record in records]
+
+
+def judge_check(make_llm: Callable[..., LLM]) -> dict:
+    """지어낸 20쌍으로 심판을 시험한다. 실제로 쓸 때처럼 질문 하나의 쌍을 한 번에 묻는다."""
+    llm = make_llm(temperature=0.0)
+    results = [(pair.supported, verdict) for case in load_judge_cases()
+               for pair, verdict in zip(case.pairs, judge(
+                   case.question, case.risk_type, [Reason(text=p.text, quote=p.quote) for p in case.pairs], llm))]
+    right = sum(supported == verdict for supported, verdict in results)
+    caught = sum(not supported and not verdict for supported, verdict in results)
+    return {"n": len(results), "right": right, "bad": sum(not supported for supported, _ in results),
+            "bad_caught": caught, "adopt": right >= JUDGE_MIN_RIGHT and caught >= JUDGE_MIN_CAUGHT,
+            "model": llm.model}
+
+
+class _Judge:
+    """문항마다 한 번 묻고 파일에 남긴다. 물어볼 글이 같으면 저장된 답을 쓴다."""
+
+    def __init__(self, path: Path, llm: LLM):
+        self.path, self.llm = path, llm
+        self.saved = {row.key: row for row in read_jsonl(path, JudgeRow)}
+
+    def keep(self, job: Job, accepted: dict[str, list[Reason]]) -> dict[str, list[Reason]]:
+        reasons = [reason for pid in job.golds for reason in accepted[pid]]
+        question, risk_type = job.item.question, job.item.risk_type
+        key = _text_hash(self.llm.model, JUDGE_SYSTEM_PROMPT, job.item.item_id,
+                         judge_user_prompt(question, risk_type, reasons))
+        row = self.saved.get(key)
+        if row is None:
+            row = JudgeRow(item_id=job.item.item_id, key=key,
+                           verdicts=judge(question, risk_type, reasons, self.llm))
+            _append(self.path, row)
+            self.saved[key] = row
+        verdicts = iter(row.verdicts)
+        return {pid: [reason for reason in accepted[pid] if next(verdicts)] for pid in job.golds}
+
+
+# ---- 거르기 ----
+
+def _drop_reason(calls: list[Call], accepted: dict[str, list[Reason]]) -> str | None:
+    """이유가 하나도 없는 정답이 있으면 그 문항을 빼는 까닭."""
+    if all(accepted.values()):
+        return None
+    if all(call.format_error for call in calls):
+        return "형식 오류"
+    written = {r.product_id for call in calls for r in call.recommendations}
+    return "통과한 이유 없음" if written.issuperset(accepted) else "빠진 상품"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _review_text(picked: list[tuple[Job, list[Recommendation]]], by_id: dict[str, Product]) -> str:
+    lines = ["> 작성자만 읽는 파일입니다. 실제 자료가 들어 있으니 다른 곳에 옮기거나 붙여 넣지 마세요.",
+             "> 이유마다 볼 것: 이 고객의 질문에 맞는 말인지, 인용이 그 이유를 정말 뒷받침하는지, 지어낸 특징은 없는지.",
+             "> 문장도 보세요: 뜻이 통하지 않거나, 설명을 베꼈거나, 수익을 장담하는 말이 있으면 문항 번호를 적어 두세요."]
+    for number, (job, recommendations) in enumerate(picked, 1):
+        lines += ["", f"## {number}번 문항", "", f"- 고객 질문: {_one_line(job.item.question)}",
+                  f"- 투자성향: {job.item.risk_type}"]
+        for recommendation in recommendations:
+            product = by_id[recommendation.product_id]
+            lines += ["", f"### {_one_line(product.product_name)} (위험등급 {product.risk_grade})", ""]
+            for order, reason in enumerate(recommendation.reasons, 1):
+                lines += [f"{order}. 이유: {reason.text}", f"   - 인용: {_one_line(reason.quote)}"]
+    return "\n".join(lines) + "\n"
+
+
+def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM]) -> dict:
+    llm = make_llm(temperature=0.0)
+    data = _load_data(name, llm.model, _load_products())
+    folder = _sft_dir()
+    raw = _load_raw(folder / f"{name}.raw.jsonl", data)
+    if not raw:
+        raise ScoreError(f"{name}.raw.jsonl이 없습니다. 먼저 python -m finetune.build generate --set {name}을 돌리세요")
+    judge_ = _Judge(folder / f"{name}.judge.jsonl", llm) if use_judge else None
+    dropped: Counter = Counter()
+    rejected: Counter = Counter()
+    kept: list[tuple[Job, list[Recommendation]]] = []
+    examples: list[SftExample] = []
+    progress = _Progress("거르기", len(raw), 0)
+    for item in data.items:
+        row = raw.get(item.item_id)
+        if row is None:
+            continue
+        job = data.job(item)
+        calls = [call for call in (row.first, row.second) if call]
+        accepted, problems = accept_reasons(job, calls, data.by_id)
+        rejected += problems
+        why = _drop_reason(calls, accepted)
+        if why is None and judge_:
+            before = sum(map(len, accepted.values()))
+            accepted = judge_.keep(job, accepted)
+            rejected["심판"] += before - sum(map(len, accepted.values()))
+            why = None if all(accepted.values()) else "심판"
+        progress.step()
+        if why is not None:
+            dropped[why] += 1
+            continue
+        recommendations = [Recommendation(product_id=pid, reasons=accepted[pid][:MAX_REASONS]) for pid in job.golds]
+        kept.append((job, recommendations))
+        examples.append(SftExample(
+            item_id=item.item_id, answer=format_answer(recommendations),
+            prompt=render_prompt(RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(item, job.conditions, data.by_id))))
+
+    not_generated = len(data.items) - len(raw)
+    reason_counts = [len(r.reasons) for _, recommendations in kept for r in recommendations]
+    lengths = [len(example.answer) for example in examples]
+    report = {
+        "set": name, "n": len(data.items), "not_generated": not_generated, "kept": len(examples),
+        "dropped": dict(dropped), "rejected_reasons": dict(+rejected),
+        "mean_reasons_per_product": round(sum(reason_counts) / len(reason_counts), 2) if reason_counts else 0.0,
+        "gold_counts": {str(n): count for n, count in sorted(Counter(len(r) for _, r in kept).items())},
+        "by_risk_type": dict(sorted(Counter(job.item.risk_type for job, _ in kept).items())),
+        "answer_chars": {"median": median(lengths) if lengths else 0, "max": max(lengths, default=0)},
+        "judge": use_judge, "model": data.model, "exam": data.exam, "code": _code_fingerprint(),
+        "stop": not_generated > 0 or not examples or (name == "train" and len(examples) < MIN_TRAIN),
+    }
+    report_path = folder / f"{name}.report.json"
+    report_path.unlink(missing_ok=True)   # 중간에 꺼지면 예전 보고서가 새 자료의 것처럼 보이지 않게 한다
+    _write(folder / f"{name}.sft.jsonl", "".join(example.model_dump_json() + "\n" for example in examples))
+    _write(report_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    if name != "train":
+        return report
+    picked = random.Random(0).sample(kept, min(REVIEW_COUNT, len(kept)))
+    review = folder / "review10.md"
+    _write(review, _review_text(picked, data.by_id))
+    return {**report, "review": str(review)}
+
+
+# ---- 최종 점검 ----
+
+def ollama_render(llm: OllamaLLM, system: str, user: str) -> str:
+    """Ollama가 모델에 실제로 보낼 글. 답은 만들지 않는다."""
+    response = llm.client._request_raw("POST", "/api/chat", json={   # chat()에는 이 옵션이 없다
+        "model": llm.model, "stream": False, "think": False, "_debug_render_only": True,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "options": {"temperature": llm.temperature, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT}})
+    try:
+        return response.json()["_debug_info"]["rendered_template"]
+    except KeyError:
+        raise ScoreError("Ollama가 _debug_render_only에 답하지 않습니다. Ollama 버전을 확인하세요") from None
+
+
+def _answer_problems(answer: str, job: Job, by_id: dict[str, Product]) -> set[str]:
+    try:
+        recommendations = RecommenderOutput.model_validate_json(answer).recommendations
+    except ValidationError:
+        return {"답 형식"}
+    problems = set()
+    if answer != format_answer(recommendations):
+        problems.add("답 모양")
+    if [r.product_id for r in recommendations] != job.golds:
+        return problems | {"정답 상품과 다름"}
+    seen: set[str] = set()
+    for recommendation in recommendations:
+        product = by_id[recommendation.product_id]
+        if not 1 <= len(recommendation.reasons) <= MAX_REASONS:
+            problems.add("이유 개수")
+        for reason in recommendation.reasons:
+            if reason_problem(reason, product, job.numbers, job.shown, seen) is not None:
+                problems.add("이유 규칙")
+            if reason.quote not in product.description[:DESCRIPTION_LIMIT]:
+                problems.add("원문과 다른 인용")
+            seen.add(reason_key(reason.text))
+    return problems
+
+
+def _prompt_problems(prompt: str, job: Job, by_id: dict[str, Product],
+                     render: Callable[[str, str], str]) -> set[str]:
+    """저장된 프롬프트를 믿지 않고 문제 파일에서 다시 만든 글과 견준다."""
+    item = job.item
+    user = exam_user_prompt(item, job.conditions, by_id)
+    problems = set()
+    if prompt != render_prompt(RECOMMEND_SYSTEM_PROMPT, user):
+        problems.add("프롬프트")
+    if prompt != render(RECOMMEND_SYSTEM_PROMPT, user):
+        problems.add("Ollama 글과 다름")
+    if any(pid in prompt for pid in item.candidate_ids
+           if pid in item.unsuitable_ids or not is_suitable(item.risk_type, by_id[pid])):
+        problems.add("부적합 상품")
+    return problems
+
+
+def _read_examples(content: bytes) -> tuple[list[SftExample], int]:
+    """점검은 파일을 고치지 않는다. 읽을 수 없는 줄은 세기만 한다."""
+    examples, broken = [], 0
+    for line in content.split(b"\n"):
+        if not line.strip():
+            continue
+        try:
+            examples.append(SftExample.model_validate_json(line))
+        except ValidationError:
+            broken += 1
+    return examples, broken
+
+
+def _is_finished(name: str, report_path: Path, count: int) -> bool:
+    if not report_path.exists() or not count or (name == "train" and count < MIN_TRAIN):
+        return False
+    return json.loads(report_path.read_text(encoding="utf-8")).get("stop") is False
+
+
+def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) -> dict:
+    """완성된 두 파일을 문제 파일부터 다시 검사한다. 모두 통과했을 때만 학습이 확인할 manifest.json을 쓴다."""
+    folder = _sft_dir()
+    manifest = folder / "manifest.json"
+    manifest.unlink(missing_ok=True)
+    llm = make_llm(temperature=0.0)
+    contents: dict[str, bytes] = {}
+    for name in SETS:
+        path = folder / f"{name}.sft.jsonl"
+        if not path.exists():
+            raise ScoreError(f"{path.name}이 없습니다. 먼저 python -m finetune.build finalize --set {name}을 돌리세요")
+        contents[name] = path.read_bytes()
+    by_id = _load_products()
+    dev = _load_exam(exam_dir() / "dev.jsonl")
+    dev_ids = {item.item_id for item in dev}
+    dev_questions = {normalize_name(item.question) for item in dev}
+    validation = {normalize_name(label.question) for label in load_labels(aihub_data_dir(), "Validation")}
+    if not dev or not validation:
+        raise ScoreError("개발용 문제나 검증 폴더의 질문이 비어 있어 겹치는지 볼 수 없습니다")
+
+    failures: dict[str, Counter] = {name: Counter() for name in SETS}
+    counts: dict[str, int] = {}
+    parsed = {name: _read_examples(content) for name, content in contents.items()}
+    progress = _Progress("점검", sum(len(examples) for examples, _ in parsed.values()), 0)
+    train_ids: set[str] = set()
+    train_questions: set[str] = set()
+    for name in SETS:
+        data = _load_data(name, llm.model, by_id)
+        items = {item.item_id: item for item in data.items}
+        examples, broken = parsed[name]
+        counts[name] = len(examples)
+        found = failures[name]
+        found["읽을 수 없는 줄"] += broken
+        found["완성되지 않음"] += not _is_finished(name, folder / f"{name}.report.json", len(examples))
+        ids: set[str] = set()
+        questions: set[str] = set()
+        for example in examples:
+            progress.step()
+            item = items.get(example.item_id)
+            question = normalize_name(item.question) if item else None
+            problems = set()
+            if example.item_id in ids or question in questions:
+                problems.add("겹친 문항")
+            if example.item_id in dev_ids or question in dev_questions:
+                problems.add("개발용과 겹침")
+            if question in validation:
+                problems.add("검증 폴더와 겹침")
+            if example.item_id in train_ids or question in train_questions:   # train을 볼 때는 비어 있다
+                problems.add("학습용과 겹침")
+            ids.add(example.item_id)
+            if item is None:
+                problems.add("문제 파일에 없는 문항")
+            else:
+                questions.add(question)
+                job = data.job(item)
+                problems |= _answer_problems(example.answer, job, by_id)
+                problems |= _prompt_problems(example.prompt, job, by_id, lambda s, u: render(llm, s, u))
+            found.update(problems)
+        if name == "train":
+            train_ids, train_questions = ids, questions
+
+    shown = {name: dict(+found) for name, found in failures.items() if +found}
+    if not shown:
+        files = {f"{name}.sft.jsonl": {"sha256": _sha256(contents[name]), "n": counts[name]} for name in SETS}
+        _write(manifest, json.dumps({"files": files}, ensure_ascii=False, indent=2) + "\n")
+    return {"ok": not shown, "n": counts, "failures": shown}
+
+
+# ---- 명령 ----
+
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("1 이상이어야 합니다")
+    return number
+
+
+def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = OllamaLLM,
+         render: Callable[[LLM, str, str], str] = ollama_render) -> int:
+    parser = argparse.ArgumentParser(prog="python -m finetune.build")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("judge-check", help="지어낸 20쌍으로 심판을 시험한다")
+    making = commands.add_parser("generate", help="정답 상품의 이유를 만든다. 끊기면 같은 명령으로 이어 돈다")
+    making.add_argument("--limit", type=_positive, default=None, help="앞에서부터 N문항만")
+    filtering = commands.add_parser("finalize", help="규칙으로 걸러 학습 자료를 쓴다")
+    filtering.add_argument("--judge", action="store_true", help="인용이 이유를 뒷받침하는지 모델에게 한 번 더 묻는다")
+    for command in (making, filtering):
+        command.add_argument("--set", dest="set_name", choices=SETS, required=True)
+    commands.add_parser("audit", help="완성된 자료를 처음부터 다시 검사한다")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "judge-check":
+            result = judge_check(make_llm)
+        elif args.command == "generate":
+            result = generate(args.set_name, args.limit, make_llm)
+        elif args.command == "finalize":
+            result = finalize(args.set_name, args.judge, make_llm)
+        else:
+            result = audit(make_llm, render)
+    except (ScoreError, RuntimeError, FileNotFoundError, ConnectionError, ResponseError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    return 1 if result.get("stop") or result.get("ok") is False else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

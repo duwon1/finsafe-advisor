@@ -1,0 +1,722 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from agents.llm import NUM_CTX, NUM_PREDICT, LLMOutputError
+from agents.recommender import RECOMMEND_SYSTEM_PROMPT, RecommenderOutput
+from core.models import Conditions, Product, Reason
+from eval.exam import ExamItem, save_items
+from eval.labels import Label
+from eval.score import CondRow, _file_hash
+from finetune import build
+from finetune.build import JUDGE_SYSTEM_PROMPT, REASON_SYSTEM_PROMPT, JudgeOutput
+from finetune.sft import SftExample, exam_user_prompt, format_answer, reason_problem, render_prompt
+
+DESC = {
+    "P1": "이 펀드는 국내 우량 채권에 투자하여 안정적인 이자 수익을 추구합니다 환매는 매일 가능합니다",
+    "P2": "단기 국공채와 예금에 나누어 투자하며 만기가 짧아 금리 변동의 영향이 작습니다 보수는 낮은 편입니다",
+    "P3": "머니마켓 상품으로 하루만 맡겨도 이자가 쌓이는 구조를 가지고 있는 상품입니다",
+    "X-BAD": "주식 시장에 집중 투자하여 큰 수익을 노리는 공격적인 상품입니다 손실 위험이 큽니다",
+}
+QUOTE = {"P1": "국내 우량 채권에 투자하여 안정적인 이자 수익을 추구합니다",
+         "P2": "만기가 짧아 금리 변동의 영향이 작습니다",
+         "P3": "하루만 맡겨도 이자가 쌓이는 구조를 가지고"}
+TEXT = {"P1": "크게 잃고 싶지 않은 돈을 맡기기에 부담이 작은 편입니다.",
+        "P2": "곧 쓸 돈이라 시장이 움직여도 덜 흔들리는 점이 잘 맞습니다.",
+        "P3": "언제 꺼내 쓸지 모르는 여윳돈을 잠시 두기에 알맞습니다."}
+MORE = ["큰 기복 없이 차분하게 굴리고 싶은 마음에 어울립니다.",
+        "투자가 처음이어도 구조를 이해하기 쉬운 편입니다.",
+        "살림 계획을 세우는 데 도움이 되는 선택지입니다."]
+PRODUCTS = [Product(product_id=pid, category="증권", product_type="채권형", product_name=f"{pid} 이름",
+                    company="", risk_grade=1 if pid == "X-BAD" else 6, description=text)
+            for pid, text in DESC.items()]
+BY_ID = {p.product_id: p for p in PRODUCTS}
+BAD_QUOTE = "원문에 전혀 없는 인용구입니다 아무리 봐도"
+
+
+def item(item_id="i1", gold=("P1", "P3"), question="안전한 상품 알려줘") -> ExamItem:
+    return ExamItem(item_id=item_id, question=question, risk_type="안정형", gold_ids=list(gold),
+                    candidate_ids=["P3", "X-BAD", "P1", "P2"], unsuitable_ids=["X-BAD"])
+
+
+TRAIN = [item("비밀id-1"), item("비밀id-2", gold=("P2",), question="여섯 달 맡길 비밀질문")]
+TUNE = [item("비밀id-3", gold=("P3",), question="설정용 비밀질문")]
+DEV = [item("비밀id-4", gold=("P1",), question="개발용 비밀질문")]
+SECRETS = ("비밀", "안전한 상품", "이름", "P1", "P2", "P3", "X-BAD", *TEXT.values(), *QUOTE.values())
+
+
+def rec(pid, text=None, quote=None, reasons=None):
+    reasons = reasons or [(text or TEXT.get(pid, "살펴볼 만한 점이 여럿 있는 상품입니다."), quote or QUOTE.get(pid, BAD_QUOTE))]
+    return {"product_id": pid, "reasons": [{"text": t, "quote": q} for t, q in reasons]}
+
+
+def answer(*recs):
+    return {"recommendations": list(recs)}
+
+
+def shown_ids(user: str) -> list[str]:
+    return [line[len("- 상품 ID: "):] for line in user.splitlines() if line.startswith("- 상품 ID: ")]
+
+
+def good(temperature, system, user):
+    """보여 준 상품마다 통과할 이유를 하나씩 쓰고, 심판이면 모두 참이라고 답한다."""
+    if system == JUDGE_SYSTEM_PROMPT:
+        return {"verdicts": [True] * user.count("인용: ")}
+    return answer(*(rec(pid) for pid in shown_ids(user)))
+
+
+class Ollama:
+    """OllamaLLM 자리에 끼우는 것. script(온도, system, user)가 답을 정하고 부른 기록이 calls에 모인다."""
+
+    def __init__(self, script=good, model="base"):
+        self.script, self.model, self.calls = script, model, []
+
+    def __call__(self, temperature=0.0):
+        return FakeModel(self, temperature)
+
+    def temperatures(self):
+        return [call[0] for call in self.calls]
+
+
+class FakeModel:
+    def __init__(self, owner, temperature):
+        self.owner, self.temperature, self.model = owner, temperature, owner.model
+
+    def chat_json(self, system, user, schema):
+        self.owner.calls.append((self.temperature, system, user))
+        response = self.owner.script(self.temperature, system, user)
+        try:
+            if isinstance(response, str):
+                return schema.model_validate_json(response)
+            return schema.model_validate(response)
+        except ValidationError as error:
+            raise LLMOutputError(str(error)) from error
+
+
+def write_conditions(folder: Path, name: str, items, model="base"):
+    exam = _file_hash(folder / f"{name}.jsonl")
+    with open(folder / f"{name}.conditions.jsonl", "w", encoding="utf-8", newline="\n") as f:
+        for it in items:
+            f.write(CondRow(item_id=it.item_id, model=model, format_error=False, exam=exam,
+                            conditions=Conditions(period_months=6)).model_dump_json() + "\n")
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    out = tmp_path / "exam"
+    out.mkdir()
+    for name, items in (("train", TRAIN), ("tune", TUNE), ("dev", DEV)):
+        save_items(out / f"{name}.jsonl", items)
+        write_conditions(out, name, items)
+    monkeypatch.setenv("EXAM_DIR", str(out))
+    monkeypatch.setattr(build, "aihub_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(build, "load_aihub_securities", lambda d: PRODUCTS)
+    monkeypatch.setattr(build, "load_labels", lambda d, split: [
+        Label(question="검증용 비밀질문", risk_type=None, gold_names=[])] if split == "Validation" else [])
+    monkeypatch.setattr(build, "MIN_TRAIN", 1)
+    return out
+
+
+def fake_render(llm, system, user):
+    return render_prompt(system, user)
+
+
+def run(*argv, llm=None, render=fake_render) -> int:
+    return build.main(list(argv), make_llm=llm or Ollama(), render=render)
+
+
+def rows(path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def output(capsys) -> dict:
+    """화면에는 집계 한 줄뿐이고 자료 내용은 어디에도 없다."""
+    captured = capsys.readouterr()
+    assert len(captured.out.strip().splitlines()) == 1
+    for secret in SECRETS:
+        assert secret not in captured.out + captured.err
+    return json.loads(captured.out)
+
+
+# ---- 만들기 ----
+
+def test_generation_shows_only_gold_products_in_candidate_order(env, capsys):
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    out = output(capsys)
+    assert out["set"] == "train" and out["n"] == 2 and out["made"] == 2 and out["second_calls"] == 0
+    assert llm.temperatures() == [0.0, 0.0]
+    _, system, user = llm.calls[0]
+    assert system == REASON_SYSTEM_PROMPT
+    assert shown_ids(user) == ["P3", "P1"]
+    golds_only = TRAIN[0].model_copy(update={"candidate_ids": ["P3", "P1"]})
+    assert user == exam_user_prompt(golds_only, Conditions(period_months=6), BY_ID)
+    first = rows(env / "sft" / "train.raw.jsonl")[0]
+    assert first["item_id"] == "비밀id-1" and first["second"] is None and first["model"] == "base"
+    assert first["first"] == {"recommendations": [rec("P3"), rec("P1")], "format_error": False}
+    assert first["exam"] == _file_hash(env / "train.jsonl") and first["prompt"] and first["code"]
+
+
+def test_system_prompt_is_the_agreed_text():
+    assert REASON_SYSTEM_PROMPT == """당신은 금융 상담 보조 도구입니다. 아래 상품은 모두 이 고객에게 권하기로 이미 정해졌습니다. 상품마다 권하는 이유를 쓰세요.
+- 모든 상품을 하나도 빠뜨리지 말고, 주어진 순서대로 쓰세요.
+- 상품마다 reasons에 이유를 2~3개 쓰세요.
+- text는 고객의 상황(목적, 기간, 금액, 투자성향)과 상품의 특징을 이어서 자기 말로 쓴 한 문장입니다. 상품 설명을 그대로 옮기지 마세요.
+- quote에는 그 이유를 뒷받침하는 구절을 상품 설명에서 글자 그대로 베껴 쓰세요.
+- 원금 보장, 확정 수익 같은 단정 표현을 쓰지 마세요.
+- 숫자는 상품 설명에 적힌 그대로 쓰세요.
+JSON으로만 답하세요."""
+
+
+@pytest.mark.parametrize("first", [
+    answer(rec("P3")),                                   # 하나가 빠졌다
+    answer(rec("P3"), rec("P1", quote=BAD_QUOTE)),       # 규칙을 통과한 이유가 없다
+    "이건 JSON이 아닙니다"])
+def test_second_call_is_warmer_and_fills_the_gap(env, capsys, first):
+    llm = Ollama(lambda temperature, system, user: good(temperature, system, user) if temperature else first)
+    assert run("generate", "--set", "train", "--limit", "1", llm=llm) == 0
+    assert output(capsys)["second_calls"] == 1
+    assert llm.temperatures() == [0.0, 0.3]
+    assert llm.calls[0][1:] == llm.calls[1][1:]          # 같은 글을 온도만 바꿔 보낸다
+    raw = rows(env / "sft" / "train.raw.jsonl")[0]
+    assert raw["first"]["format_error"] is (first == "이건 JSON이 아닙니다")
+    assert raw["second"]["recommendations"] == [rec("P3"), rec("P1")]
+
+
+def test_limit_and_resume_do_not_repeat_finished_items(env, capsys):
+    assert run("generate", "--set", "train", "--limit", "1") == 0
+    out = output(capsys)
+    assert out["n"] == 1 and out["made"] == 1
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    out = output(capsys)
+    assert out["n"] == 2 and out["made"] == 1 and len(llm.calls) == 1
+    again = Ollama()
+    assert run("generate", "--set", "train", llm=again) == 0
+    assert again.calls == [] and output(capsys)["made"] == 0
+    assert [r["item_id"] for r in rows(env / "sft" / "train.raw.jsonl")] == ["비밀id-1", "비밀id-2"]
+
+
+def test_interruption_keeps_finished_items(env, capsys):
+    def dies(temperature, system, user):
+        if "비밀질문" in user:
+            raise ConnectionError("끊김")
+        return good(temperature, system, user)
+
+    assert run("generate", "--set", "train", llm=Ollama(dies)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "끊김" in captured.err
+    assert len(rows(env / "sft" / "train.raw.jsonl")) == 1
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    assert len(llm.calls) == 1 and len(rows(env / "sft" / "train.raw.jsonl")) == 2
+
+
+def test_tail_cut_inside_a_character_is_made_again(env, capsys):
+    assert run("generate", "--set", "train") == 0
+    path = env / "sft" / "train.raw.jsonl"
+    whole = path.read_bytes()
+    second = whole.index(b"\n") + 1
+    cut = whole.index("곧".encode(), second) + 1          # 한글 한 글자의 가운데
+    path.write_bytes(whole[:cut])
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    assert len(llm.calls) == 1 and path.read_bytes() == whole
+
+
+def test_resume_refuses_rows_made_from_other_inputs(env, capsys, monkeypatch):
+    assert run("generate", "--set", "train", "--limit", "1") == 0
+    capsys.readouterr()
+
+    def refused(word, llm=None):
+        llm = llm or Ollama()
+        assert run("generate", "--set", "train", llm=llm) == 1
+        captured = capsys.readouterr()
+        assert captured.out == "" and word in captured.err and llm.calls == []
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "REASON_SYSTEM_PROMPT", REASON_SYSTEM_PROMPT + " ")
+        refused("지시문")
+    with monkeypatch.context() as patch:
+        changed = [p.model_copy(update={"description": p.description + "."}) for p in PRODUCTS]
+        patch.setattr(build, "load_aihub_securities", lambda d: changed)
+        refused("지시문")
+    write_conditions(env, "train", TRAIN, model="other")
+    refused("모델", Ollama(model="other"))
+    save_items(env / "train.jsonl", [TRAIN[1], TRAIN[0]])
+    write_conditions(env, "train", TRAIN)
+    refused("문제 파일")
+
+
+def test_duplicate_or_unknown_raw_rows_are_errors(env, capsys):
+    assert run("generate", "--set", "train") == 0
+    capsys.readouterr()
+    path = env / "sft" / "train.raw.jsonl"
+    whole = path.read_text(encoding="utf-8")
+    for text, word in ((whole + whole, "겹치는"), (whole.replace("비밀id-2", "비밀id-모름"), "없는 문항")):
+        path.write_text(text, encoding="utf-8", newline="\n")
+        assert run("finalize", "--set", "train") == 1
+        captured = capsys.readouterr()
+        assert captured.out == "" and word in captured.err and "비밀" not in captured.err
+
+
+def test_changed_code_does_not_block_the_resume(env, capsys, monkeypatch):
+    assert run("generate", "--set", "train", "--limit", "1") == 0
+    monkeypatch.setattr(build, "_code_fingerprint", lambda: "다른 코드")
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize("command", [("generate", "--set", "train"), ("finalize", "--set", "train")])
+def test_conditions_must_exist_for_every_item(env, capsys, command):
+    assert run("generate", "--set", "train") == 0
+    capsys.readouterr()
+    write_conditions(env, "train", TRAIN[:1])
+    assert run(*command) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "1개" in captured.err and "비밀" not in captured.err
+    (env / "train.conditions.jsonl").unlink()
+    assert run(*command) == 1
+    captured = capsys.readouterr()
+    assert "train.conditions.jsonl" in captured.err and "--extract-only" in captured.err
+
+
+@pytest.mark.parametrize("gold", [("P1", "X-BAD"), ("P1", "없는-상품")])
+def test_gold_that_cannot_be_recommended_stops_before_any_call(env, capsys, gold):
+    save_items(env / "train.jsonl", [TRAIN[0], item("비밀id-9", gold=gold, question="다른 비밀질문")])
+    write_conditions(env, "train", [TRAIN[0], item("비밀id-9")])
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 1
+    captured = capsys.readouterr()
+    assert llm.calls == [] and "정답" in captured.err and "비밀" not in captured.err
+
+
+def test_progress_is_one_aggregate_line(env, capsys, monkeypatch):
+    monkeypatch.setattr(build, "PROGRESS_EVERY", 2)
+    assert run("generate", "--set", "train") == 0
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "2/2" in err and "비밀" not in err
+
+
+# ---- 거르기 ----
+
+def finalized(env, name="train") -> list[SftExample]:
+    return [SftExample(**row) for row in rows(env / "sft" / f"{name}.sft.jsonl")]
+
+
+def picks(example: SftExample):
+    return RecommenderOutput.model_validate_json(example.answer).recommendations
+
+
+def test_finalize_writes_the_scorer_prompt_and_answer_in_candidate_order(env, capsys):
+    backwards = Ollama(lambda t, s, user: answer(*(rec(pid) for pid in reversed(shown_ids(user)))))
+    assert run("generate", "--set", "train", llm=backwards) == 0
+    capsys.readouterr()
+    llm = Ollama()
+    assert run("finalize", "--set", "train", llm=llm) == 0
+    assert llm.calls == []                               # 심판이 없으면 모델을 부르지 않는다
+    report = output(capsys)
+    examples = finalized(env)
+    assert [e.item_id for e in examples] == ["비밀id-1", "비밀id-2"]
+    assert examples[0].prompt == render_prompt(
+        RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(TRAIN[0], Conditions(period_months=6), BY_ID))
+    assert [r.product_id for r in picks(examples[0])] == ["P3", "P1"]
+    assert examples[0].answer == format_answer(picks(examples[0]))
+    assert report["n"] == 2 and report["kept"] == 2 and report["dropped"] == {} and report["stop"] is False
+    assert report["not_generated"] == 0 and report["rejected_reasons"] == {} and report["judge"] is False
+    assert report["mean_reasons_per_product"] == 1.0
+    assert report["gold_counts"] == {"1": 1, "2": 1} and report["by_risk_type"] == {"안정형": 2}
+    lengths = sorted(len(e.answer) for e in examples)
+    assert report["answer_chars"] == {"median": sum(lengths) / 2, "max": lengths[1]}
+    saved = json.loads((env / "sft" / "train.report.json").read_text(encoding="utf-8"))
+    assert saved == {k: v for k, v in report.items() if k != "review"}
+
+
+def made_with(env, capsys, first, second=None):
+    """첫 문항만 정한 답으로 만들고 거른 집계를 돌려준다."""
+    def script(temperature, system, user):
+        if len(shown_ids(user)) == 1:
+            return good(temperature, system, user)
+        return second if temperature else first
+
+    assert run("generate", "--set", "train", llm=Ollama(script)) == 0
+    capsys.readouterr()
+    assert run("finalize", "--set", "train") == 0
+    return output(capsys)
+
+
+@pytest.mark.parametrize("first,second,why", [
+    (answer(rec("P3")), answer(rec("P3")), "빠진 상품"),
+    (answer(rec("P3"), rec("P1", quote=BAD_QUOTE)), answer(rec("P3")), "통과한 이유 없음"),
+    ("깨진 답", "깨진 답", "형식 오류")])
+def test_item_without_every_gold_is_dropped_and_counted(env, capsys, first, second, why):
+    report = made_with(env, capsys, first, second)
+    assert report["dropped"] == {why: 1} and report["kept"] == 1
+    assert [e.item_id for e in finalized(env)] == ["비밀id-2"]
+
+
+def test_two_calls_are_merged_first_call_first(env, capsys):
+    other = MORE[0]
+    report = made_with(env, capsys, answer(rec("P3")),
+                       answer(rec("P3", other), rec("P1"), rec("P3")))
+    assert report["dropped"] == {} and report["rejected_reasons"] == {"중복": 1}
+    first = picks(finalized(env)[0])
+    assert [r.product_id for r in first] == ["P3", "P1"]
+    assert [r.text for r in first[0].reasons] == [TEXT["P3"], other]
+
+
+def test_products_outside_the_gold_never_reach_the_answer(env, capsys):
+    report = made_with(env, capsys, answer(rec("P2"), rec("X-BAD"), rec("지어낸-비밀"), rec("P3"), rec("P1")))
+    assert [r.product_id for r in picks(finalized(env)[0])] == ["P3", "P1"]
+    assert report["rejected_reasons"] == {"정답 아닌 상품": 3}
+
+
+def test_at_most_three_reasons_and_quotes_become_the_source_text(env, capsys):
+    loose = "하루만맡겨도 이자가 쌓이는 '구조'를 가지"          # 띄어쓰기가 다르고 낱말 중간에서 끊겼다
+    texts = [f"  {TEXT['P3']}\n", *MORE]
+    made_with(env, capsys, answer(rec("P3", reasons=[(t, loose) for t in texts]), rec("P1")))
+    reasons = picks(finalized(env)[0])[0].reasons
+    assert [r.text for r in reasons] == [TEXT["P3"], *MORE[:2]]
+    assert {r.quote for r in reasons} == {QUOTE["P3"]}
+
+
+def test_reason_must_also_pass_with_the_stored_quote(env, capsys, monkeypatch):
+    """인용을 원문으로 바꾼 뒤에 규칙에 걸리면 audit에서야 드러난다. 거를 때 미리 버린다."""
+    def strict(reason, product, numbers, ids, seen):
+        return "베낌" if reason.quote == QUOTE["P3"] else reason_problem(reason, product, numbers, ids, seen)
+
+    monkeypatch.setattr(build, "reason_problem", strict)
+    loose = "하루만 맡겨도 이자가 쌓이는 구조를 가지"
+    first = answer(rec("P3", quote=loose), rec("P1"))
+    assert made_with(env, capsys, first, first)["dropped"] == {"통과한 이유 없음": 1}
+
+
+def test_too_few_or_unfinished_train_stops(env, capsys, monkeypatch):
+    assert run("generate", "--set", "train", "--limit", "1") == 0
+    capsys.readouterr()
+    assert run("finalize", "--set", "train") == 1
+    report = output(capsys)
+    assert report["not_generated"] == 1 and report["kept"] == 1 and report["stop"] is True
+    assert run("generate", "--set", "train") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(build, "MIN_TRAIN", 3)
+    assert run("finalize", "--set", "train") == 1
+    report = output(capsys)
+    assert report["not_generated"] == 0 and report["stop"] is True
+
+
+def test_minimum_train_size_is_1200():
+    assert build.MIN_TRAIN == 1200
+
+
+def test_finalize_before_generate_is_an_error(env, capsys):
+    assert run("finalize", "--set", "tune") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "generate" in captured.err
+
+
+def test_review_file_is_readable_and_only_its_path_is_printed(env, capsys):
+    assert run("generate", "--set", "train") == 0
+    capsys.readouterr()
+    assert run("finalize", "--set", "train") == 0
+    path = env / "sft" / "review10.md"
+    assert output(capsys)["review"] == str(path)
+    text = path.read_text(encoding="utf-8")
+    assert all(line.startswith("> ") for line in text.splitlines()[:3])
+    for shown in ("안전한 상품 알려줘", "안정형", "P1 이름", TEXT["P1"], QUOTE["P1"]):
+        assert shown in text
+    assert run("generate", "--set", "tune") == 0
+    capsys.readouterr()
+    assert run("finalize", "--set", "tune") == 0
+    assert "review" not in output(capsys)
+
+
+def test_review_picks_ten(env, capsys):
+    many = [item(f"비밀id-{n}", question=f"비밀질문 {n}번") for n in range(14)]
+    save_items(env / "train.jsonl", many)
+    write_conditions(env, "train", many)
+    assert run("generate", "--set", "train") == 0
+    assert run("finalize", "--set", "train") == 0
+    path = env / "sft" / "review10.md"
+    first = path.read_text(encoding="utf-8")
+    assert first.count("\n## ") == 10
+    assert run("finalize", "--set", "train") == 0
+    assert path.read_text(encoding="utf-8") == first     # 시드가 같으면 같은 10개
+
+
+# ---- 심판 ----
+
+def judged_by(verdicts):
+    def script(temperature, system, user):
+        return {"verdicts": verdicts} if system == JUDGE_SYSTEM_PROMPT else good(temperature, system, user)
+    return Ollama(script)
+
+
+def test_judge_rejects_reasons_and_is_not_asked_twice(env, capsys):
+    assert run("generate", "--set", "train") == 0
+    capsys.readouterr()
+
+    def strict(temperature, system, user):
+        assert system == JUDGE_SYSTEM_PROMPT and temperature == 0.0
+        return {"verdicts": [True, False] if user.count("인용: ") == 2 else [True]}
+
+    llm = Ollama(strict)
+    assert run("finalize", "--set", "train", "--judge", llm=llm) == 0
+    report = output(capsys)
+    assert len(llm.calls) == 2                            # 문항마다 한 번
+    assert report["judge"] is True and report["dropped"] == {"심판": 1} and report["rejected_reasons"] == {"심판": 1}
+    user = llm.calls[0][2]
+    assert "안전한 상품 알려줘" in user and "안정형" in user
+    assert user.index(TEXT["P3"]) < user.index(QUOTE["P3"]) < user.index(TEXT["P1"])
+    again = Ollama(strict)
+    assert run("finalize", "--set", "train", "--judge", llm=again) == 0
+    assert again.calls == [] and output(capsys) == report
+
+
+def test_judge_is_asked_again_when_the_reasons_changed(env, capsys):
+    assert run("generate", "--set", "train") == 0
+    assert run("finalize", "--set", "train", "--judge") == 0
+    path = env / "sft" / "train.raw.jsonl"
+    path.write_text(path.read_text(encoding="utf-8").replace(TEXT["P1"], MORE[0]), encoding="utf-8", newline="\n")
+    llm = Ollama()
+    assert run("finalize", "--set", "train", "--judge", llm=llm) == 0
+    assert len(llm.calls) == 1
+
+
+@pytest.mark.parametrize("verdicts", [[True], [True] * 3, "깨짐"])
+def test_wrong_number_of_verdicts_means_all_false(env, capsys, verdicts):
+    assert build.judge(TRAIN[0].question, "안정형", [Reason(text=TEXT[p], quote=QUOTE[p]) for p in ("P1", "P2")],
+                       judged_by(verdicts)()) == [False, False]
+
+
+def test_judge_pairs_fixture_is_balanced_and_would_reach_the_judge():
+    cases = build.load_judge_cases()
+    pairs = [pair for case in cases for pair in case.pairs]
+    assert len(pairs) == 20 and sum(pair.supported for pair in pairs) == 10
+    for pair in pairs:   # 규칙이 먼저 거르는 쌍으로는 심판을 시험할 수 없다
+        product = Product(product_id="T-1", category="증권", product_type="채권형", product_name="가상 상품",
+                          company="", risk_grade=6, description=pair.quote)
+        numbers = {str(n) for n in range(100)}
+        assert reason_problem(Reason(text=pair.text, quote=pair.quote), product, numbers, [], set()) is None, pair.text
+
+
+def judge_script(wrong_good: int, missed_bad: int):
+    """맞는 쌍 wrong_good개를 거짓이라 하고 엉뚱한 쌍 missed_bad개를 놓치는 심판."""
+    truth = {pair.text: pair.supported for case in build.load_judge_cases() for pair in case.pairs}
+    flips = ([t for t, ok in truth.items() if ok][:wrong_good]
+             + [t for t, ok in truth.items() if not ok][:missed_bad])
+
+    def script(temperature, system, user):
+        found = sorted((user.index(t), t) for t in truth if t in user)
+        return {"verdicts": [truth[t] != (t in flips) for _, t in found]}
+    return script
+
+
+@pytest.mark.parametrize("wrong_good,missed_bad,adopt", [
+    (0, 0, True), (1, 2, True), (3, 0, True), (4, 0, False), (0, 3, False), (2, 2, False)])
+def test_judge_check_adoption_rule(capsys, wrong_good, missed_bad, adopt):
+    assert run("judge-check", llm=Ollama(judge_script(wrong_good, missed_bad))) == 0
+    out = output(capsys)
+    assert out == {"n": 20, "right": 20 - wrong_good - missed_bad, "bad": 10, "bad_caught": 10 - missed_bad,
+                   "adopt": adopt, "model": "base"}
+
+
+def test_judge_output_schema():
+    assert JudgeOutput.model_validate_json('{"verdicts": [true, false]}').verdicts == [True, False]
+
+
+# ---- 최종 점검 ----
+
+@pytest.fixture
+def ready(env, capsys):
+    for name in ("train", "tune"):
+        assert run("generate", "--set", name) == 0
+        assert run("finalize", "--set", name) == 0
+    capsys.readouterr()
+    return env
+
+
+def manifest(env) -> Path:
+    return env / "sft" / "manifest.json"
+
+
+def rewrite(env, change, name="train"):
+    """완성된 파일의 첫 문항을 바꿔 쓴다."""
+    examples = finalized(env, name)
+    examples[0] = change(examples[0])
+    path = env / "sft" / f"{name}.sft.jsonl"
+    path.write_text("".join(e.model_dump_json() + "\n" for e in examples), encoding="utf-8", newline="\n")
+
+
+def failures(env, capsys, render=fake_render) -> dict:
+    manifest(env).write_text("{}", encoding="utf-8")      # 지난번 표시가 남아 있다
+    assert run("audit", render=render) == 1
+    out = output(capsys)
+    assert out["ok"] is False and not manifest(env).exists()
+    return out["failures"]
+
+
+def test_audit_passes_and_writes_the_manifest(ready, capsys):
+    assert run("audit") == 0
+    assert output(capsys) == {"ok": True, "n": {"train": 2, "tune": 1}, "failures": {}}
+    files = json.loads(manifest(ready).read_text(encoding="utf-8"))["files"]
+    assert set(files) == {"train.sft.jsonl", "tune.sft.jsonl"}
+    assert files["train.sft.jsonl"]["n"] == 2 and files["tune.sft.jsonl"]["n"] == 1
+    for name, entry in files.items():
+        assert entry["sha256"] == build._sha256((ready / "sft" / name).read_bytes()) and len(entry["sha256"]) == 64
+
+
+def with_answer(change):
+    def apply(example):
+        recommendations = picks(example)
+        return example.model_copy(update={"answer": format_answer(change(recommendations))})
+    return apply
+
+
+def with_reason(**update):
+    def change(recommendations):
+        first = recommendations[0]
+        return [first.model_copy(update={"reasons": [first.reasons[0].model_copy(update=update)]}),
+                *recommendations[1:]]
+    return with_answer(change)
+
+
+@pytest.mark.parametrize("change,name", [
+    (with_answer(lambda recs: recs[:1]), "정답 상품과 다름"),
+    (with_answer(lambda recs: recs[::-1]), "정답 상품과 다름"),
+    (lambda e: e.model_copy(update={"answer": e.answer[:-1]}), "답 형식"),
+    (lambda e: e.model_copy(update={"answer": json.dumps(json.loads(e.answer))}), "답 모양"),
+    (with_reason(text=QUOTE["P3"] + " 좋습니다."), "이유 규칙"),
+    (with_reason(quote="하루만 맡겨도  이자가 쌓이는 구조를 가지고"), "원문과 다른 인용"),
+    (with_answer(lambda recs: [recs[0].model_copy(update={"reasons": [
+        Reason(text=t, quote=QUOTE["P3"]) for t in (TEXT["P3"], *MORE)]}), recs[1]]), "이유 개수"),
+    (lambda e: e.model_copy(update={"prompt": e.prompt.replace("안전한", "안전 한")}), "프롬프트"),
+    (lambda e: e.model_copy(update={"prompt": e.prompt.replace("- 상품 ID: P2", "- 상품 ID: X-BAD")}), "부적합 상품"),
+    (lambda e: e.model_copy(update={"item_id": "비밀id-모름"}), "문제 파일에 없는 문항"),
+    (lambda e: e.model_copy(update={"item_id": "비밀id-2"}), "겹친 문항"),
+    (lambda e: e.model_copy(update={"item_id": "비밀id-4"}), "개발용과 겹침")])
+def test_audit_catches_a_broken_example(ready, capsys, change, name):
+    rewrite(ready, change)
+    assert failures(ready, capsys)["train"][name] == 1
+
+
+def test_audit_catches_a_one_character_render_difference(ready, capsys):
+    found = failures(ready, capsys, lambda llm, s, u: render_prompt(s, u).replace("\n\n</think>", "\n</think>"))
+    assert found == {"train": {"Ollama 글과 다름": 2}, "tune": {"Ollama 글과 다름": 1}}
+
+
+def remake(env, name, items):
+    """문제 파일이 처음부터 잘못된 경우: 그 파일로 자료를 다시 만든다."""
+    save_items(env / f"{name}.jsonl", items)
+    write_conditions(env, name, items)
+    (env / "sft" / f"{name}.raw.jsonl").unlink()
+    assert run("generate", "--set", name) == 0
+    assert run("finalize", "--set", name) == 0
+
+
+@pytest.mark.parametrize("name,question,found", [
+    ("train", "개발용  비밀 질문", {"train": {"개발용과 겹침": 1}}),
+    ("tune", "검증용 비밀질 문", {"tune": {"검증 폴더와 겹침": 1}}),
+    ("tune", "안전한상품 알려줘", {"tune": {"학습용과 겹침": 1}})])
+def test_audit_catches_leaked_questions_whatever_the_spacing(ready, capsys, name, question, found):
+    remake(ready, name, [item("비밀id-새것", question=question)])
+    capsys.readouterr()
+    assert failures(ready, capsys) == found
+
+
+def test_audit_catches_unreadable_and_empty_files(ready, capsys):
+    path = ready / "sft" / "train.sft.jsonl"
+    whole = path.read_bytes()
+    path.write_bytes(whole[:-20])
+    assert failures(ready, capsys)["train"]["읽을 수 없는 줄"] == 1
+    assert path.read_bytes() == whole[:-20]               # 점검은 자료를 고치지 않는다
+    path.write_bytes(b"")
+    assert failures(ready, capsys)["train"]["완성되지 않음"] == 1
+
+
+def test_audit_refuses_data_that_finalize_stopped(ready, capsys):
+    path = ready / "sft" / "tune.report.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**report, "stop": True}), encoding="utf-8")
+    assert failures(ready, capsys) == {"tune": {"완성되지 않음": 1}}
+    path.unlink()
+    assert failures(ready, capsys) == {"tune": {"완성되지 않음": 1}}
+
+
+def test_audit_catches_a_reason_repeated_across_products(ready, capsys):
+    def repeat(recommendations):
+        first, second = recommendations
+        same = second.reasons[0].model_copy(update={"text": first.reasons[0].text})
+        return [first, second.model_copy(update={"reasons": [same]})]
+
+    rewrite(ready, with_answer(repeat))
+    assert failures(ready, capsys) == {"train": {"이유 규칙": 1}}
+
+
+def test_finalize_that_died_midway_does_not_look_finished(ready, capsys, monkeypatch):
+    write = build._write
+
+    def dies(path, text):
+        if path.name.endswith(".report.json"):
+            raise KeyboardInterrupt
+        write(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "_write", dies)
+        with pytest.raises(KeyboardInterrupt):
+            run("finalize", "--set", "train")
+    assert failures(ready, capsys) == {"train": {"완성되지 않음": 1}}
+
+
+def test_audit_refuses_when_there_is_nothing_to_compare_with(ready, capsys, monkeypatch):
+    monkeypatch.setattr(build, "load_labels", lambda d, split: [])
+    assert run("audit") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "검증 폴더" in captured.err and not manifest(ready).exists()
+
+
+def test_audit_without_the_files_or_the_server_leaves_no_manifest(ready, capsys):
+    def down(llm, system, user):
+        raise ConnectionError("Ollama가 꺼져 있습니다")
+
+    manifest(ready).write_text("{}", encoding="utf-8")
+    assert run("audit", render=down) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "꺼져" in captured.err and not manifest(ready).exists()
+    (ready / "sft" / "tune.sft.jsonl").unlink()
+    assert run("audit") == 1
+    assert "tune.sft.jsonl" in capsys.readouterr().err
+
+
+def test_ollama_render_asks_only_for_the_rendered_text():
+    sent = []
+
+    class Client:
+        def _request_raw(self, *args, **kwargs):
+            sent.append((args, kwargs))
+            return SimpleNamespace(json=lambda: {"_debug_info": {"rendered_template": "글"}})
+
+    llm = SimpleNamespace(model="base", temperature=0.0, client=Client())
+    assert build.ollama_render(llm, "지시", "질문") == "글"
+    (args, kwargs), = sent
+    assert args == ("POST", "/api/chat")
+    assert kwargs["json"] == {
+        "model": "base", "stream": False, "think": False, "_debug_render_only": True,
+        "messages": [{"role": "system", "content": "지시"}, {"role": "user", "content": "질문"}],
+        "options": {"temperature": 0.0, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT}}
+
+
+def test_ollama_render_without_debug_info_is_a_clear_error():
+    client = SimpleNamespace(_request_raw=lambda *a, **k: SimpleNamespace(json=lambda: {"message": {}}))
+    with pytest.raises(build.ScoreError, match="_debug_render_only"):
+        build.ollama_render(SimpleNamespace(model="base", temperature=0.0, client=client), "지시", "질문")
+
+
+def test_unknown_arguments_are_refused(env):
+    for argv in (["generate", "--set", "dev"], ["generate", "--set", "train", "--limit", "0"], []):
+        with pytest.raises(SystemExit):
+            run(*argv)
