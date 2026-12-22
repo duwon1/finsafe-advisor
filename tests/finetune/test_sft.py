@@ -10,6 +10,7 @@ from eval.score import score_item
 from finetune.sft import (
     ANSWER_END,
     SftExample,
+    _points_at_other_products,
     exam_user_prompt,
     format_answer,
     reason_key,
@@ -418,3 +419,12 @@ def test_first_broken_rule_is_named():
     assert problem("후보 가운데 짧게 맡길 돈을 두기에 좋음") == "금지 낱말"
     no_end = "짧게 맡길 돈을 두기에 부담이 작은 상품"
     assert problem(no_end, seen={reason_key(no_end)}) == "문장 모양"
+
+
+@pytest.mark.parametrize("text, caught", [
+    ("3년 동안 맡기실 고객님께 가장 적합합니다.", False),
+    ("보수가 가장 적은 편이라 3년 동안 맡기기에 좋습니다.", True),
+    ("비용이 제일 적은 편이라 3년 동안 맡기기에 좋습니다.", True),
+])
+def test_most_suitable_is_not_a_comparison(text, caught):
+    assert _points_at_other_products(text, "") is caught
