@@ -1,0 +1,609 @@
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+import finetune.train as train_module
+from finetune.train import (
+    CHECKPOINT_MARKER,
+    SETTINGS,
+    answer_span,
+    best_step,
+    checkpoint_problem,
+    encode,
+    finish_checkpoint,
+    id_token_mask,
+    last_complete_checkpoint,
+    learning_rate,
+    lora_problems,
+    main,
+    make_identity,
+    plan_run,
+    plan_steps,
+    preflight_problem,
+    read_data,
+    resume_mismatch,
+    save_due,
+    should_abort,
+    step_items,
+)
+
+TRAIN_PY = Path(__file__).parents[2] / "finetune" / "train.py"
+END_ID = 1
+
+
+class FakeTokenizer:
+    """세 글자씩 한 토큰. 특수 표시는 통째로 한 토큰이고, 자동 특수 토큰(9)은 끄지 않으면 붙는다."""
+
+    specials = {"<|im_end|>": END_ID, "<|im_start|>": 2}
+
+    def __init__(self):
+        self.vocab = {}
+
+    def convert_tokens_to_ids(self, token):
+        return self.specials.get(token)
+
+    def __call__(self, text, add_special_tokens=True, return_offsets_mapping=False):
+        ids, offsets = ([9], [(0, 0)]) if add_special_tokens else ([], [])
+        for match in re.finditer(r"<\|im_(?:start|end)\|>|(?:(?!<\|im_)[\s\S]){1,3}", text):
+            piece = match.group()
+            ids.append(self.specials.get(piece) or self.vocab.setdefault(piece, 100 + len(self.vocab)))
+            offsets.append(match.span())
+        out = {"input_ids": ids}
+        if return_offsets_mapping:
+            out["offset_mapping"] = offsets
+        return out
+
+
+# ---- 불러오기 ----
+
+
+def test_import_needs_no_heavy_library_and_no_repo_package():
+    code = ("import sys, finetune.train\n"
+            "heavy = {'torch', 'unsloth', 'transformers', 'peft', 'bitsandbytes', 'agents', 'core', 'eval', 'rules'}\n"
+            "assert not heavy & set(sys.modules), heavy & set(sys.modules)")
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=TRAIN_PY.parents[1])
+
+
+def test_runs_as_a_single_file(tmp_path):
+    copied = tmp_path / "train.py"
+    copied.write_bytes(TRAIN_PY.read_bytes())
+    done = subprocess.run([sys.executable, "-I", str(copied), "--help"], capture_output=True, cwd=tmp_path)
+    assert done.returncode == 0
+    assert b"preflight" in done.stdout
+
+
+def test_settings_are_the_planned_values():
+    assert SETTINGS == {
+        "r": 16, "alpha": 16, "dropout": 0.0,
+        "targets": ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj_qkv", "in_proj_z", "out_proj",
+                    "gate_proj", "up_proj", "down_proj"],
+        "learning_rate": 1e-4, "warmup_steps": 10, "weight_decay": 0.01, "optimizer": "adamw_8bit",
+        "accumulation": 8, "seed": 3407, "max_tokens": 16384, "max_epochs": 2, "saves_per_epoch": 4,
+        "max_grad_norm": 1.0,
+    }
+
+
+# ---- 토큰 ----
+
+
+def test_encode_trains_only_the_answer_and_its_end():
+    tokenizer = FakeTokenizer()
+    prompt, answer = "<|im_start|>질문입니다", "답이다요"   # 8글자, 4글자라 이어 붙이면 토큰 경계가 달라진다
+    item = encode(tokenizer, prompt, answer)
+    prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+    answer_ids = tokenizer(answer, add_special_tokens=False)["input_ids"]
+    assert item["input_ids"] == prompt_ids + answer_ids + [END_ID]
+    assert item["labels"] == [-100] * len(prompt_ids) + answer_ids + [END_ID]
+
+
+def test_encode_does_not_merge_tokens_across_the_border():
+    tokenizer = FakeTokenizer()
+    joined = tokenizer("가나" + "다라", add_special_tokens=False)["input_ids"]
+    assert encode(tokenizer, "가나", "다라")["input_ids"][:-1] != joined
+
+
+def test_encode_adds_no_automatic_special_token():
+    assert 9 not in encode(FakeTokenizer(), "질문", "답")["input_ids"]
+
+
+def test_encode_stops_when_the_end_token_is_unknown():
+    tokenizer = FakeTokenizer()
+    tokenizer.specials = {}
+    with pytest.raises(ValueError):
+        encode(tokenizer, "질문", "답")
+
+
+def test_answer_span_predicts_each_answer_token_from_the_one_before():
+    item = {"input_ids": [5, 6, 7, 8, END_ID], "labels": [-100, -100, 7, 8, END_ID]}
+    start, end = answer_span(item["labels"])
+    assert (start, end) == (2, 5)
+    # start-1 자리의 계산값이 start 자리의 토큰을 맞힌다
+    assert item["input_ids"][start:end] == [7, 8, END_ID]
+
+
+ANSWER = ('{\n  "recommendations": [\n    {\n      "product_id": "FUND-12",\n      "reasons": [\n'
+          '        {"text": "말합니다. \\"product_id\\": \\"X-9\\" 라고", "quote": "인용"}\n      ]\n    },\n'
+          '    {\n      "product_id": "B7",\n      "reasons": []\n    }\n  ]\n}')
+
+
+def test_id_token_mask_covers_exactly_the_tokens_touching_a_value():
+    tokenizer = FakeTokenizer()
+    mask = id_token_mask(tokenizer, ANSWER)
+    offsets = tokenizer(ANSWER, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+    assert len(mask) == len(offsets)
+    inside = set()
+    for value in ("FUND-12", "B7"):
+        at = ANSWER.index(f'"{value}"') + 1
+        inside |= set(range(at, at + len(value)))
+    assert mask == [any(i in inside for i in range(a, b)) for a, b in offsets]
+    assert any(mask) and not all(mask)
+
+
+def test_id_token_mask_ignores_an_id_written_inside_a_sentence():
+    tokenizer = FakeTokenizer()
+    only_text = '{"text": "\\"product_id\\": \\"X-9\\"", "quote": "product_id: X-9"}'
+    assert not any(id_token_mask(tokenizer, only_text))
+
+
+# ---- 걸음 수 ----
+
+
+def test_plan_two_epochs_when_they_fit():
+    # 한 바퀴 3,600,000토큰 / 2,000 = 0.5시간, 여유 1.2배면 0.6시간
+    plan = plan_steps(80, 3_600_000, 2000, 1.2001)
+    assert (plan["epochs"], plan["steps"], plan["steps_per_epoch"]) == (2, 20, 10)
+    assert plan["hours"] == pytest.approx(1.2)
+
+
+def test_plan_one_epoch_when_two_do_not_fit():
+    assert plan_steps(80, 3_600_000, 2000, 1.19)["steps"] == 10
+
+
+def test_plan_part_of_an_epoch_when_one_does_not_fit():
+    plan = plan_steps(80, 3_600_000, 2000, 0.33)   # 0.6시간 중 0.33시간 = 5.5걸음
+    assert plan["steps"] == 5
+    assert plan["epochs"] == 0.5
+    assert plan["hours"] <= 0.33
+
+
+def test_plan_at_most_one_epoch_below_1000_tokens_per_second():
+    assert plan_steps(80, 3_600_000, 999, 100)["steps"] == 10
+    assert plan_steps(80, 3_600_000, 1000, 100)["steps"] == 20
+
+
+def test_plan_counts_a_short_last_group_as_a_step():
+    assert plan_steps(81, 3_600_000, 2000, 100)["steps_per_epoch"] == 11
+
+
+@pytest.mark.parametrize("hours", [0, -1, 0.01])
+def test_plan_gives_zero_steps_when_nothing_fits(hours):
+    assert plan_steps(80, 3_600_000, 2000, hours)["steps"] == 0
+
+
+def test_each_epoch_uses_every_item_once_in_a_different_order():
+    first = [i for step in range(1, 4) for i in step_items(step, 20)]
+    second = [i for step in range(4, 7) for i in step_items(step, 20)]
+    assert sorted(first) == sorted(second) == list(range(20))
+    assert first != second and first != list(range(20))
+    assert [len(step_items(step, 20)) for step in (1, 2, 3, 4)] == [8, 8, 4, 8]
+
+
+def test_step_items_do_not_depend_on_what_ran_before():
+    code = "from finetune.train import step_items; print(step_items(5, 20))"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                          cwd=TRAIN_PY.parents[1])
+    assert json.loads(done.stdout) == step_items(5, 20)
+
+
+def test_save_due_every_quarter_epoch_and_at_the_end():
+    assert [s for s in range(1, 21) if save_due(s, 10, 20)] == [3, 5, 8, 10, 13, 15, 18, 20]
+    assert [s for s in range(1, 8) if save_due(s, 10, 7)] == [3, 5, 7]
+    assert [s for s in range(1, 5) if save_due(s, 2, 4)] == [1, 2, 3, 4]
+
+
+def test_learning_rate_warms_up_then_falls_in_a_line():
+    rates = [learning_rate(step, 100) for step in range(1, 101)]
+    assert rates[0] == pytest.approx(1e-5)
+    assert rates[9] == pytest.approx(1e-4) == max(rates)
+    falls = [a - b for a, b in zip(rates[9:], rates[10:])]
+    assert falls == pytest.approx([falls[0]] * len(falls))
+    assert 0 < rates[-1] < 2e-6
+
+
+# ---- 멈출 때 ----
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_abort_on_a_loss_that_is_not_a_number(bad):
+    assert should_abort([0.3, bad])
+
+
+def test_abort_when_recent_losses_are_over_twice_the_first():
+    assert should_abort([1.0] * 20 + [2.1] * 20)
+
+
+def test_no_abort_at_exactly_twice_or_before_40_steps():
+    assert should_abort([1.0] * 20 + [2.0] * 20) is None
+    assert should_abort([1.0] * 20 + [9.0] * 19) is None
+    assert should_abort([]) is None
+
+
+def test_no_abort_when_the_loss_only_stays_flat():
+    assert should_abort([0.3] * 400) is None
+
+
+# ---- 저장본 ----
+
+
+def make_checkpoint(out: Path, step: int, done: bool = True, identity: dict | None = None) -> Path:
+    folder = out / "checkpoints" / f"step-{step:06d}"
+    folder.mkdir(parents=True)
+    (folder / "adapter_model.safetensors").write_bytes(b"x" * 100)
+    if done:
+        finish_checkpoint(folder, {"step": step, "identity": identity or {}})
+    return folder
+
+
+def test_last_checkpoint_is_the_last_finished_one(tmp_path):
+    make_checkpoint(tmp_path, 9)
+    newest = make_checkpoint(tmp_path, 100)
+    make_checkpoint(tmp_path, 200, done=False)
+    assert last_complete_checkpoint(tmp_path) == newest
+
+
+def test_no_checkpoint(tmp_path):
+    assert last_complete_checkpoint(tmp_path) is None
+    make_checkpoint(tmp_path, 5, done=False)
+    assert last_complete_checkpoint(tmp_path) is None
+
+
+@pytest.mark.parametrize("text", ["", '{"step": 20', "[]"])
+def test_half_written_marker_is_not_a_checkpoint(tmp_path, text):
+    good = make_checkpoint(tmp_path, 10)
+    (make_checkpoint(tmp_path, 20) / CHECKPOINT_MARKER).write_text(text, encoding="utf-8")
+    assert last_complete_checkpoint(tmp_path) == good
+
+
+def test_checkpoint_with_a_cut_or_missing_file_is_skipped(tmp_path):
+    good = make_checkpoint(tmp_path, 10)
+    (make_checkpoint(tmp_path, 20) / "adapter_model.safetensors").write_bytes(b"x" * 99)
+    (make_checkpoint(tmp_path, 30) / "adapter_model.safetensors").unlink()
+    assert last_complete_checkpoint(tmp_path) == good
+
+
+def test_checkpoint_of_other_data_or_settings_is_refused(tmp_path):
+    mine = make_identity({"train.sft.jsonl": "a"}, "9B", smoke=False)
+    marker = json.loads(json.dumps({"step": 1, "identity": mine}))
+    assert checkpoint_problem(marker, mine) is None
+    for other in (make_identity({"train.sft.jsonl": "b"}, "9B", smoke=False),
+                  make_identity({"train.sft.jsonl": "a"}, "0.8B", smoke=False),
+                  make_identity({"train.sft.jsonl": "a"}, "9B", smoke=True),
+                  {**mine, "settings": {**SETTINGS, "learning_rate": 2e-4}}):
+        assert checkpoint_problem(marker, other)
+
+
+def test_best_step_has_the_lowest_id_loss_among_kept_steps():
+    evals = [{"step": 5, "id_loss": 0.5, "loss": 0.1}, {"step": 10, "id_loss": 0.2, "loss": 0.3},
+             {"step": 15, "id_loss": 0.2, "loss": 0.2}, {"step": 20, "id_loss": 0.1, "loss": 0.2}]
+    assert best_step(evals, {5, 10, 15}) == 10
+    assert best_step(evals, set()) is None
+    assert best_step([{"step": 5, "id_loss": float("nan"), "loss": 1.0}], {5}) is None
+
+
+def test_resume_mismatch_compares_each_step():
+    assert resume_mismatch([0.50, 0.40], [0.501, 0.402]) is None
+    assert resume_mismatch([0.50, 0.40], [0.50, 0.60])
+    assert resume_mismatch([0.50, 0.40], [0.50])
+    assert resume_mismatch([0.50], [float("nan")])
+
+
+# ---- LoRA가 붙은 곳 ----
+
+
+LAYERS = ["linear_attention", "full_attention"]
+
+
+def lora_names(layers=LAYERS):
+    names = []
+    for i, kind in enumerate(layers):
+        mixer = ("self_attn", ["q_proj", "k_proj", "v_proj", "o_proj"]) if kind == "full_attention" else (
+            "linear_attn", ["in_proj_qkv", "in_proj_z", "out_proj"])
+        for part, leaves in (mixer, ("mlp", ["gate_proj", "up_proj", "down_proj"])):
+            names += [f"base_model.model.model.language_model.layers.{i}.{part}.{leaf}.lora_{ab}.default.weight"
+                      for leaf in leaves for ab in "AB"]
+    return names
+
+
+def test_lora_on_every_layer_is_fine():
+    assert lora_problems(lora_names(), LAYERS) == []
+
+
+def test_lora_missing_from_a_linear_layer_is_a_problem():
+    names = [n for n in lora_names() if "linear_attn" not in n]
+    assert lora_problems(names, LAYERS)
+
+
+def test_lora_missing_one_piece_is_a_problem():
+    assert lora_problems(lora_names()[1:], LAYERS)
+
+
+def test_trainable_visual_or_base_weight_is_a_problem():
+    visual = "base_model.model.model.visual.blocks.0.mlp.up_proj.lora_A.default.weight"
+    base = "base_model.model.model.language_model.layers.0.input_layernorm.weight"
+    assert any("visual" in p for p in lora_problems([*lora_names(), visual], LAYERS))
+    assert lora_problems([*lora_names(), base], LAYERS)
+
+
+# ---- 자료와 시작 조건 ----
+
+
+def write_data(folder: Path) -> None:
+    files = {}
+    for name, n in (("train.sft.jsonl", 3), ("tune.sft.jsonl", 2)):
+        # 줄 구분처럼 보이는 글자(U+2028)가 글 안에 있어도 한 줄이다
+        rows = [{"item_id": f"{name}-{i}", "prompt": "질문\u2028입니다", "answer": "답"} for i in range(n)]
+        body = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
+        (folder / name).write_bytes(body)
+        files[name] = {"sha256": hashlib.sha256(body).hexdigest(), "n": n}
+    (folder / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+
+
+def test_read_data(tmp_path):
+    write_data(tmp_path)
+    rows, hashes = read_data(tmp_path)
+    assert [len(rows[name]) for name in ("train.sft.jsonl", "tune.sft.jsonl")] == [3, 2]
+    assert rows["tune.sft.jsonl"][0]["prompt"] == "질문\u2028입니다"
+    assert hashes == {name: hashlib.sha256((tmp_path / name).read_bytes()).hexdigest() for name in rows}
+
+
+def test_read_data_stops_on_changed_bytes_or_count(tmp_path):
+    write_data(tmp_path)
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    manifest["files"]["tune.sft.jsonl"]["n"] = 5
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="tune.sft.jsonl"):
+        read_data(tmp_path)
+    write_data(tmp_path)
+    with (tmp_path / "train.sft.jsonl").open("ab") as f:
+        f.write(b"\n")
+    with pytest.raises(ValueError, match="train.sft.jsonl"):
+        read_data(tmp_path)
+
+
+def test_preflight_problem(tmp_path):
+    mine = make_identity({"train.sft.jsonl": "a"}, "9B", smoke=False)
+    report = {"passed": True, "identity": mine}
+
+    def problem(value):
+        (tmp_path / "preflight.json").write_text(value, encoding="utf-8")
+        return preflight_problem(tmp_path, mine)
+
+    assert preflight_problem(tmp_path, mine)
+    assert problem(json.dumps(report)) is None
+    assert problem(json.dumps({**report, "passed": False}))
+    assert problem(json.dumps({**report, "identity": make_identity({"train.sft.jsonl": "b"}, "9B", smoke=False)}))
+    assert problem('{"passed": tr')
+
+
+def test_train_does_not_start_without_preflight(tmp_path, capsys):
+    data = tmp_path / "data"
+    data.mkdir()
+    write_data(data)
+    code = main(["train", "--data", str(data), "--model", "없음", "--out", str(tmp_path / "out")])
+    assert code == 1
+    assert "사전 시험" in capsys.readouterr().out
+
+
+def test_preflight_records_a_data_hash_failure(tmp_path, capsys):
+    data, out = tmp_path / "data", tmp_path / "out"
+    data.mkdir()
+    write_data(data)
+    (data / "train.sft.jsonl").write_bytes(b"{}\n")
+    assert main(["preflight", "--data", str(data), "--model", "없음", "--out", str(out)]) == 1
+    report = json.loads((out / "preflight.json").read_text(encoding="utf-8"))
+    assert report["passed"] is False
+    assert report["checks"]["data_hash"]["ok"] is False
+    assert "실패" in capsys.readouterr().out
+
+
+def test_old_pass_is_gone_when_preflight_stops_halfway(tmp_path, monkeypatch):
+    data, out = tmp_path / "data", tmp_path / "out"
+    data.mkdir()
+    out.mkdir()
+    write_data(data)
+    (out / "preflight.json").write_text('{"passed": true}', encoding="utf-8")
+
+    def killed(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(train_module.subprocess, "run", killed)
+    with pytest.raises(KeyboardInterrupt):
+        main(["preflight", "--data", str(data), "--model", "없음", "--out", str(out)])
+    assert not (out / "preflight.json").exists()
+
+
+CHECKS_PASSED = {
+    "length": {"ok": True, "train": 80, "tune": 10, "train_tokens": 3_240_000, "tune_tokens": 360_000},
+    "longest_item": {"ok": True, "eval_tokens_per_second": 8000},
+    "speed": {"ok": True, "tokens_per_second": 2000},
+}
+
+
+def test_plan_run_keeps_time_for_measuring_and_finishing():
+    # 한 바퀴: 학습 3,240,000 + 오차 4번 (1,440,000을 네 배 빠르게 = 360,000) = 3,600,000토큰, 여유까지 0.6시간
+    # 마무리: 0.25시간 + 오차 한 번 360,000 / 8,000초 = 0.0125시간
+    finish = 0.25 + 0.0125
+    assert plan_run(CHECKS_PASSED, 0.6001 + finish)["steps"] == 10
+    assert plan_run(CHECKS_PASSED, 0.5999 + finish)["steps"] == 9
+    assert plan_run(CHECKS_PASSED, 1.2001 + finish)["steps"] == 20
+
+
+def test_probe_results_become_one_report(tmp_path, monkeypatch):
+    data, out = tmp_path / "data", tmp_path / "out"
+    data.mkdir()
+    write_data(data)
+    commands = []
+
+    def fake_run(command, **kwargs):
+        name = command[2]
+        commands.append(name)
+        others = {check: {"ok": True} for check in ("gpu_memory", "fast_kernels", "lora_layers")}
+        found = {**CHECKS_PASSED, **others} if name == "probe" else {"failed": {"detail": "이어 돈 오차가 다르다"}}
+        (out / "preflight" / f"{name}.json").write_text(json.dumps(found), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0 if name == "probe" else 1)
+
+    monkeypatch.setattr(train_module.subprocess, "run", fake_run)
+    assert main(["preflight", "--data", str(data), "--model", "모델", "--out", str(out)]) == 1
+    report = json.loads((out / "preflight.json").read_text(encoding="utf-8"))
+    assert commands == ["probe", "probe-resume"]
+    assert [name for name, check in report["checks"].items() if not check["ok"]] == ["resume", "plan"]
+    assert report["checks"]["resume"]["detail"] == "이어 돈 오차가 다르다"
+
+
+# ---- 본 학습의 흐름 (GPU 계산만 가짜로 바꾼다) ----
+
+
+class FakeRun:
+    """train의 GPU 계산 자리에 끼우는 가짜. 쓴 문항을 적어 두고, 정한 걸음에서 신호나 이상한 오차를 낸다."""
+
+    def __init__(self, monkeypatch, tmp_path):
+        self.data, self.out = tmp_path / "data", tmp_path / "out"
+        self.data.mkdir()
+        self.out.mkdir()
+        write_data(self.data)
+        self.items = [{"item_id": str(i), "input_ids": [0] * 1000} for i in range(80)]
+        self.used, self.finals = [], []
+        self.stop_at = self.bad_at = self.oom_at = None
+        self.stop = None
+        self.now, self.step_seconds = 0.0, 36.0
+        monkeypatch.setattr(train_module.time, "monotonic", lambda: self.now)
+        fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(
+            OutOfMemoryError=MemoryError, max_memory_reserved=lambda: 2**30))
+        monkeypatch.setitem(sys.modules, "torch", fake_torch)
+        replace = {
+            "import_unsloth": lambda name: None, "free_gpu_gb": lambda: 45.0,
+            "load_items": lambda *a: (None, self.items, self.items[:2], {}), "load_model": lambda name: None,
+            "make_optimizer": lambda model: types.SimpleNamespace(zero_grad=lambda set_to_none: None),
+            "accumulate": self.accumulate, "update": lambda model, optimizer, lr: 1.0,
+            "evaluate": lambda model, items, stop: {"loss": 0.5, "id_loss": 0.5},
+            "save_checkpoint": self.save, "load_checkpoint": self.load,
+            "write_final": lambda model, tokenizer, out, step, tune: self.finals.append(step),
+            "StopRequest": self.make_stop,
+        }
+        for name, value in replace.items():
+            monkeypatch.setattr(train_module, name, value)
+        rows, hashes = read_data(self.data)
+        identity = make_identity(hashes, "모델", False)
+        (self.out / "preflight.json").write_text(
+            json.dumps({"passed": True, "identity": identity, "checks": CHECKS_PASSED}), encoding="utf-8")
+
+    def make_stop(self):
+        self.stop = {"asked": False}
+        return lambda: self.stop["asked"]
+
+    def accumulate(self, model, group, stop):
+        step = len(self.used) + 1
+        if step == self.stop_at:
+            self.stop["asked"] = True
+            return None
+        if step == self.oom_at:
+            raise MemoryError
+        self.used.append([item["item_id"] for item in group])
+        self.now += self.step_seconds
+        return float("nan") if step == self.bad_at else 0.3
+
+    def save(self, model, optimizer, out, step, total_steps, losses, identity):
+        folder = out / "checkpoints" / f"step-{step:06d}"
+        if step in train_module.complete_checkpoints(out):
+            return
+        folder.mkdir(parents=True)
+        (folder / "losses.json").write_text(json.dumps(losses), encoding="utf-8")
+        finish_checkpoint(folder, {"step": step, "total_steps": total_steps, "identity": identity})
+
+    def load(self, model, optimizer, folder):
+        return json.loads((folder / "losses.json").read_text(encoding="utf-8"))
+
+    def train(self, hours=10.0):
+        return main(["train", "--data", str(self.data), "--model", "모델", "--out", str(self.out),
+                     "--hours", str(hours)])
+
+    def saved(self):
+        return sorted(train_module.complete_checkpoints(self.out))
+
+    def lines(self, name):
+        return [json.loads(line) for line in (self.out / name).read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    return FakeRun(monkeypatch, tmp_path)
+
+
+def test_train_runs_the_plan_and_measures_every_checkpoint(fake):
+    assert fake.train() == 0
+    assert len(fake.used) == 20
+    assert fake.saved() == [3, 5, 8, 10, 13, 15, 18, 20]
+    assert [e["step"] for e in fake.lines("eval.jsonl")] == fake.saved()
+    assert [line["step"] for line in fake.lines("log.jsonl")] == [*range(1, 21), 20]
+    assert fake.finals == [20]
+
+
+def test_a_stopped_run_saves_and_continues_with_the_same_items(fake):
+    fake.stop_at = 7
+    assert fake.train() == 3
+    assert fake.saved() == [3, 5, 6]
+    assert fake.finals == []
+    fake.stop_at = None
+    assert fake.train() == 0
+    assert fake.used == [[str(i) for i in step_items(step, 80)] for step in range(1, 21)]
+    assert fake.finals == [20]
+
+
+def test_a_finished_run_started_again_only_collects(fake):
+    fake.train()
+    assert fake.train() == 0
+    assert len(fake.used) == 20
+    assert fake.finals == [20, 20]
+    assert len(fake.lines("eval.jsonl")) == 8
+
+
+def test_a_broken_loss_is_not_saved(fake):
+    fake.bad_at = 7
+    assert fake.train() == 1
+    assert fake.saved() == [3, 5]
+    assert fake.finals == [6]
+
+
+def test_out_of_memory_saves_and_says_so(fake, capsys):
+    fake.oom_at = 7
+    assert fake.train() == 1
+    assert fake.saved() == [3, 5, 6]
+    assert "메모리가 모자라" in capsys.readouterr().out
+
+
+def test_time_limit_saves_measures_and_collects(fake):
+    fake.step_seconds = 600   # 사전 시험 때보다 훨씬 느려졌다
+    assert fake.train(hours=2.0) == 0
+    assert fake.now / 3600 <= 2.0 - 0.25
+    assert fake.saved()[-1] == len(fake.used) < 20
+    assert fake.lines("eval.jsonl")[-1]["step"] == len(fake.used)
+    assert fake.finals == [len(fake.used)]
+
+
+def test_train_refuses_a_checkpoint_of_other_settings(fake, monkeypatch, capsys):
+    fake.stop_at = 4
+    fake.train()
+    folder = last_complete_checkpoint(fake.out)
+    marker = json.loads((folder / CHECKPOINT_MARKER).read_text(encoding="utf-8"))
+    marker["identity"]["settings"]["learning_rate"] = 5e-4
+    (folder / CHECKPOINT_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    used = len(fake.used)
+    assert fake.train() == 1
+    assert len(fake.used) == used
+    assert "settings" in capsys.readouterr().out
