@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -10,12 +11,14 @@ from finetune.merge import (
     add_delta,
     change_problem,
     from_bf16,
+    lora_delta,
     lora_scale,
     main,
     make_zero_adapter,
     merge,
     pair_adapter,
     read_header,
+    size_problem,
     split_adapter_key,
     to_bf16,
     write_safetensors,
@@ -31,7 +34,7 @@ SIZES = {
     f"{PREFIX}.1.self_attn.q_proj": (8, 4), f"{PREFIX}.1.self_attn.k_proj": (6, 4),
     f"{PREFIX}.1.self_attn.v_proj": (6, 4), f"{PREFIX}.1.self_attn.o_proj": (4, 8),
     **{f"{PREFIX}.{i}.mlp.{leaf}": size for i in range(2)
-       for leaf, size in (("gate_proj", (12, 4)), ("up_proj", (12, 4)), ("down_proj", (4, 12)))},
+       for leaf, size in (("gate_proj", (12, 4)), ("up_proj", (400, 4)), ("down_proj", (4, 12)))},
 }
 # 학습하지 않는 텐서. 이름 끝이 같은 mtp와 그림 부분도 그대로여야 한다
 OTHERS = ["lm_head.weight", "model.language_model.embed_tokens.weight", f"{PREFIX}.0.linear_attn.in_proj_a.weight",
@@ -64,7 +67,9 @@ def base(tmp_path):
     folder.mkdir()
     entries = {f"{name}.weight": bf16_entry(rng.normal(size=size)) for name, size in SIZES.items()}
     entries |= {name: bf16_entry(rng.normal(size=(5, 4))) for name in OTHERS}
-    entries[f"{PREFIX}.0.mlp.gate_proj.weight"] = bf16_entry(np.full((12, 4), -0.0))   # 0을 더해도 부호가 남아야 한다
+    signed_zero = rng.normal(size=(12, 4))
+    signed_zero[0] = -0.0   # 0을 더해도 부호가 남아야 한다
+    entries[f"{PREFIX}.0.mlp.gate_proj.weight"] = bf16_entry(signed_zero)
     names = sorted(entries)
     shards = {f"model.safetensors-0000{i + 1}-of-00002.safetensors": names[i::2] for i in range(2)}
     for shard, held in shards.items():
@@ -85,7 +90,7 @@ def write_adapter(folder: Path, entries: dict, **config) -> Path:
     return folder
 
 
-def adapter_entries(scale: float = 1.0) -> dict:
+def adapter_entries(scale: float = 0.05) -> dict:
     rng = np.random.default_rng(1)
     entries = {}
     for name, (rows, columns) in SIZES.items():
@@ -179,21 +184,33 @@ def test_merged_layer_computes_what_base_plus_lora_computed():
     rng = np.random.default_rng(2)
     base, a, b, x = rng.normal(size=(6, 4)), rng.normal(size=(R, 4)), rng.normal(size=(6, R)), rng.normal(size=4)
     base = from_bf16(to_bf16(base.astype(np.float32)))
-    merged = from_bf16(add_delta(to_bf16(base), a.astype(np.float32), b.astype(np.float32), 0.5))
+    merged = from_bf16(add_delta(to_bf16(base), lora_delta(a.astype(np.float32), b.astype(np.float32), 0.5)))
     rounding = 2.0 ** -8 * (np.abs(merged) @ np.abs(x))   # bf16으로 줄이며 생길 수 있는 가장 큰 차이
     assert (np.abs(merged @ x - (base @ x + 0.5 * (b @ (a @ x)))) <= rounding).all()
 
 
 def test_zero_delta_keeps_every_bit():
     bits = np.array([[0x8000, 0x0000, 0x3F80, 0xBF81]], dtype=np.uint16)   # -0.0, 0.0, 1.0, -1.0...
-    assert add_delta(bits, np.ones((R, 4), np.float32), np.zeros((1, R), np.float32), 1.0).tolist() == bits.tolist()
+    assert add_delta(bits, np.zeros((1, 4), np.float32)).tolist() == bits.tolist()
 
 
-@pytest.mark.parametrize("b", [np.nan, np.inf, 3e38])
-def test_broken_numbers_are_refused(b):
+# 0x7FFFFFFF 같은 NaN은 bf16으로 올림하면 자리가 넘쳐 -0.0이 된다. 층 하나가 0이 되고도 멀쩡해 보인다
+NOT_NUMBERS = np.array([0x7FFFFFFF, 0xFFFFFFFF, 0x7FFF8000, 0x7F800000, 0xFF800000, 0x7FC00000], np.uint32)
+
+
+@pytest.mark.parametrize("bits", NOT_NUMBERS, ids=hex)
+def test_broken_numbers_are_refused(bits):
+    delta = np.array([[bits]], np.uint32).view(np.float32)
     with pytest.raises(MergeError, match="숫자"):
-        add_delta(to_bf16(np.full((1, 1), 3e38, np.float32)), np.ones((1, 1), np.float32),
-                  np.full((1, 1), b, np.float32), 1.0)
+        add_delta(to_bf16(np.ones((1, 1), np.float32)), delta)
+
+
+def test_a_sum_too_big_for_bf16_is_refused():
+    big = np.full((1, 1), 3.3895e38, np.float32)   # float32로는 숫자지만 bf16으로 올림하면 무한대다
+    with pytest.raises(MergeError, match="숫자"):
+        add_delta(to_bf16(np.zeros((1, 1), np.float32)), np.nextafter(np.full((1, 1), np.inf, np.float32), 0))
+    with pytest.raises(MergeError, match="숫자"):
+        add_delta(to_bf16(big), big)
 
 
 # ---- 바뀐 텐서 판정 ----
@@ -209,6 +226,21 @@ def test_broken_numbers_are_refused(b):
 ])
 def test_change_problem(changed, expect_zero, expected):
     problem = change_problem(changed, {"a", "b"}, expect_zero)
+    assert problem is None if expected is None else expected in problem
+
+
+@pytest.mark.parametrize("relative, share, expect_zero, expected", [
+    (0.01, 0.8, False, None),
+    (0.5, 0.001, False, None),
+    (0.51, 0.8, False, "너무 크게"),
+    (0.51, 0.8, True, "너무 크게"),
+    (float("inf"), 0.8, False, "너무 크게"),
+    (float("nan"), 0.8, False, "너무 크게"),
+    (0.01, 0.0009, False, "거의 바뀌지"),
+    (0.0, 0.0, True, None),
+])
+def test_size_problem(relative, share, expect_zero, expected):
+    problem = size_problem("텐서", relative, share, expect_zero)
     assert problem is None if expected is None else expected in problem
 
 
@@ -244,6 +276,89 @@ def test_report_has_counts_hashes_and_settings(base, tmp_path):
     assert (report["r"], report["alpha"], report["scale"], report["expect_zero"]) == (R, R, 1.0, False)
     assert len(report["base_sha256"]) == 2 and len(report["adapter_sha256"]) == 2
     assert all(len(digest) == 64 for digest in (*report["base_sha256"].values(), *report["adapter_sha256"].values()))
+
+
+def test_report_says_how_much_each_kind_of_layer_changed(base, tmp_path):
+    adapter, out = write_adapter(tmp_path / "adapter", adapter_entries()), tmp_path / "out"
+    report = merge(base, adapter, out, expect_zero=False)
+    assert report["relative_change"].keys() == report["changed_share"].keys() == report["targeted"].keys()
+    for spread in (*report["relative_change"].values(), *report["changed_share"].values()):
+        assert 0 < spread["min"] <= spread["median"] <= spread["max"] <= 1
+    size = SIZES[f"{PREFIX}.1.self_attn.q_proj"]
+    before, after = (values_of(folder, f"{PREFIX}.1.self_attn.q_proj.weight", size) for folder in (base, out))
+    expected = np.linalg.norm(after - before) / np.linalg.norm(before)
+    assert report["relative_change"]["q_proj"]["median"] == pytest.approx(expected, rel=0.05)
+    assert report["changed_share"]["q_proj"]["median"] == (after != before).mean()
+
+
+@pytest.mark.parametrize("half", ["A", "B"])
+@pytest.mark.parametrize("bits", NOT_NUMBERS, ids=hex)
+def test_one_broken_piece_stops_the_merge(base, tmp_path, half, bits):
+    entries = adapter_entries()
+    name = f"base_model.model.{PREFIX}.0.linear_attn.out_proj.lora_{half}.weight"
+    entries[name] = ("F32", entries[name][1], np.full(entries[name][1], bits, np.uint32).tobytes())
+    with pytest.raises(MergeError, match="숫자"):
+        merge(base, write_adapter(tmp_path / "adapter", entries), tmp_path / "out", expect_zero=False)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_change_as_big_as_the_layer_is_refused(base, tmp_path):
+    adapter = write_adapter(tmp_path / "adapter", adapter_entries(scale=5.0))
+    with pytest.raises(MergeError, match="너무 크게"):
+        merge(base, adapter, tmp_path / "out", expect_zero=False)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_layer_that_barely_changed_is_refused(base, tmp_path):
+    entries = adapter_entries()
+    a, b = np.zeros((R, 4)), np.zeros((400, R))
+    a[0, 0] = b[0, 0] = 1.0   # 1,600개 가운데 하나만 바뀐다
+    for half, values in (("A", a), ("B", b)):
+        entries[f"base_model.model.{PREFIX}.1.mlp.up_proj.lora_{half}.weight"] = f32_entry(values)
+    with pytest.raises(MergeError, match="거의 바뀌지"):
+        merge(base, write_adapter(tmp_path / "adapter", entries), tmp_path / "out", expect_zero=False)
+    assert not (tmp_path / "out").exists()
+
+
+def write_hashes(base: Path, path: Path) -> list[str]:
+    lines = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in sorted(base.glob("*.safetensors"))]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return lines
+
+
+def test_the_right_base_passes_the_hash_check(base, tmp_path, capsys):
+    adapter, hashes = write_adapter(tmp_path / "adapter", adapter_entries()), tmp_path / "base.sha256"
+    write_hashes(base, hashes)
+    assert main(["--base", str(base), "--adapter", str(adapter), "--out", str(tmp_path / "out"),
+                 "--base-sha256", str(hashes)]) == 0
+
+
+@pytest.mark.parametrize("damage", ["changed", "missing", "extra", "garbage", "empty"])
+def test_a_different_base_is_refused(base, tmp_path, capsys, damage):
+    adapter, hashes = write_adapter(tmp_path / "adapter", adapter_entries()), tmp_path / "base.sha256"
+    lines = write_hashes(base, hashes)
+    lines = {"changed": [lines[0], "0" * 64 + lines[1][64:]], "missing": lines[:1],
+             "extra": [*lines, "0" * 64 + "  other.safetensors"], "garbage": [*lines, "이상한 줄"], "empty": []}[damage]
+    hashes.write_text("\n".join(lines), encoding="utf-8")
+    assert main(["--base", str(base), "--adapter", str(adapter), "--out", str(tmp_path / "out"),
+                 "--base-sha256", str(hashes)]) == 1
+    assert "멈춘다" in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()
+
+
+def test_9b_hash_file_lists_the_four_shards():
+    lines = (Path(__file__).parents[2] / "finetune" / "base-9b.sha256").read_text(encoding="utf-8").splitlines()
+    assert [line[64:] for line in lines] == [f"  model.safetensors-0000{i}-of-00004.safetensors" for i in range(1, 5)]
+    assert all(len(bytes.fromhex(line[:64])) == 32 for line in lines) and len({line[:64] for line in lines}) == 4
+
+
+@pytest.mark.parametrize("name, key", [("model.safetensors.index.json", "weight_map"), ("config.json", "text_config")])
+def test_a_base_without_the_needed_setting_is_refused(base, tmp_path, capsys, name, key):
+    adapter = write_adapter(tmp_path / "adapter", adapter_entries())
+    (base / name).write_text("{}")
+    assert main(["--base", str(base), "--adapter", str(adapter), "--out", str(tmp_path / "out")]) == 1
+    printed = capsys.readouterr().out
+    assert "멈춘다" in printed and key in printed
 
 
 def test_zero_adapter_leaves_the_model_byte_identical(base, tmp_path):

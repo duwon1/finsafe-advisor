@@ -1,6 +1,6 @@
 """학습 결과(LoRA)를 원본 모델에 합친다.
 
-    python finetune/merge.py --base 원본폴더 --adapter 학습결과폴더 --out 새폴더
+    python finetune/merge.py --base 원본폴더 --adapter 학습결과폴더 --out 새폴더 --base-sha256 finetune/base-9b.sha256
     python finetune/merge.py --make-zero-adapter --base 원본폴더 --out 가짜결과폴더      # 연습용. 효과가 0이다
     python finetune/merge.py --base 원본폴더 --adapter 가짜결과폴더 --out 새폴더 --expect-zero
 
@@ -12,12 +12,14 @@
 import argparse
 import hashlib
 import json
+import math
 import re
 import shutil
 import struct
 import sys
 from collections import Counter
 from pathlib import Path
+from statistics import median
 from typing import NamedTuple
 
 import numpy as np
@@ -31,6 +33,8 @@ CONFIG_FILE, WEIGHTS_FILE = ADAPTER_FILES
 INDEX_FILE = "model.safetensors.index.json"
 REPORT_FILE = "merge_report.json"
 CHUNK = 64 * 2**20
+MAX_RELATIVE_CHANGE = 0.5    # 학습이 층 하나를 절반 넘게 바꿀 일은 없다. 넘으면 결과가 망가진 것이다
+MIN_CHANGED_SHARE = 0.001    # 학습한 층에서 바뀐 값이 이보다 적으면 효과가 없는 것과 같다
 
 # adapter_config.json에서 값이 있어도 합치는 계산이 달라지지 않는 항목. 여기 없는 항목은 꺼져 있어야 한다.
 # 이렇게 해야 PEFT에 새 변형이 생겨도 모르고 합치지 않는다.
@@ -103,17 +107,31 @@ def to_bf16(values: np.ndarray) -> np.ndarray:
     return ((bits + 0x7FFF + ((bits >> 16) & 1)) >> 16).astype(np.uint16)
 
 
-def add_delta(base_bits: np.ndarray, a: np.ndarray, b: np.ndarray, scale: float) -> np.ndarray:
-    """W + B·A·scale을 float32로 계산해 한 번만 bf16으로 줄인다. PEFT의 Linear.merge와 같은 식이다.
+def lora_delta(a: np.ndarray, b: np.ndarray, scale: float) -> np.ndarray:
+    """더할 값 B·A·scale. float32로 계산한다."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return (b @ a) * np.float32(scale)
 
+
+def add_delta(base_bits: np.ndarray, delta: np.ndarray) -> np.ndarray:
+    """W + delta를 float32로 계산해 한 번만 bf16으로 줄인다. PEFT의 Linear.merge와 같은 식이다.
+
+    숫자인지는 줄이기 전에 본다. 0x7FFFFFFF 같은 NaN은 올림하면서 자리가 넘쳐 -0.0이 되어, 줄인 뒤에는 안 보인다.
     더할 값이 0인 자리는 원래 비트를 둔다. -0.0에 0.0을 더하면 0.0이 되어 안 바뀐 값이 바뀐 것으로 보인다.
     """
     with np.errstate(over="ignore", invalid="ignore"):
-        delta = (b @ a) * np.float32(scale)
-        merged = to_bf16(from_bf16(base_bits) + delta)
-    if ((merged & 0x7F80) == 0x7F80).any():
+        total = from_bf16(base_bits) + delta
+    merged = to_bf16(total)
+    if not np.isfinite(total).all() or ((merged & 0x7F80) == 0x7F80).any():
         raise MergeError("합친 값에 숫자가 아니거나 너무 큰 값이 있다. 학습 결과가 망가졌다")
     return np.where(delta == 0, base_bits, merged)
+
+
+def measure_change(base_bits: np.ndarray, delta: np.ndarray, merged_bits: np.ndarray) -> tuple[float, float]:
+    """‖ΔW‖/‖W‖와 실제로 바뀐 값의 비율."""
+    size, change = (float(np.linalg.norm(x.astype(np.float64))) for x in (from_bf16(base_bits), delta))
+    relative = change / size if size else (math.inf if change else 0.0)
+    return relative, float((merged_bits != base_bits).mean())
 
 
 # ---- 검사 ----
@@ -172,12 +190,29 @@ def change_problem(changed: set[str], targeted: set[str], expect_zero: bool) -> 
     return None
 
 
+def size_problem(name: str, relative: float, share: float, expect_zero: bool) -> str | None:
+    if not relative <= MAX_RELATIVE_CHANGE:   # NaN도 걸리게 뒤집어 쓴다
+        return f"너무 크게 바뀌었다: {name} ‖ΔW‖/‖W‖ = {relative:.3g} (한계 {MAX_RELATIVE_CHANGE})"
+    if not expect_zero and share < MIN_CHANGED_SHARE:
+        return f"거의 바뀌지 않았다: {name} 값의 {share:.4%}만 바뀌었다 (최소 {MIN_CHANGED_SHARE:.1%})"
+    return None
+
+
 # ---- 원본 폴더 ----
+
+
+def read_setting(path: Path, *keys: str):
+    value = json.loads(path.read_text(encoding="utf-8"))
+    for key in keys:
+        if not isinstance(value, dict) or key not in value:
+            raise MergeError(f"{path}에 {'.'.join(keys)} 항목이 없다")
+        value = value[key]
+    return value
 
 
 def read_base(base: Path) -> dict[str, dict[str, Tensor]]:
     """원본의 safetensors 파일마다 텐서 이름과 자리. index와 하나라도 다르면 멈춘다. 덜 받은 모델일 수 있다."""
-    weight_map = json.loads((base / INDEX_FILE).read_text(encoding="utf-8"))["weight_map"]
+    weight_map = read_setting(base / INDEX_FILE, "weight_map")
     shards = {shard: read_header(base / shard) for shard in sorted(set(weight_map.values()))}
     if {name: shard for shard, tensors in shards.items() for name in tensors} != weight_map:
         raise MergeError(f"원본의 {INDEX_FILE}과 실제 파일의 텐서가 다르다")
@@ -185,7 +220,20 @@ def read_base(base: Path) -> dict[str, dict[str, Tensor]]:
 
 
 def read_layer_types(base: Path) -> list[str]:
-    return json.loads((base / "config.json").read_text(encoding="utf-8"))["text_config"]["layer_types"]
+    return read_setting(base / "config.json", "text_config", "layer_types")
+
+
+def read_hashes(path: Path, shards: set[str]) -> dict[str, str]:
+    """sha256sum이 쓰는 "해시  파일이름" 줄. 원본의 파일 목록과 정확히 같아야 한다."""
+    hashes = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64}) [ *](\S+)", line)
+        if not match:
+            raise MergeError(f"{path}에 읽을 수 없는 줄이 있다: {line!r}")
+        hashes[match[2]] = match[1]
+    if hashes.keys() != shards:
+        raise MergeError(f"{path}의 파일 목록이 원본과 다르다: {sorted(hashes.keys() ^ shards)}")
+    return hashes
 
 
 def file_hash(path: Path) -> str:
@@ -226,7 +274,15 @@ def refuse_existing(out: Path) -> None:
         raise MergeError(f"결과 폴더가 비어 있지 않다. 지우거나 다른 이름을 준다: {out}")
 
 
-def merge(base: Path, adapter: Path, out: Path, expect_zero: bool) -> dict:
+def spread_by_module(values: dict[str, float]) -> dict[str, dict[str, float]]:
+    groups: dict[str, list[float]] = {}
+    for name, value in values.items():
+        groups.setdefault(name.split(".")[-2], []).append(value)
+    return {module: {"min": min(group), "median": median(group), "max": max(group)}
+            for module, group in sorted(groups.items())}
+
+
+def merge(base: Path, adapter: Path, out: Path, expect_zero: bool, base_sha256: Path | None = None) -> dict:
     """합치고 검사한 뒤 merge_report.json을 마지막에 쓴다. 이 파일이 있어야 온전한 결과다."""
     config = json.loads((adapter / CONFIG_FILE).read_text(encoding="utf-8"))
     scale = lora_scale(config)
@@ -237,14 +293,18 @@ def merge(base: Path, adapter: Path, out: Path, expect_zero: bool) -> dict:
     held = {name: tensor for tensors in shards.values() for name, tensor in tensors.items()}
     for name, (a, b) in pairs.items():
         check_fit(name, held.get(name), pieces[a], pieces[b], config["r"])
+    expected_hashes = read_hashes(base_sha256, set(shards)) if base_sha256 else None
     refuse_existing(out)
 
     def values(key: str) -> np.ndarray:
         array = read_array(weights, pieces[key])
-        return from_bf16(array) if array.dtype == np.uint16 else array
+        array = from_bf16(array) if array.dtype == np.uint16 else array
+        if not np.isfinite(array).all():
+            raise MergeError(f"학습 결과에 숫자가 아닌 값이 있다: {key}")
+        return array
 
     out.mkdir(parents=True, exist_ok=True)
-    changed, base_hashes = set(), {}
+    changed, base_hashes, relative, share = set(), {}, {}, {}
     try:
         for path in base.iterdir():
             if path.is_file() and path.suffix != ".safetensors" and path.name != REPORT_FILE:
@@ -255,14 +315,19 @@ def merge(base: Path, adapter: Path, out: Path, expect_zero: bool) -> dict:
             with (out / shard).open("rb+") as f:
                 for name in tensors.keys() & pairs.keys():
                     a, b = pairs[name]
-                    merged = add_delta(read_array(base / shard, tensors[name]), values(a), values(b), scale)
+                    before, delta = read_array(base / shard, tensors[name]), lora_delta(values(a), values(b), scale)
+                    merged = add_delta(before, delta)
+                    relative[name], share[name] = measure_change(before, delta, merged)
                     f.seek(tensors[name].start)
                     f.write(merged.tobytes())
             shard_changed, base_hashes[shard] = compare_shard(base / shard, out / shard, tensors)
+            if expected_hashes and base_hashes[shard] != expected_hashes[shard]:
+                raise MergeError(f"원본이 학습할 때 쓴 것과 다르다: {base / shard}")
             changed |= shard_changed
-        problem = change_problem(changed, set(pairs), expect_zero)
-        if problem:
-            raise MergeError(problem)
+        for problem in (change_problem(changed, set(pairs), expect_zero),
+                        *(size_problem(name, relative[name], share[name], expect_zero) for name in pairs)):
+            if problem:
+                raise MergeError(problem)
     except MergeError:
         shutil.rmtree(out)   # 틀린 모델을 남기면 다음 단계에서 쓸 수 있다
         raise
@@ -270,6 +335,7 @@ def merge(base: Path, adapter: Path, out: Path, expect_zero: bool) -> dict:
         "expect_zero": expect_zero, "r": config["r"], "alpha": config["lora_alpha"], "scale": scale,
         "tensors": len(held), "tensors_changed": len(changed),
         "targeted": count_by_module(set(pairs)), "changed": count_by_module(changed),
+        "relative_change": spread_by_module(relative), "changed_share": spread_by_module(share),
         "base": str(base), "base_sha256": base_hashes,
         "adapter": str(adapter), "adapter_sha256": {name: file_hash(adapter / name) for name in ADAPTER_FILES},
     }
@@ -306,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", type=Path, required=True, help="학습할 때와 같은 원본 모델 폴더")
     parser.add_argument("--adapter", type=Path, help="adapter_config.json과 adapter_model.safetensors가 있는 폴더")
     parser.add_argument("--out", type=Path, required=True, help="새로 만들 폴더")
+    parser.add_argument("--base-sha256", type=Path, metavar="FILE",
+                        help='원본의 해시 목록("sha256  파일이름" 줄). 다르면 합치지 않는다')
     parser.add_argument("--expect-zero", action="store_true", help="효과 0인 연습용. 하나라도 바뀌면 실패다")
     parser.add_argument("--make-zero-adapter", action="store_true", help="연습용 LoRA를 --out에 만든다")
     args = parser.parse_args(argv)
@@ -315,14 +383,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.make_zero_adapter:
             print(f"효과 0인 LoRA를 {make_zero_adapter(args.base, args.out)}곳에 만들었다: {args.out}")
             return 0
-        report = merge(args.base, args.adapter, args.out, args.expect_zero)
+        report = merge(args.base, args.adapter, args.out, args.expect_zero, args.base_sha256)
     except (MergeError, OSError, ValueError) as e:   # ValueError는 깨진 JSON
         print(f"멈춘다: {e}")
         return 1
     print(f"합쳤다: LoRA가 붙은 텐서 {sum(report['targeted'].values())}개, 바뀐 텐서 {report['tensors_changed']}개 "
           f"(전체 {report['tensors']}개)")
     for module, count in report["targeted"].items():
-        print(f"  {module}: {report['changed'].get(module, 0)}/{count}")
+        print(f"  {module}: {report['changed'].get(module, 0)}/{count}, "
+              f"‖ΔW‖/‖W‖ 가운데값 {report['relative_change'][module]['median']:.2%}")
     return 0
 
 
