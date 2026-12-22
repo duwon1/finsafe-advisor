@@ -814,9 +814,11 @@ class StopRequest:
 
     def __init__(self):
         self.asked = False
-        for name in ("SIGTERM", "SIGINT", "SIGHUP"):
-            if hasattr(signal, name):
-                signal.signal(getattr(signal, name), self._ask)
+        for name in ("SIGTERM", "SIGINT"):
+            signal.signal(getattr(signal, name), self._ask)
+        # nohup으로 켰으면 접속이 끊겨도 계속 돌아야 하므로 무시하는 그대로 둔다
+        if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+            signal.signal(signal.SIGHUP, self._ask)
 
     def _ask(self, *_):
         self.asked = True

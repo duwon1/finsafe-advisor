@@ -844,7 +844,10 @@ shift
 echo "$*" >> "$FAKE/calls"
 [ "$1" = preflight ] && { echo '{"passed": true}' > "$FAKE/out/preflight.json"; exit 0; }
 [ "$1" = collect ] && exit 0
+env | grep -E '^(TRITON_CACHE_DIR|XDG_CACHE_HOME|HF_HOME|TMPDIR)=' > "$FAKE/env-seen"
+trap 'exit 3' TERM
 code=$(head -n 1 "$FAKE/codes"); sed -i 1d "$FAKE/codes"
+[ "$code" = hold ] && { /usr/bin/sleep 60 & wait; }
 exit "${code:-0}"
 """
 FAKE_TMUX = """#!/usr/bin/env bash
@@ -862,7 +865,18 @@ exec /usr/bin/date "$@"
 FAKE_SLEEP = """#!/usr/bin/env bash
 echo "sleep $1" >> "$FAKE/calls"
 [ -z "${SLEEP_SIGNAL:-}" ] || { (/usr/bin/sleep 1; kill "-$SLEEP_SIGNAL" "$PPID") & exec /usr/bin/sleep 20; }
+[ -z "${SLEEP_HOLD:-}" ] || exec /usr/bin/sleep 60
 [ -z "${SLEEP_EATS:-}" ] || touch "$FAKE/late"
+"""
+
+
+# Git의 bash에는 setsid가 없다. 하는 일은 같다
+FAKE_SETSID = """#!/usr/bin/env bash
+exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$@"
+"""
+FAKE_DF = """#!/usr/bin/env bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted"
+echo "x 100 0 ${TMP_FREE_KB:-99999999} 1% /tmp"
 """
 
 
@@ -872,6 +886,7 @@ class Server:
         for name in ("data", "model", "tools", "env/bin", "out"):
             (folder / name).mkdir(parents=True)
         for name, text in (("tools/tmux", FAKE_TMUX), ("tools/sleep", FAKE_SLEEP),
+                           ("tools/setsid", FAKE_SETSID), ("tools/df", FAKE_DF),
                            ("tools/date", FAKE_DATE), ("env/bin/python", FAKE_PYTHON)):
             (folder / name).write_text(text, encoding="utf-8", newline="\n")
             (folder / name).chmod(0o755)
@@ -885,7 +900,9 @@ class Server:
             [BASH, "-c", command, "run", script.as_posix(), *(f"{self.folder.as_posix()}/{n}" for n in
                                                              ("data", "model", "out")), hours, "--smoke"],
             capture_output=True, encoding="utf-8",
-            env={**os.environ, "FAKE": self.folder.as_posix(), "FT_ENV": f"{self.folder.as_posix()}/env", **env})
+            env={name: value for name, value in {**os.environ, "FAKE": self.folder.as_posix(),
+                                                 "FT_ENV": f"{self.folder.as_posix()}/env", **env}.items()
+                 if value is not None})
         return done.returncode, done.stdout + done.stderr
 
     def calls(self):
@@ -1005,3 +1022,174 @@ def test_other_endings_are_not_retried(server, code):
 def test_no_retry_when_the_time_is_over(server):
     server.run(codes=[4, 4], SLEEP_EATS="1")   # 기다리는 사이 끝나는 시각이 가까워졌다
     assert server.calls() == ["preflight", "train", "sleep", "collect"]
+
+
+# ---- tmux가 없는 서버 ----
+
+
+def until(done, seconds=30):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "기다리던 일이 일어나지 않았다"
+        time.sleep(0.1)
+
+
+class ServerWithoutTmux(Server):
+    def __init__(self, folder):
+        super().__init__(folder)
+        (folder / "tools/tmux").unlink()
+
+    @property
+    def pid_file(self):
+        return self.out / "run.pid"
+
+    def console(self):
+        path = self.out / "console.log"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def wait_for_end(self):
+        until(lambda: "끝, 종료 코드" in self.console() and not self.pid_file.exists())
+
+    def stop_as_told(self, text):
+        command = next(line.split(":", 1)[1].strip() for line in text.splitlines() if "kill -TERM" in line)
+        subprocess.run([BASH, "-c", command], check=True)
+
+
+@pytest.fixture
+def plain(tmp_path):
+    if BASH is None or shutil.which("tmux"):
+        pytest.skip("bash가 없거나 진짜 tmux가 있다")
+    server = ServerWithoutTmux(tmp_path)
+    yield server
+    if server.pid_file.exists():
+        subprocess.run([BASH, "-c", f"kill -KILL -- -$(cat {server.pid_file.as_posix()})"], capture_output=True)
+
+
+def test_without_tmux_it_runs_in_its_own_session(plain):
+    code, text = plain.run()
+    assert code == 0, text
+    assert "tail -f" in text and "tmux attach" not in text
+    plain.wait_for_end()
+    assert plain.calls() == ["preflight", "train"]
+    assert plain.console().count("끝, 종료 코드 0") == 1   # 두 번 적히지 않는다
+    assert (plain.out / "deadline").exists()
+
+
+def test_without_tmux_a_second_start_is_refused_until_the_first_is_stopped(plain):
+    code, text = plain.run(codes=["hold"])
+    assert code == 0, text
+    until(lambda: (plain.folder / "codes").read_text(encoding="utf-8") == "")   # 가짜 학습이 시작했다
+    pid = plain.pid_file.read_text()
+    again, refusal = plain.run()
+    assert again == 1
+    assert "이미 돌고 있다" in refusal and "kill -TERM" in refusal
+    assert plain.pid_file.read_text() == pid
+    plain.stop_as_told(text)
+    plain.wait_for_end()
+    assert "끝, 종료 코드 3" in plain.console()
+    assert plain.run()[0] == 0
+    until(lambda: "끝, 종료 코드 0" in plain.console())
+
+
+def test_without_tmux_a_leftover_pid_file_does_not_block(plain):
+    dead = subprocess.run([BASH, "-c", "/usr/bin/sleep 0 & echo $!; wait"], capture_output=True, text=True).stdout
+    for left in (dead, "", "글자"):
+        plain.pid_file.write_text(left, encoding="utf-8")
+        code, text = plain.run()
+        assert code == 0, text
+        plain.wait_for_end()
+        (plain.out / "console.log").unlink()
+
+
+def test_without_tmux_a_stop_while_waiting_says_how_to_collect(plain):
+    _, text = plain.run(codes=[4, 0], SLEEP_HOLD="1")
+    until(lambda: plain.calls() == ["preflight", "train", "sleep"])
+    plain.stop_as_told(text)
+    until(lambda: not plain.pid_file.exists())
+    assert plain.calls() == ["preflight", "train", "sleep"]
+    assert_collect_command(plain, plain.console())
+
+
+def test_with_tmux_no_pid_file_is_written(server):
+    server.run()
+    assert not (server.out / "run.pid").exists()
+
+
+def seen(server):
+    lines = (server.folder / "env-seen").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines)
+
+
+CLEAN = dict.fromkeys(("TRITON_CACHE_DIR", "XDG_CACHE_HOME", "HF_HOME", "TMPDIR", "WORK_DIR"))   # None이면 지운다
+
+
+def test_caches_go_under_the_output_folder(server):
+    server.run(**CLEAN)
+    found = seen(server)
+    for name in ("TRITON_CACHE_DIR", "XDG_CACHE_HOME", "HF_HOME"):
+        assert "/out/cache" in found[name], name
+    assert not found.get("TMPDIR")
+
+
+def test_caches_go_under_the_work_folder_when_given(server):
+    (server.folder / "work").mkdir()
+    server.run(**{**CLEAN, "WORK_DIR": f"{server.folder.as_posix()}/work", "TMP_FREE_KB": "1000"})
+    found = seen(server)
+    for name in ("TRITON_CACHE_DIR", "XDG_CACHE_HOME", "HF_HOME", "TMPDIR"):
+        assert "/work/" in found[name], name
+    assert next((server.folder / "work").rglob("tmp")).is_dir()
+
+
+def test_environment_is_looked_for_in_the_work_folder(server):
+    work = server.folder / "work"
+    (work / "finetune-env").mkdir(parents=True)
+    shutil.copytree(server.folder / "env" / "bin", work / "finetune-env" / "bin")
+    code, text = server.run(FT_ENV=None, WORK_DIR=work.as_posix())
+    assert code == 0, text
+    assert server.calls() == ["preflight", "train"]
+
+
+def test_hangup_stays_ignored_when_started_with_nohup(monkeypatch):
+    installed = []
+    fake = types.SimpleNamespace(SIGTERM=15, SIGINT=2, SIGHUP=1, SIG_IGN="무시",
+                                 getsignal=lambda number: "무시", signal=lambda number, f: installed.append(number))
+    monkeypatch.setattr(train_module, "signal", fake)
+    train_module.StopRequest()
+    assert sorted(installed) == [2, 15]   # 뒤에서 켜면 INT도 무시 상태로 시작하지만 멈춤 신호로 받는다
+    fake.getsignal = lambda number: "기본"
+    train_module.StopRequest()
+    assert 1 in installed
+
+
+# ---- setup.sh ----
+
+
+FAKE_UV = """#!/usr/bin/env bash
+echo "uv $1 $UV_CACHE_DIR $UV_PYTHON_INSTALL_DIR" >> "$FAKE/calls"
+[ "$1" = venv ] || exit 0
+mkdir -p "${@: -1}/bin"
+for name in python hf; do
+    printf '#!/usr/bin/env bash\necho "%s $HF_HOME" >> "$FAKE/calls"\n' "$name" > "${@: -1}/bin/$name"
+    chmod +x "${@: -1}/bin/$name"
+done
+"""
+
+
+def test_setup_keeps_every_large_path_in_the_work_folder(server):
+    for name, text in (("uv", FAKE_UV), ("nvidia-smi", "#!/usr/bin/env bash\n")):
+        (server.folder / "tools" / name).write_text(text, encoding="utf-8", newline="\n")
+        (server.folder / "tools" / name).chmod(0o755)
+    base = server.folder.as_posix()
+    command = 'export PATH="$(cd "$FAKE/tools" && pwd):$PATH"; exec bash "$@"'
+    env = {**os.environ, "FAKE": base, "WORK_DIR": f"{base}/work"}
+    for name in ("FT_ENV", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "HF_HOME"):
+        env.pop(name, None)
+    script = (TRAIN_PY.parent / "server" / "setup.sh").as_posix()
+    done = subprocess.run([BASH, "-c", command, "setup", script, "이름/모델", f"{base}/work/model"],
+                          capture_output=True, encoding="utf-8", env=env)
+    assert done.returncode == 0, done.stderr
+    calls = (server.folder / "calls").read_text(encoding="utf-8").splitlines()
+    assert [line.split()[0] for line in calls] == ["uv", "uv", "python", "hf"]
+    paths = [word for line in calls for word in line.split() if "/" in word]
+    assert len(paths) == 6 and all("/work/" in path for path in paths)
+    assert (server.folder / "work" / "finetune-env" / "bin" / "python").exists()
