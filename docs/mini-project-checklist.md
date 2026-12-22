@@ -121,8 +121,8 @@
 
 기능마다 `feat/` 브랜치 → Superpowers 구현(테스트 먼저, 작업별 리뷰) → PR → 머지
 
-- [ ] `feat/data-loader`: 라벨 데이터와 상품 정보 원문 연결
-- [ ] `feat/eval-sets`: 평가셋 고정 (개발용 약 200, 테스트 약 300)
+- [x] `feat/data-loader`: 라벨 데이터와 상품 정보 원문 연결 (`feat/rag-retrieval`에서 만듦)
+- [x] `feat/eval-sets`: 평가셋 고정 (개발용 200, 설정용 100, 학습용 1,813. 2026-12-22, `feat/condition-search`). 시험용은 12/27에 만든다
 - [ ] `feat/baseline-llm`: 기준선 A (LLM 단독)와 첫 평가
 - [x] `feat/condition-extractor`: 조건 추출 에이전트 (목적, 기간, 금액)
 - [x] `feat/suitability`: 적합성 검사 (위험 성향 대 위험등급 대응표, 출처 표기)
@@ -131,7 +131,7 @@
 - [x] `feat/decision-log`: 판단 기록
   - 위 다섯 개는 기능별 브랜치 대신 계획서 1/3의 `feat/core-pipeline` 한 브랜치로 만들었다(PR #2, 2026-12-21 병합). LangGraph 흐름 연결과 실행 명령(`python -m agents.run`) 포함
   - 금지 표현 검사의 회귀 수정은 `fix/banned-negation`(PR #3, 2026-12-21 병합). 남은 한계: `docs/process/2026-12-21-banned-expression-limits.md`
-  - 아직 가상 데이터로만 확인했다. 데스크톱의 실제 모델(`qwen3.5:9b`)로 돌려 보는 것은 남았다
+  - 2026-12-21 데스크톱의 실제 모델과 실제 상품 8,000개로 돌려 봤다. 여기서 나온 문제는 2026-12-22에 고쳤다(`docs/process/2026-12-22-condition-search-and-exam.md`)
 - [ ] `feat/metrics`: 지표 계산 (F1 두 가지, 위반률, 틀린 설명률, 근거 연결률, 보류율, 치우침, 집중도)
 - [ ] `feat/baseline-aihub`: 기준선 B (AI Hub 파인튜닝 모델) 설치와 평가
 - [ ] `feat/ui`: 상담 화면과 고객 승인 단계 (Gradio)

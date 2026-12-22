@@ -36,7 +36,10 @@ python -m agents.run --customer C-B --question "..." # 질문 하나
 python tools/inspect_schema.py <데이터 폴더>         # AI Hub 데이터의 필드 이름과 집계만 출력
 python -m search.build [--out 색인.npz]             # 상품 색인 만들기 (집계 숫자만 출력)
 python -m agents.run --customer C-A --question "..." --catalog  # AI Hub 상품 + 검색으로 상담 (작성자만)
-# 환경 변수: AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3)
+python -m eval.condition_check                      # 지어낸 질문 36개로 조건 추출과 후보 일치 확인
+python -m eval.exam build                           # 고정 평가 문제 만들기 (한 번만. 있으면 덮어쓰지 않음)
+python -m eval.score --set dev --name before [--model M]   # 채점. 끊기면 같은 명령으로 이어 돈다
+# 환경 변수: AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3), EXAM_DIR(평가 문제와 점수, 저장소 밖)
 ```
 
 Ollama 서버는 데스크톱을 재부팅하면 꺼진다. 쓰기 전에 `http://127.0.0.1:11434/api/version`이 응답하는지 본다.
@@ -45,7 +48,7 @@ Ollama 서버는 데스크톱을 재부팅하면 꺼진다. 쓰기 전에 `http:
 
 LLM은 조건 추출과 추천 문장 작성만 한다. 적합한지, 설명이 맞는지는 `rules/`의 순수 함수가 판정한다.
 
-- **흐름:** `agents/flow.py`의 `consult()`가 LangGraph로 `check_risk → extract → suitability → select → verify`를 잇는다. 노드가 상태에 `status`를 넣으면 거기서 끝난다. 결과 상태는 `추천 / 추가 질문 / 진단 요청 / 추천 없음 / 오류`다(`core/models.py`의 `Status`).
+- **흐름:** `agents/flow.py`의 `consult()`가 LangGraph로 `check_risk → extract → suitability → (retrieve) → select → verify`를 잇는다. `retrieve`는 `retriever`를 줄 때만 있다. 노드가 상태에 `status`를 넣으면 거기서 끝난다. 결과 상태는 `추천 / 추가 질문 / 진단 요청 / 추천 없음 / 오류`다(`core/models.py`의 `Status`).
   - 위험 성향이 없으면 LLM을 부르지 않고 `진단 요청`으로 끝난다.
   - 목적, 기간, 금액이 모두 없으면 `추가 질문`, 적합한 후보가 없으면 추천 LLM을 부르지 않고 `추천 없음`이다.
 - **LLM 경계:** 모든 LLM 호출은 `agents/llm.py`의 `LLM.chat_json(system, user, schema)` 하나로만 한다.
@@ -53,6 +56,8 @@ LLM은 조건 추출과 추천 문장 작성만 한다. 적합한지, 설명이 
   - `OllamaLLM`은 JSON 스키마 강제, `think=False`, 온도 0이다. 형식이 틀리면 한 번 다시 묻고, 또 틀리면 `LLMOutputError`를 내고 흐름은 `오류`로 끝난다.
   - 연결 오류처럼 형식 오류가 아닌 예외는 그대로 올라온다.
 - **적합성 먼저:** 추천 LLM은 적합성 검사를 통과한 후보만 본다. 사실 검증도 같은 통과 목록을 쓰므로, 지어낸 ID나 제외된 상품은 `후보에 없는 상품`으로 빠진다. 기준선 A(LLM 단독, 2/3)는 `build_recommend_prompt(..., conditions=None, ...)`로 모든 후보를 받는다.
+- **후보 순서:** `search/shortlist.py`가 적합성을 통과한 상품을 고객이 말한 조건(상품 종류, 위험 선호)에 맞는 개수 → 질문과의 유사도 순으로 세우고, 펀드마다 하나만 남긴다. 새 두 조건은 추천 프롬프트에 넣지 않는다.
+- **평가:** `eval/exam.py`가 만든 문제 파일은 고정이다. `eval/score.py`는 실제 `recommend()`와 `fact_check()`를 부르고, 점수 줄마다 문제 파일 해시와 코드 지문을 남긴다. 파인튜닝 판정이 끝날 때까지 프롬프트, `NUM_CTX`, `DESCRIPTION_LIMIT`, `rules/fact_check.py`를 바꾸면 전후 비교가 깨진다.
 - **사실 검증 순서:** 추천 이유 문장마다 인용 → 숫자 → 금지 표현 → 한자 순으로 보고, 처음 걸린 사유로 그 문장을 지운다. 남은 문장이 없는 추천은 뺀다.
 - **숫자 대조 규칙:** 허용 숫자는 `extract_numbers()`와 같은 정규형(쉼표 없음, 소수 끝 0 정리)이어야 한다. 흐름은 질문과 추출 조건(`condition_numbers`), 고객 나이를 허용한다. 상품 이름과 후보 ID는 숫자를 세기 전에 지운다.
 - **판단 기록:** 노드마다 `DecisionLog`에 한 줄씩 남기고, `consult()`는 `result.log`에 담아 돌려줄 뿐 저장하지 않는다. 파일 저장은 `agents/run.py`가 `DECISION_LOG_DIR`(기본 `logs/decisions`)에 한다. `approval`은 상태가 `추천`일 때만 `대기`다.
@@ -70,6 +75,7 @@ LLM은 조건 추출과 추천 문장 작성만 한다. 적합한지, 설명이 
 
 ## 헷갈리기 쉬운 곳
 
+- 인용 대조는 띄어쓰기와 따옴표만 무시한다. 마침표와 쉼표까지 무시하면 1.5%와 15%가 같아진다.
 - 설계 문서는 `docs/superpowers/specs/`가 아니라 `docs/specs/`에 있다.
 - 금지 표현 검사(`rules/fact_check.py`의 `find_banned`)는 정규식이 섬세하다. "원금이 보장되지 않습니다" 같은 바른 위험 고지는 지우면 안 된다. 동작을 바꿀 때는 `tests/rules/test_fact_check.py`의 parametrize 목록에 지킬 문장과 잡을 문장을 먼저 넣는다.
 - 라벨(`02.라벨링데이터`)에는 위험 성향 필드도 후보 상품 목록도 없다. 정답 `product_names`(배열)는 원천 상품의 `product_name`과 이름으로 잇는다. 위험 성향은 "투자성향 및 조건기반형" 라벨 질문의 5단계 단어로만 알 수 있고, 소비자 데이터와 잇는 키는 없다. 자세한 확인 결과는 설계 문서 12장.
