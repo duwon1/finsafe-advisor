@@ -1,0 +1,9 @@
+# 지금 쓰는 qwen3.5:9b와 같은 설정이다. 다르면 학습 전후를 비교할 수 없다. __GGUF__는 export.sh가 채운다
+FROM __GGUF__
+TEMPLATE {{ .Prompt }}
+RENDERER qwen3.5
+PARSER qwen3.5
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER presence_penalty 1.5
+PARAMETER temperature 1
