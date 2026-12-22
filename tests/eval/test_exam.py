@@ -163,6 +163,41 @@ def test_popular_shortcut_matches_hand_count():
     assert set(scores) == {"similar_name", "rare_attr", "common_attr", "popular", "random"}
 
 
+def test_name_and_attribute_shortcuts_match_hand_count():
+    # (이름, 종류, 등급). 같은 (종류, 등급)이 C, D, E에 셋, A와 B는 각각 혼자다
+    specs = {"A": ("가나다1", "채권형", 2), "B": ("가나다2", "주식형", 5), "C": ("라마바", "주식형", 3),
+             "D": ("사아자차1", "주식형", 3), "E": ("사아자차2", "주식형", 3)}
+    products = [Product(product_id=pid, category="증권", product_type=t, product_name=name, company="",
+                        risk_grade=g, description="") for pid, (name, t, g) in specs.items()]
+    item = ExamItem(item_id="d", question="q", risk_type="적극투자형", gold_ids=["D", "E"],
+                    candidate_ids=list(specs), unsuitable_ids=[])
+    scores = shortcut_scores([item], [], products)
+    # 이름 앞부분이 가장 많이 겹치는 D, E(4글자)를 고른다: 정답 둘 다 -> 1
+    assert scores["similar_name"] == pytest.approx(1.0)
+    # 혼자 다른 A, B를 고른다: 정답 없음 -> 0
+    assert scores["rare_attr"] == 0.0
+    # 흔한 쪽 C, D, E 중 후보 순서가 앞선 C, D를 고른다: 정밀도 0.5, 재현율 0.5 -> 0.5
+    assert scores["common_attr"] == pytest.approx(0.5)
+
+
+def test_build_stdout_has_no_question_product_name_or_item_id(monkeypatch, tmp_path, capsys):
+    labels = [Label(question=f"비밀 질문 {i}번", risk_type="적극투자형",
+                    gold_names=[pick("주식형", 3, n=i % 8).product_name]) for i in range(6)]
+    monkeypatch.setenv("EXAM_DIR", str(tmp_path / "exam"))
+    monkeypatch.setattr(exam, "aihub_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(exam, "load_aihub_securities", lambda d: PRODUCTS)
+    monkeypatch.setattr(exam, "load_labels", lambda d, split: labels if split == "Training" else [])
+    assert exam.main(["build"]) == 0
+    printed = capsys.readouterr().out
+    written = load_items(tmp_path / "exam" / "dev.jsonl")
+    assert len(written) == 6  # 문제가 실제로 만들어졌다
+    for item in written:
+        assert item.question not in printed and item.item_id not in printed
+    assert "비밀" not in printed
+    for p in PRODUCTS:
+        assert p.product_name not in printed and p.product_id not in printed
+
+
 def test_exam_dir_rejects_missing_and_in_repo_paths(monkeypatch, tmp_path):
     monkeypatch.delenv("EXAM_DIR", raising=False)
     with pytest.raises(RuntimeError):
