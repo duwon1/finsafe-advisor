@@ -12,13 +12,15 @@ import random
 import sys
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
+import httpx
 from ollama import ResponseError
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError, create_model
 
 from agents.extractor import condition_numbers
 from agents.llm import LLM, NUM_CTX, NUM_PREDICT, LLMOutputError, OllamaLLM
@@ -37,8 +39,13 @@ CODE_FILES = ("finetune/sft.py", "finetune/build.py")
 RETRY_TEMPERATURE = 0.3
 MAX_REASONS = 3
 MIN_TRAIN = 1200       # 학습 문항이 이보다 적으면 멈추고 원인을 본다
+MIN_TUNE = 80
 REVIEW_COUNT = 10
 PROGRESS_EVERY = 50
+# 서버가 잠깐 끊기거나 모델이 죽었을 때. 다시 부르면 될 수 있다
+SERVER_ERRORS = (httpx.TransportError, ConnectionError, ResponseError)
+RETRY_WAITS = (5, 30)      # 초. 모두 세 번 부른다
+MAX_FAILED_IN_A_ROW = 5    # 이만큼 잇달아 실패하면 서버가 꺼진 것으로 본다
 JUDGE_MIN_RIGHT = 17   # 20쌍 중 이만큼 맞히고
 JUDGE_MIN_CAUGHT = 8   # 엉뚱한 10쌍 중 이만큼 잡아야 심판을 쓴다
 
@@ -59,8 +66,11 @@ JUDGE_SYSTEM_PROMPT = (
     "당신은 금융상품을 권하는 이유를 검사하는 도구입니다. "
     "번호가 붙은 쌍마다 인용이 이유의 주장을 뒷받침하는지 판단하세요.\n"
     "- 이유가 상품에 대해 말한 내용이 인용에 적혀 있거나 인용에서 바로 알 수 있으면 true입니다.\n"
-    "- 인용이 다른 사실을 말하거나, 인용에 없는 상품의 특징을 이유가 말하면 false입니다.\n"
-    "- 고객의 상황(목적, 기간, 금액, 투자성향)을 말한 부분은 고객 질문이나 투자성향에 있으면 인정하세요.\n"
+    "- 인용이 다른 사실을 말하면 false입니다. 인용에 없는 내용을 상품의 특징이라고 말하면 false입니다.\n"
+    "- 고객의 상황(목적, 기간, 금액, 투자성향)을 말한 부분은 고객 질문이나 조건에 있으면 인정하세요. "
+    "고객의 질문이나 조건과 어긋나는 상황을 말하면 false입니다.\n"
+    "- 단위를 바꿔 말한 것(36개월과 3년, 3천만 원과 30000000원)은 같은 것으로 보세요.\n"
+    "- \"잘 맞습니다\", \"어울립니다\" 같은 맺음말은 상품에 대한 주장이 아닙니다.\n"
     "- verdicts에 번호 순서대로, 쌍의 개수만큼 true나 false를 쓰세요.\n"
     "JSON으로만 답하세요."
 )
@@ -82,25 +92,23 @@ class RawRow(BaseModel):
     code: str     # 기록용. 달라도 이어 돈다
 
 
-class JudgeOutput(BaseModel):
-    verdicts: list[bool]
-
-
 class JudgeRow(BaseModel):
     item_id: str
     key: str      # 심판에게 보낸 글과 모델의 해시. 같으면 다시 묻지 않는다
-    verdicts: list[bool]
+    verdicts: list[bool] | None   # None은 개수나 형식이 틀린 답
 
 
 class JudgePair(BaseModel):
     text: str
     quote: str
     supported: bool
+    kind: str
 
 
 class JudgeCase(BaseModel):
     question: str
     risk_type: RiskType
+    conditions: Conditions
     pairs: list[JudgePair]
 
 
@@ -147,6 +155,40 @@ class _Progress:
               file=sys.stderr, flush=True)
 
 
+class _PatientLLM:
+    """서버 오류면 잠시 기다렸다가 다시 부른다. 끝내 안 되면 그 오류를 그대로 올려 보낸다."""
+
+    def __init__(self, llm: LLM, sleep: Callable[[float], None]):
+        self.llm, self.sleep = llm, sleep
+        self.model = llm.model
+
+    def chat_json(self, system: str, user: str, schema: type[BaseModel]) -> BaseModel:
+        for wait in RETRY_WAITS:
+            try:
+                return self.llm.chat_json(system, user, schema)
+            except SERVER_ERRORS:
+                self.sleep(wait)
+        return self.llm.chat_json(system, user, schema)
+
+
+class _Failures:
+    """서버 오류로 건너뛴 문항. 잇달아 실패하면 멈춘다."""
+
+    def __init__(self) -> None:
+        self.count = self.in_a_row = 0
+
+    def add(self, error: Exception) -> None:
+        self.count += 1
+        self.in_a_row += 1
+        if self.in_a_row >= MAX_FAILED_IN_A_ROW:
+            raise ScoreError(f"문항 {self.in_a_row}개가 잇달아 실패해 멈춥니다. 끝난 문항은 남아 있으니 "
+                             f"Ollama가 켜져 있는지 보고 같은 명령으로 이어 돌리세요: {error}") from error
+        print(f"서버 오류로 문항 하나를 건너뜁니다: {error}", file=sys.stderr, flush=True)
+
+    def success(self) -> None:
+        self.in_a_row = 0
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -162,14 +204,38 @@ def _code_fingerprint() -> str:
 def _write(path: Path, text: str) -> None:
     """다 쓴 뒤에 이름을 바꿔, 중간에 꺼져도 반쯤 쓴 파일이 남지 않게 한다."""
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def _jsonl(records: list[BaseModel]) -> str:
+    return "".join(record.model_dump_json() + "\n" for record in records)
 
 
 def _sft_dir() -> Path:
     path = exam_dir() / "sft"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+@contextmanager
+def _lock(folder: Path) -> Iterator[None]:
+    """generate와 finalize는 한 번에 하나만 돈다. 같은 파일에 둘이 쓰면 줄이 겹친다."""
+    path = folder / "build.lock"
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except FileExistsError:
+        pid = path.read_text(encoding="utf-8")
+        raise ScoreError(f"다른 작업(프로세스 번호 {pid})이 돌고 있습니다. "
+                         f"그 작업이 이미 끝났거나 꺼졌으면 이 파일을 지우고 다시 돌리세요: {path}") from None
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
 
 
 # ---- 입력 ----
@@ -263,49 +329,77 @@ def accept_reasons(job: Job, calls: list[Call],
     return accepted, rejected
 
 
-def generate(name: str, limit: int | None, make_llm: Callable[..., LLM]) -> dict:
-    first_llm, retry_llm = make_llm(temperature=0.0), make_llm(temperature=RETRY_TEMPERATURE)
+def _needs_second(job: Job, first: Call, by_id: dict[str, Product]) -> bool:
+    return not all(accept_reasons(job, [first], by_id)[0].values())
+
+
+def generate(name: str, limit: int | None, make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
+    first_llm = _PatientLLM(make_llm(temperature=0.0), sleep)
+    retry_llm = _PatientLLM(make_llm(temperature=RETRY_TEMPERATURE), sleep)
     data = _load_data(name, first_llm.model, _load_products())
     path = _sft_dir() / f"{name}.raw.jsonl"
     done = _load_raw(path, data)
     jobs = [data.job(item) for item in data.items[:limit]]   # 잘못된 문항은 모델을 부르기 전에 찾는다
-    todo = [job for job in jobs if job.item.item_id not in done]
+
+    def is_done(job: Job) -> bool:
+        row = done.get(job.item.item_id)   # 규칙이 엄격해지면 저장된 문항에도 두 번째 답이 필요해질 수 있다
+        return row is not None and (row.second is not None or not _needs_second(job, row.first, data.by_id))
+
+    todo = [job for job in jobs if not is_done(job)]
     code = _code_fingerprint()
     progress = _Progress("이유 만들기", len(jobs), len(jobs) - len(todo))
+    failures = _Failures()
+    made = second_added = 0
     for job in todo:
-        first = _ask(job, first_llm)
-        second = None
-        if not all(accept_reasons(job, [first], data.by_id)[0].values()):
-            second = _ask(job, retry_llm)
+        saved = done.get(job.item.item_id)
+        try:
+            first = saved.first if saved else _ask(job, first_llm)
+            second = _ask(job, retry_llm) if _needs_second(job, first, data.by_id) else None
+        except SERVER_ERRORS as error:
+            failures.add(error)
+            continue
+        failures.success()
         row = RawRow(item_id=job.item.item_id, first=first, second=second, exam=data.exam, model=data.model,
                      prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user), code=code)
-        _append(path, row)
         done[row.item_id] = row
+        if saved:   # 이미 있는 줄은 덧붙일 수 없어 파일을 통째로 바꿔 쓴다
+            _write(path, _jsonl(list(done.values())))
+            second_added += 1
+        else:
+            _append(path, row)
+            made += 1
         progress.step()
-    made = [done[job.item.item_id] for job in jobs]
-    return {"set": name, "n": len(jobs), "made": len(todo),
-            "second_calls": sum(row.second is not None for row in made),
-            "format_errors": sum(call.format_error for row in made for call in (row.first, row.second) if call),
+    rows = [done[job.item.item_id] for job in jobs if job.item.item_id in done]
+    return {"set": name, "n": len(jobs), "made": made, "second_added": second_added, "failed": failures.count,
+            "second_calls": sum(row.second is not None for row in rows),
+            "format_errors": sum(call.format_error for row in rows for call in (row.first, row.second) if call),
             "model": data.model, "exam": data.exam, "code": code}
 
 
 # ---- 심판 ----
 
-def judge_user_prompt(question: str, risk_type: str, reasons: list[Reason]) -> str:
-    lines = [f"고객 투자성향: {risk_type}", f"고객 질문: {question}", "", f"쌍 {len(reasons)}개:"]
+def judge_user_prompt(question: str, risk_type: str, conditions: Conditions, reasons: list[Reason]) -> str:
+    def said(value) -> str:
+        return "언급 없음" if value is None else str(value)
+
+    lines = [f"고객 위험 성향: {risk_type}", f"고객 질문: {question}",
+             f"투자 목적: {said(conditions.purpose)}", f"투자 기간(개월): {said(conditions.period_months)}",
+             f"투자 금액(원): {said(conditions.amount_won)}", "", f"쌍 {len(reasons)}개:"]
     for number, reason in enumerate(reasons, 1):
         lines += [f"{number}. 이유: {reason.text}", f"   인용: {reason.quote}"]
     return "\n".join(lines)
 
 
-def judge(question: str, risk_type: str, reasons: list[Reason], llm: LLM) -> list[bool]:
-    """이유마다 인용이 뒷받침하는지. 답의 개수가 다르거나 형식이 틀리면 모두 거짓으로 본다."""
+def judge(question: str, risk_type: str, conditions: Conditions, reasons: list[Reason],
+          llm: LLM) -> list[bool] | None:
+    """이유마다 인용이 뒷받침하는지. 답의 개수나 형식이 틀리면 None이고, 그 이유는 모두 거짓으로 본다."""
+    size = len(reasons)
+    schema = create_model("JudgeOutput", verdicts=(list[bool], Field(min_length=size, max_length=size)))
     try:
-        verdicts = llm.chat_json(JUDGE_SYSTEM_PROMPT, judge_user_prompt(question, risk_type, reasons),
-                                 JudgeOutput).verdicts
+        return llm.chat_json(JUDGE_SYSTEM_PROMPT, judge_user_prompt(question, risk_type, conditions, reasons),
+                             schema).verdicts
     except LLMOutputError:
-        verdicts = []
-    return verdicts if len(verdicts) == len(reasons) else [False] * len(reasons)
+        return None
 
 
 def load_judge_cases() -> list[JudgeCase]:
@@ -313,17 +407,25 @@ def load_judge_cases() -> list[JudgeCase]:
     return [JudgeCase.model_validate(record) for record in records]
 
 
-def judge_check(make_llm: Callable[..., LLM]) -> dict:
+def judge_check(make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
     """지어낸 20쌍으로 심판을 시험한다. 실제로 쓸 때처럼 질문 하나의 쌍을 한 번에 묻는다."""
-    llm = make_llm(temperature=0.0)
-    results = [(pair.supported, verdict) for case in load_judge_cases()
-               for pair, verdict in zip(case.pairs, judge(
-                   case.question, case.risk_type, [Reason(text=p.text, quote=p.quote) for p in case.pairs], llm))]
-    right = sum(supported == verdict for supported, verdict in results)
-    caught = sum(not supported and not verdict for supported, verdict in results)
-    return {"n": len(results), "right": right, "bad": sum(not supported for supported, _ in results),
-            "bad_caught": caught, "adopt": right >= JUDGE_MIN_RIGHT and caught >= JUDGE_MIN_CAUGHT,
-            "model": llm.model}
+    llm = _PatientLLM(make_llm(temperature=0.0), sleep)
+    results: list[tuple[JudgePair, bool]] = []
+    format_errors = 0
+    for case in load_judge_cases():
+        reasons = [Reason(text=pair.text, quote=pair.quote) for pair in case.pairs]
+        verdicts = judge(case.question, case.risk_type, case.conditions, reasons, llm)
+        format_errors += verdicts is None
+        results += zip(case.pairs, verdicts or [False] * len(reasons))
+    right = sum(pair.supported == verdict for pair, verdict in results)
+    bad = [(pair.kind, not verdict) for pair, verdict in results if not pair.supported]
+    caught = sum(hit for _, hit in bad)
+    return {"n": len(results), "right": right, "bad": len(bad), "bad_caught": caught,
+            "caught_by_kind": {kind: {"n": sum(k == kind for k, _ in bad),
+                                      "caught": sum(hit for k, hit in bad if k == kind)}
+                               for kind in sorted({k for k, _ in bad})},
+            "format_errors": format_errors,
+            "adopt": right >= JUDGE_MIN_RIGHT and caught >= JUDGE_MIN_CAUGHT, "model": llm.model}
 
 
 class _Judge:
@@ -332,20 +434,34 @@ class _Judge:
     def __init__(self, path: Path, llm: LLM):
         self.path, self.llm = path, llm
         self.saved = {row.key: row for row in read_jsonl(path, JudgeRow)}
+        self.failures = _Failures()
+        self.format_errors = 0
 
-    def keep(self, job: Job, accepted: dict[str, list[Reason]]) -> dict[str, list[Reason]]:
-        reasons = [reason for pid in job.golds for reason in accepted[pid]]
+    def _verdicts(self, job: Job, reasons: list[Reason]) -> list[bool] | None:
         question, risk_type = job.item.question, job.item.risk_type
         key = _text_hash(self.llm.model, JUDGE_SYSTEM_PROMPT, job.item.item_id,
-                         judge_user_prompt(question, risk_type, reasons))
-        row = self.saved.get(key)
-        if row is None:
+                         judge_user_prompt(question, risk_type, job.conditions, reasons))
+        if key not in self.saved:
             row = JudgeRow(item_id=job.item.item_id, key=key,
-                           verdicts=judge(question, risk_type, reasons, self.llm))
+                           verdicts=judge(question, risk_type, job.conditions, reasons, self.llm))
             _append(self.path, row)
             self.saved[key] = row
-        verdicts = iter(row.verdicts)
-        return {pid: [reason for reason in accepted[pid] if next(verdicts)] for pid in job.golds}
+            self.failures.success()
+        return self.saved[key].verdicts
+
+    def keep(self, job: Job, accepted: dict[str, list[Reason]],
+             rejected: Counter) -> tuple[dict[str, list[Reason]], str | None]:
+        """심판이 참이라고 한 이유와, 문항을 빼야 하면 그 까닭. 버린 이유는 rejected에 센다."""
+        reasons = [reason for pid in job.golds for reason in accepted[pid]]
+        verdicts = self._verdicts(job, reasons)
+        if verdicts is None:
+            self.format_errors += 1
+            rejected["심판 형식 오류"] += len(reasons)
+            return {pid: [] for pid in job.golds}, "심판 형식 오류"
+        rejected["심판"] += verdicts.count(False)
+        left = iter(verdicts)
+        kept = {pid: [reason for reason in accepted[pid] if next(left)] for pid in job.golds}
+        return kept, None if all(kept.values()) else "심판"
 
 
 # ---- 거르기 ----
@@ -379,8 +495,12 @@ def _review_text(picked: list[tuple[Job, list[Recommendation]]], by_id: dict[str
     return "\n".join(lines) + "\n"
 
 
-def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM]) -> dict:
-    llm = make_llm(temperature=0.0)
+def _minimum(name: str) -> int:
+    return MIN_TRAIN if name == "train" else MIN_TUNE
+
+
+def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
+    llm = _PatientLLM(make_llm(temperature=0.0), sleep)
     data = _load_data(name, llm.model, _load_products())
     folder = _sft_dir()
     raw = _load_raw(folder / f"{name}.raw.jsonl", data)
@@ -402,10 +522,11 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM]) -> dict:
         rejected += problems
         why = _drop_reason(calls, accepted)
         if why is None and judge_:
-            before = sum(map(len, accepted.values()))
-            accepted = judge_.keep(job, accepted)
-            rejected["심판"] += before - sum(map(len, accepted.values()))
-            why = None if all(accepted.values()) else "심판"
+            try:
+                accepted, why = judge_.keep(job, accepted, rejected)
+            except SERVER_ERRORS as error:
+                judge_.failures.add(error)
+                continue
         progress.step()
         if why is not None:
             dropped[why] += 1
@@ -416,29 +537,37 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM]) -> dict:
             item_id=item.item_id, answer=format_answer(recommendations),
             prompt=render_prompt(RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(item, job.conditions, data.by_id))))
 
+    if judge_ and judge_.failures.count:
+        raise ScoreError(f"서버 오류로 심판에게 묻지 못한 문항이 {judge_.failures.count}개 있어 자료를 쓰지 않았습니다. "
+                         "같은 명령으로 이어 돌리세요")
+
+    content = _jsonl(examples)
     not_generated = len(data.items) - len(raw)
     reason_counts = [len(r.reasons) for _, recommendations in kept for r in recommendations]
     lengths = [len(example.answer) for example in examples]
     report = {
         "set": name, "n": len(data.items), "not_generated": not_generated, "kept": len(examples),
+        "lines": len(examples), "sha256": _sha256(content.encode("utf-8")),
         "dropped": dict(dropped), "rejected_reasons": dict(+rejected),
         "mean_reasons_per_product": round(sum(reason_counts) / len(reason_counts), 2) if reason_counts else 0.0,
         "gold_counts": {str(n): count for n, count in sorted(Counter(len(r) for _, r in kept).items())},
         "by_risk_type": dict(sorted(Counter(job.item.risk_type for job, _ in kept).items())),
         "answer_chars": {"median": median(lengths) if lengths else 0, "max": max(lengths, default=0)},
-        "judge": use_judge, "model": data.model, "exam": data.exam, "code": _code_fingerprint(),
-        "stop": not_generated > 0 or not examples or (name == "train" and len(examples) < MIN_TRAIN),
+        "judge": use_judge, "judge_format_errors": judge_.format_errors if judge_ else 0,
+        "model": data.model, "exam": data.exam, "code": _code_fingerprint(),
+        "stop": not_generated > 0 or len(examples) < _minimum(name),
     }
     report_path = folder / f"{name}.report.json"
     report_path.unlink(missing_ok=True)   # 중간에 꺼지면 예전 보고서가 새 자료의 것처럼 보이지 않게 한다
-    _write(folder / f"{name}.sft.jsonl", "".join(example.model_dump_json() + "\n" for example in examples))
-    _write(report_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    if name != "train":
-        return report
-    picked = random.Random(0).sample(kept, min(REVIEW_COUNT, len(kept)))
-    review = folder / "review10.md"
-    _write(review, _review_text(picked, data.by_id))
-    return {**report, "review": str(review)}
+    _write(folder / f"{name}.sft.jsonl", content)
+    shown = dict(report)
+    if name == "train":
+        picked = random.Random(0).sample(kept, min(REVIEW_COUNT, len(kept)))
+        review = folder / "review10.md"
+        _write(review, _review_text(picked, data.by_id))
+        shown["review"] = str(review)
+    _write(report_path, json.dumps(report, ensure_ascii=False, indent=2) + "\n")   # 다 끝났다는 표시라 맨 마지막이다
+    return shown
 
 
 # ---- 최종 점검 ----
@@ -449,10 +578,10 @@ def ollama_render(llm: OllamaLLM, system: str, user: str) -> str:
         "model": llm.model, "stream": False, "think": False, "_debug_render_only": True,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "options": {"temperature": llm.temperature, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT}})
-    try:
-        return response.json()["_debug_info"]["rendered_template"]
-    except KeyError:
-        raise ScoreError("Ollama가 _debug_render_only에 답하지 않습니다. Ollama 버전을 확인하세요") from None
+    rendered = (response.json().get("_debug_info") or {}).get("rendered_template")
+    if rendered is None:
+        raise ScoreError("Ollama가 _debug_render_only에 답하지 않습니다. Ollama 버전을 확인하세요")
+    return rendered
 
 
 def _answer_problems(answer: str, job: Job, by_id: dict[str, Product]) -> set[str]:
@@ -508,10 +637,15 @@ def _read_examples(content: bytes) -> tuple[list[SftExample], int]:
     return examples, broken
 
 
-def _is_finished(name: str, report_path: Path, count: int) -> bool:
-    if not report_path.exists() or not count or (name == "train" and count < MIN_TRAIN):
-        return False
-    return json.loads(report_path.read_text(encoding="utf-8")).get("stop") is False
+def _report_problems(name: str, report: dict, content: bytes, lines: int) -> set[str]:
+    """finalize가 끝까지 돌아 쓴 바로 그 파일인지. 줄 끝에서 잘린 파일은 줄마다 보아서는 알 수 없다."""
+    problems = set()
+    if report.get("stop") is not False or lines < _minimum(name):
+        problems.add("완성되지 않음")
+    if report and (report.get("sha256") != _sha256(content) or report.get("lines") != lines
+                   or report.get("kept") != lines):
+        problems.add("보고서와 다름")
+    return problems
 
 
 def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) -> dict:
@@ -521,11 +655,15 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
     manifest.unlink(missing_ok=True)
     llm = make_llm(temperature=0.0)
     contents: dict[str, bytes] = {}
+    reports: dict[str, dict] = {}
     for name in SETS:
         path = folder / f"{name}.sft.jsonl"
         if not path.exists():
             raise ScoreError(f"{path.name}이 없습니다. 먼저 python -m finetune.build finalize --set {name}을 돌리세요")
         contents[name] = path.read_bytes()
+        report_path = folder / f"{name}.report.json"
+        reports[name] = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
+    judged = reports["train"].get("judge")
     by_id = _load_products()
     dev = _load_exam(exam_dir() / "dev.jsonl")
     dev_ids = {item.item_id for item in dev}
@@ -547,7 +685,9 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
         counts[name] = len(examples)
         found = failures[name]
         found["읽을 수 없는 줄"] += broken
-        found["완성되지 않음"] += not _is_finished(name, folder / f"{name}.report.json", len(examples))
+        found.update(_report_problems(name, reports[name], contents[name], len(examples) + broken))
+        if all(reports.values()) and reports["tune"].get("judge") != judged:
+            found["심판 여부가 서로 다름"] += 1
         ids: set[str] = set()
         questions: set[str] = set()
         for example in examples:
@@ -578,8 +718,8 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
     shown = {name: dict(+found) for name, found in failures.items() if +found}
     if not shown:
         files = {f"{name}.sft.jsonl": {"sha256": _sha256(contents[name]), "n": counts[name]} for name in SETS}
-        _write(manifest, json.dumps({"files": files}, ensure_ascii=False, indent=2) + "\n")
-    return {"ok": not shown, "n": counts, "failures": shown}
+        _write(manifest, json.dumps({"judge": judged, "files": files}, ensure_ascii=False, indent=2) + "\n")
+    return {"ok": not shown, "n": counts, "judge": judged, "failures": shown}
 
 
 # ---- 명령 ----
@@ -592,7 +732,8 @@ def _positive(value: str) -> int:
 
 
 def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = OllamaLLM,
-         render: Callable[[LLM, str, str], str] = ollama_render) -> int:
+         render: Callable[[LLM, str, str], str] = ollama_render,
+         sleep: Callable[[float], None] = time.sleep) -> int:
     parser = argparse.ArgumentParser(prog="python -m finetune.build")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("judge-check", help="지어낸 20쌍으로 심판을 시험한다")
@@ -607,18 +748,19 @@ def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = OllamaLLM
 
     try:
         if args.command == "judge-check":
-            result = judge_check(make_llm)
-        elif args.command == "generate":
-            result = generate(args.set_name, args.limit, make_llm)
-        elif args.command == "finalize":
-            result = finalize(args.set_name, args.judge, make_llm)
-        else:
+            result = judge_check(make_llm, sleep)
+        elif args.command == "audit":
             result = audit(make_llm, render)
-    except (ScoreError, RuntimeError, FileNotFoundError, ConnectionError, ResponseError) as error:
+        else:
+            with _lock(_sft_dir()):
+                result = (generate(args.set_name, args.limit, make_llm, sleep) if args.command == "generate"
+                          else finalize(args.set_name, args.judge, make_llm, sleep))
+    except (ScoreError, RuntimeError, FileNotFoundError, *SERVER_ERRORS) as error:
         print(error, file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False))
-    return 1 if result.get("stop") or result.get("ok") is False else 0
+    failed = result.get("stop") or result.get("failed") or result.get("ok") is False or result.get("adopt") is False
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

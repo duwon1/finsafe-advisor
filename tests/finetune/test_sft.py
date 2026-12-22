@@ -295,6 +295,58 @@ def test_rule_5_takes_a_one_shot_iterable_of_ids():
 
 
 @pytest.mark.parametrize("text", [
+    "앞서 말씀드린 점처럼 짧게 맡길 돈을 두기에 좋습니다.",
+    "위 상품은 짧게 맡길 돈을 두기에 부담이 작습니다.",
+    "이 상품들은 짧게 맡길 돈을 두기에 부담이 작습니다.",
+    "두 상품 모두 짧게 맡길 돈을 두기에 부담이 작습니다.",
+    "세 상품을 함께 담으면 짧게 맡길 돈에도 좋습니다.",
+    "네 상품을 함께 담으면 짧게 맡길 돈에도 좋습니다.",
+    "다른 상품보다 짧게 맡길 돈을 두기에 좋습니다.",
+    "나머지 상품은 짧게 맡길 돈에 어울리지 않습니다.",
+    "이미 정해진 대로 짧게 맡길 돈을 두기에 좋습니다.",
+    "여러 상품 가운데 짧게 맡길 돈에 알맞습니다.",
+    "여러 상품 중 짧게 맡길 돈에 알맞습니다.",
+    "이 중에서 가장 짧게 맡길 돈에 알맞습니다.",
+    "이 가운데 가장 짧게 맡길 돈에 알맞습니다.",
+    "흔들림이 가장 낮아서 짧게 맡길 돈에 알맞습니다.",
+    "흔들림이 가장 적어서 짧게 맡길 돈에 알맞습니다.",
+    "이자를 받을 가능성이 가장 높아 짧게 맡기기 좋습니다.",
+    "이자를 받을 기회가 가장 많아 짧게 맡기기 좋습니다.",
+    "가장 안전한 편이라 짧게 맡길 돈을 두기에 좋습니다.",
+    "가장안전한 편이라 짧게 맡길 돈을 두기에 좋습니다.",
+    "흔들림이 제일 작아 짧게 맡길 돈을 두기에 좋습니다.",
+    "예금과 비교하면 이자를 더 받을 수도 있어 좋습니다.",
+    "예금에 비해 이자를 더 받을 수도 있는 점이 좋습니다.",
+    "예금에비해 이자를 더 받을 수도 있는 점이 좋습니다."])
+def test_rule_8_comparing_with_products_the_reader_cannot_check(text):
+    assert problem(text) == "다른 상품"
+
+
+@pytest.mark.parametrize("text", [
+    "이 상품은 짧게 맡길 돈을 두기에 부담이 작습니다.",
+    "노후를 준비해 두시려는 고객님께 부담이 작은 편입니다.",
+    "금리 변화에 대비해 짧게 맡길 돈을 두기에 좋습니다.",
+    "절세 상품을 찾으시는 고객님께도 부담이 작은 편입니다.",
+    "큰 문제일 수 있는 가격 흔들림이 작은 편이라 좋습니다."])
+def test_rule_8_ordinary_words_that_only_look_alike_pass(text):
+    assert problem(text) is None
+
+
+def test_rule_8_wording_of_its_own_quote_is_allowed():
+    quote = "신용등급이 가장 높은 은행채와 국고채를 중심으로 편입한다"
+    product = PRODUCT.model_copy(update={"description": f"{QUOTE}. {quote}."})
+    text = "신용이 가장 높은 곳에 빌려주는 채권이라 떼일 걱정이 덜합니다."
+    assert problem(text, quote, product) is None
+    assert problem(text, QUOTE, product) == "다른 상품"      # 설명의 다른 곳에 있는 말로는 안 된다
+    assert problem("두 상품 모두 신용이 가장 높은 곳에 빌려주어 걱정이 덜합니다.", quote, product) == "다른 상품"
+
+
+def test_rule_8_comes_after_rule_5_and_before_rule_6():
+    assert problem("두 상품 모두 후보라서 짧게 맡기기 좋습니다.") == "금지 낱말"
+    assert problem("두 상품 모두 짧게 맡길 돈을 두기에 좋음") == "다른 상품"
+
+
+@pytest.mark.parametrize("text", [
     "금리가 움직여도 가격이\n덜 흔들려 짧게 맡기기 좋습니다.",
     "금리가 움직여도 가격이\r\n덜 흔들려 짧게 맡기기 좋습니다.",
     GOOD + "\n",
