@@ -1,62 +1,52 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
-<title>12/24 판정과 12/29 발표가 남았다</title>
-<desc>12/22까지 한 일은 끝났고, 남은 갈림길은 12/24 밤 파인튜닝 판정, 끝은 12/29 발표다.</desc>
-<rect width="720" height="250" fill="#ffffff"/>
-<line x1="244" y1="42" x2="244" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="283" y1="42" x2="283" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="322" y1="42" x2="322" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="361" y1="42" x2="361" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="400" y1="42" x2="400" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="439" y1="42" x2="439" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="478" y1="42" x2="478" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="517" y1="42" x2="517" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="556" y1="42" x2="556" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="595" y1="42" x2="595" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="634" y1="42" x2="634" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="673" y1="42" x2="673" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="712" y1="42" x2="712" y2="220" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
-<line x1="8" y1="42" x2="712" y2="42" stroke="#d5d9e0" stroke-width="1" class="f10-grid"/>
-<line x1="8" y1="220" x2="712" y2="220" stroke="#d5d9e0" stroke-width="1" class="f10-grid"/>
-<text x="263.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/18</text>
-<text x="302.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/19</text>
-<text x="341.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/20</text>
-<text x="380.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/21</text>
-<text x="419.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/22</text>
-<text x="458.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/23</text>
-<text x="497.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/24</text>
-<text x="536.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/25</text>
-<text x="575.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/26</text>
-<text x="614.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/27</text>
-<text x="653.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/28</text>
-<text x="692.5" y="34" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/29</text>
-<text x="8" y="59.6" font-size="13" fill="#16181d" class="f10-name">주제 선정, 설계, 승인</text>
-<rect x="247" y="48" width="111" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
-<text x="8" y="81.6" font-size="13" fill="#16181d" class="f10-name">추천 흐름, 후보 검색, 1판 제출</text>
-<rect x="364" y="70" width="33" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
-<text x="8" y="103.6" font-size="13" fill="#16181d" class="f10-name">평가 문제 고정, 파인튜닝 전 점수</text>
-<rect x="403" y="92" width="33" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
-<text x="8" y="125.6" font-size="13" fill="#16181d" class="f10-name">파인튜닝 학습과 판정</text>
-<rect x="403.62" y="114.62" width="109.75" height="12.75" class="f10-bar-prog" rx="3" fill="#efedff" stroke="#3a2cc0" stroke-width="1.25"/>
-<text x="8" y="147.6" font-size="13" fill="#16181d" class="f10-name">세 방식 비교 준비(A, B, 함정 문장)</text>
-<rect x="442.62" y="136.62" width="70.75" height="12.75" class="f10-bar-plan" rx="3" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<text x="8" y="169.6" font-size="13" fill="#16181d" class="f10-name">상담 화면과 승인 단계</text>
-<rect x="520.62" y="158.62" width="70.75" height="12.75" class="f10-bar-plan" rx="3" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<text x="8" y="191.6" font-size="13" fill="#16181d" class="f10-name">최종 평가(시험용 283건), 사람 판정</text>
-<rect x="598.62" y="180.62" width="31.75" height="12.75" class="f10-bar-plan" rx="3" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<text x="8" y="213.6" font-size="13" fill="#16181d" class="f10-name">발표 자료, 시연 녹화</text>
-<rect x="637.62" y="202.62" width="31.75" height="12.75" class="f10-bar-plan" rx="3" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<line x1="439" y1="18" x2="439" y2="220" stroke="#16181d" stroke-width="1.25" class="f10-today"/>
-<text x="439" y="13" font-size="12" fill="#16181d" font-weight="600" text-anchor="middle">오늘 12/22</text>
-<polygon class="f10-ms" points="517,114 524,121 517,128 510,121" fill="#3a2cc0" stroke="#ffffff" stroke-width="1.5"/>
-<text x="529" y="125.3" font-size="12" fill="#16181d" font-weight="700">12/24 밤 판정</text>
-<polygon class="f10-ms" points="692.5,202 699.5,209 692.5,216 685.5,209" fill="#3a2cc0" stroke="#ffffff" stroke-width="1.5"/>
-<text x="710" y="191.3" font-size="12" fill="#16181d" font-weight="700" text-anchor="end">12/29 발표</text>
-<rect x="447.84" y="230" width="16" height="10" class="f10-lg" rx="2" fill="#3a2cc0"/>
-<text x="469.84" y="240" font-size="12" fill="#16181d" class="f10-lgt">완료</text>
-<rect x="511.51" y="230.62" width="14.75" height="8.75" class="f10-lg" rx="2" fill="#efedff" stroke="#3a2cc0" stroke-width="1.25"/>
-<text x="532.88" y="240" font-size="12" fill="#16181d" class="f10-lgt">진행</text>
-<rect x="574.55" y="230.62" width="14.75" height="8.75" class="f10-lg" rx="2" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<text x="595.92" y="240" font-size="12" fill="#16181d" class="f10-lgt">예정</text>
-<polygon class="f10-lg" points="644.96,229.5 650.96,235.5 644.96,241.5 638.96,235.5" fill="#3a2cc0"/>
-<text x="658.96" y="240" font-size="12" fill="#16181d" class="f10-lgt">판정·발표</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 230" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>12/24에 파인튜닝을 판정하고 12/29에 발표한다</title>
+<desc>12/18부터 12/29까지의 일정표다. 12/24 밤에 파인튜닝을 쓸지 판정하고 12/29에 발표한다.</desc>
+<rect width="720" height="230" fill="#ffffff"/>
+<line x1="244" y1="24" x2="244" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="283" y1="24" x2="283" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="322" y1="24" x2="322" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="361" y1="24" x2="361" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="400" y1="24" x2="400" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="439" y1="24" x2="439" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="478" y1="24" x2="478" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="517" y1="24" x2="517" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="556" y1="24" x2="556" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="595" y1="24" x2="595" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="634" y1="24" x2="634" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="673" y1="24" x2="673" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="712" y1="24" x2="712" y2="224" stroke="#d5d9e0" stroke-width="0.8" class="f10-grid"/>
+<line x1="8" y1="24" x2="712" y2="24" stroke="#d5d9e0" stroke-width="1" class="f10-grid"/>
+<line x1="8" y1="224" x2="712" y2="224" stroke="#d5d9e0" stroke-width="1" class="f10-grid"/>
+<text x="263.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/18</text>
+<text x="302.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/19</text>
+<text x="341.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/20</text>
+<text x="380.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/21</text>
+<text x="419.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/22</text>
+<text x="458.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/23</text>
+<text x="497.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/24</text>
+<text x="536.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/25</text>
+<text x="575.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/26</text>
+<text x="614.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/27</text>
+<text x="653.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/28</text>
+<text x="692.5" y="16" font-size="12" fill="#5b6470" text-anchor="middle" class="f10-day">12/29</text>
+<text x="8" y="41.6" font-size="13" fill="#16181d" class="f10-name">주제 선정, 설계, 승인</text>
+<rect x="247" y="30" width="111" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
+<text x="8" y="63.6" font-size="13" fill="#16181d" class="f10-name">추천 흐름, 후보 검색</text>
+<rect x="364" y="52" width="33" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
+<text x="8" y="85.6" font-size="13" fill="#16181d" class="f10-name">평가 문제 고정, 파인튜닝 전 점수</text>
+<rect x="403" y="74" width="33" height="14" class="f10-bar-done" rx="3" fill="#3a2cc0"/>
+<text x="8" y="107.6" font-size="13" fill="#16181d" class="f10-name">파인튜닝 학습과 판정</text>
+<rect x="403" y="96" width="111" height="14" class="f10-bar-prog" rx="3" fill="#3a2cc0"/>
+<text x="8" y="129.6" font-size="13" fill="#16181d" class="f10-name">세 방식 비교 준비(A, B, 함정 문장)</text>
+<rect x="442" y="118" width="72" height="14" class="f10-bar-plan" rx="3" fill="#3a2cc0"/>
+<text x="8" y="151.6" font-size="13" fill="#16181d" class="f10-name">상담 화면과 승인 단계</text>
+<rect x="520" y="140" width="72" height="14" class="f10-bar-plan" rx="3" fill="#3a2cc0"/>
+<text x="8" y="173.6" font-size="13" fill="#16181d" class="f10-name">최종 평가(시험용 283건), 사람 판정</text>
+<rect x="598" y="162" width="33" height="14" class="f10-bar-plan" rx="3" fill="#3a2cc0"/>
+<text x="8" y="195.6" font-size="13" fill="#16181d" class="f10-name">발표 자료, 시연 녹화</text>
+<rect x="637" y="184" width="33" height="14" class="f10-bar-plan" rx="3" fill="#3a2cc0"/>
+<text x="8" y="217.6" font-size="13" fill="#16181d" class="f10-name">발표</text>
+<polygon class="f10-ms" points="517,96 524,103 517,110 510,103" fill="#3a2cc0" stroke="#ffffff" stroke-width="1.5"/>
+<text x="529" y="107.3" font-size="12" fill="#16181d" font-weight="700">12/24 밤 판정</text>
+<polygon class="f10-ms" points="692.5,206 699.5,213 692.5,220 685.5,213" fill="#3a2cc0" stroke="#ffffff" stroke-width="1.5"/>
 </svg>
