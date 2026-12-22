@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 합친 모델을 GGUF로 바꾸고 4비트로 줄여 Ollama에 올린다. 데스크톱의 WSL에서 돌린다.
+# 합친 모델을 GGUF로 바꾸고 4비트로 줄여 Ollama에 올린다. 데스크톱의 WSL이나 리눅스 서버에서 돌린다.
 #
 #   bash finetune/export.sh /mnt/d/models/합친폴더 finsafe-qwen3.5:best
 #
-# 계산은 윈도우 프로그램이 한다. 변환 환경(transformers 4.57.6)과 Ollama가 윈도우에 있기 때문이다.
+# WSL에서는 계산을 윈도우 프로그램이 한다. 변환 환경(transformers 4.57.6)과 Ollama가 윈도우에 있기 때문이다.
+# 리눅스에서는(wslpath가 없으면) 리눅스 프로그램을 쓰고, 아래 자리를 모두 환경 변수로 알려 준다.
 # llama.cpp는 Ollama 0.40.25가 쓰는 b13494여야 한다. 자리가 다르면 아래 환경 변수로 알려 준다.
 #   LLAMA_SRC     변환 코드          /mnt/d/tools/llama-b13494-src
 #   LLAMA_BIN     llama-quantize     /mnt/d/tools/llama-b13494
@@ -29,10 +30,17 @@ free_gb() {
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 MERGED=$(cd "$1" && pwd)
 NAME=$2
+if command -v wslpath >/dev/null; then
+    EXE=.exe SEP='\'
+    native() { wslpath -w "$1"; }
+else
+    EXE= SEP=/
+    native() { printf '%s\n' "$1"; }
+fi
 LLAMA_SRC=${LLAMA_SRC:-/mnt/d/tools/llama-b13494-src}
-QUANTIZE=${LLAMA_BIN:-/mnt/d/tools/llama-b13494}/llama-quantize.exe
+QUANTIZE=${LLAMA_BIN:-/mnt/d/tools/llama-b13494}/llama-quantize$EXE
 LLAMA_PYTHON=${LLAMA_PYTHON:-/mnt/d/tools/llama-venv/Scripts/python.exe}
-OLLAMA=${OLLAMA:-ollama.exe}
+OLLAMA=${OLLAMA:-ollama$EXE}
 WORK_DIR=$(cd "${WORK_DIR:-$(dirname "$MERGED")}" && pwd)
 MIN_FREE_GB=45
 MIN_OLLAMA_GB=10
@@ -68,23 +76,23 @@ OLLAMA_GB=$(free_gb "$OLLAMA_MODELS") || stop "Ollama 모델 폴더를 찾을 �
 [ "$OLLAMA_GB" -ge "$MIN_OLLAMA_GB" ] || stop "Ollama 모델 폴더의 빈 공간이 ${OLLAMA_GB}GB다. ${MIN_OLLAMA_GB}GB가 필요하다: $OLLAMA_MODELS"
 
 # wslpath는 아직 없는 파일을 바꾸지 못하는 판이 있어 폴더만 바꾸고 이름을 붙인다
-WORK_WIN=$(wslpath -w "$WORK_DIR")
+WORK_NATIVE=$(native "$WORK_DIR")$SEP
 
 # ---- 변환 ----
 
 echo "=== $(date '+%F %T') 1/3 GGUF로 바꾼다"
-"$LLAMA_PYTHON" -X utf8 "$(wslpath -w "$LLAMA_SRC")\\convert_hf_to_gguf.py" "$(wslpath -w "$MERGED")" \
-    --no-mtp --outtype bf16 --outfile "$WORK_WIN\\$BF16"
+"$LLAMA_PYTHON" -X utf8 "$(native "$LLAMA_SRC")${SEP}convert_hf_to_gguf.py" "$(native "$MERGED")" \
+    --no-mtp --outtype bf16 --outfile "$WORK_NATIVE$BF16"
 [ -s "$WORK_DIR/$BF16" ] || stop "변환 결과가 없다: $WORK_DIR/$BF16"
 
 echo "=== $(date '+%F %T') 2/3 4비트로 줄인다"
-"$QUANTIZE" "$WORK_WIN\\$BF16" "$WORK_WIN\\$Q4" Q4_K_M
+"$QUANTIZE" "$WORK_NATIVE$BF16" "$WORK_NATIVE$Q4" Q4_K_M
 [ -s "$WORK_DIR/$Q4" ] || stop "4비트 결과가 없다: $WORK_DIR/$Q4"
 rm "$WORK_DIR/$BF16"
 
 echo "=== $(date '+%F %T') 3/3 Ollama에 올린다"
 tr -d '\r' <"$HERE/Modelfile.template" | sed "s|__GGUF__|./$Q4|" >"$WORK_DIR/$MODELFILE"
-"$OLLAMA" create "$NAME" -f "$WORK_WIN\\$MODELFILE"
+"$OLLAMA" create "$NAME" -f "$WORK_NATIVE$MODELFILE"
 
 # 설정이 하나라도 빠지면 학습 전후를 비교할 수 없다
 SHOWN=$("$OLLAMA" show --modelfile "$NAME" | tr -d '\r')

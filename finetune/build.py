@@ -741,6 +741,18 @@ def _report_problems(name: str, report: dict, content: bytes, lines: int) -> set
     return problems
 
 
+def question_hash(question: str) -> str:
+    return _sha256(normalize_name(question).encode("utf-8"))
+
+
+def _validation_hashes() -> set[str]:
+    """검증 폴더 질문의 해시. 검증 폴더가 없는 서버에서는 데스크톱에서 만든 해시 파일을 읽는다."""
+    path = exam_dir() / "validation.sha256"
+    if path.exists():
+        return set(path.read_text(encoding="ascii").split())
+    return {question_hash(label.question) for label in load_labels(aihub_data_dir(), "Validation")}
+
+
 def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) -> dict:
     """완성된 두 파일을 문제 파일부터 다시 검사한다. 모두 통과했을 때만 학습이 확인할 manifest.json을 쓴다."""
     folder = _sft_dir()
@@ -761,7 +773,7 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
     dev = _load_exam(exam_dir() / "dev.jsonl")
     dev_ids = {item.item_id for item in dev}
     dev_questions = {normalize_name(item.question) for item in dev}
-    validation = {normalize_name(label.question) for label in load_labels(aihub_data_dir(), "Validation")}
+    validation = _validation_hashes()
     if not dev or not validation:
         raise ScoreError("개발용 문제나 검증 폴더의 질문이 비어 있어 겹치는지 볼 수 없습니다")
 
@@ -792,7 +804,7 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
                 problems.add("겹친 문항")
             if example.item_id in dev_ids or question in dev_questions:
                 problems.add("개발용과 겹침")
-            if question in validation:
+            if item and question_hash(item.question) in validation:
                 problems.add("검증 폴더와 겹침")
             if example.item_id in train_ids or question in train_questions:   # train을 볼 때는 비어 있다
                 problems.add("학습용과 겹침")

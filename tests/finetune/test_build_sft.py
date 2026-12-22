@@ -1089,6 +1089,15 @@ def test_audit_catches_leaked_questions_whatever_the_spacing(ready, capsys, name
     assert failures(ready, capsys) == found
 
 
+def test_audit_uses_question_hashes_where_the_validation_folder_is_missing(ready, capsys, monkeypatch):
+    monkeypatch.setattr(build, "load_labels", lambda d, split: [])
+    (ready / "validation.sha256").write_text(build.question_hash("검증용 비밀질문") + "\n", encoding="ascii")
+    assert run("audit") == 0
+    remake(ready, "tune", [item("비밀id-새것", question="검증용 비밀질 문")])
+    capsys.readouterr()
+    assert failures(ready, capsys) == {"tune": {"검증 폴더와 겹침": 1}}
+
+
 def test_audit_catches_unreadable_and_empty_files(ready, capsys):
     path = ready / "sft" / "train.sft.jsonl"
     whole = path.read_bytes()
