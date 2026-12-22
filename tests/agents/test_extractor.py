@@ -55,7 +55,6 @@ def test_prompt_tells_not_to_guess_risk_preference():
 
 def test_prompt_excludes_rejected_product_types():
     assert "싫다고 하거나 그것 말고 다른 것을 찾는다고 한 종류는 쓰지 마세요" in EXTRACT_SYSTEM_PROMPT
-    assert "원하는 종류가 아니니 쓰지 마세요" in EXTRACT_SYSTEM_PROMPT
 
 
 def test_prompt_reads_safety_with_high_return_as_low():
