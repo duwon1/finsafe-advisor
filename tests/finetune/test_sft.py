@@ -167,7 +167,7 @@ def test_rule_2_visible_lookalike_with_another_number_does_not_count():
 
 
 def sentence(length: int) -> str:
-    return "가" * (length - 3) + "니다."
+    return "가" * (length - 4) + "합니다."
 
 
 @pytest.mark.parametrize("length,expected", [(14, "길이"), (15, None), (200, None), (201, "길이")])
@@ -190,6 +190,8 @@ def test_rule_4_copying(text):
     "잔존 만기가 짧은 국채에 투자해 이자 수익을 추구해요.",
     "잔존 만기가 짧은 국채에 투자해 이자 수익을 추구하는 상품입니다.",
     "이 상품은 잔존 만기가 짧은 국채에 투자해 이자 수익을 추구합니다.",
+    "잔존 만기가 짧은 국채에 투자하여 이자 수익을 추구하는 상품입니다.",
+    "고객님께는 잔존 만기가 짧은 국채에 투자해 이자 수익을 추구하는 점이 맞습니다.",
     "잔존 만기 짧은 국채에 투자해 이자 수익을 추구합니다."])      # 조사 하나를 뺐다
 def test_rule_4_light_edits_are_still_copies(text):
     assert problem(text) == "베낌"
@@ -218,14 +220,14 @@ LETTERS = "가나다라마바사아자차카타파하"
 
 def test_rule_4_quote_ratio_boundary():
     product = PRODUCT.model_copy(update={"description": LETTERS})
-    assert problem(LETTERS[:10] + "억울한봄꽃향기좋니다.", LETTERS, product) == "베낌"    # 20자 중 10자
-    assert problem(LETTERS[:10] + "참억울한봄꽃향기좋니다.", LETTERS, product) is None    # 21자 중 10자
+    assert problem(LETTERS[:10] + "억울한봄꽃향기좁니다.", LETTERS, product) == "베낌"    # 20자 중 10자
+    assert problem(LETTERS[:10] + "참억울한봄꽃향기좁니다.", LETTERS, product) is None    # 21자 중 10자
 
 
 def test_rule_4_counts_only_blocks_of_three_or_more():
     product = PRODUCT.model_copy(update={"description": LETTERS})
-    assert problem("가나봄다라꽃마바별사아달자차니다.", LETTERS, product) is None
-    assert problem("가나다봄라마바꽃사아자별차카타니다.", LETTERS, product) == "베낌"
+    assert problem("가나봄다라꽃마바별사아달자차합니다.", LETTERS, product) is None
+    assert problem("가나다봄라마바꽃사아자별차카타합니다.", LETTERS, product) == "베낌"
 
 
 def test_rule_4_copy_from_elsewhere_in_the_description():
@@ -236,13 +238,13 @@ def test_rule_4_copy_from_elsewhere_in_the_description():
 
 def test_rule_4_description_span_boundary():
     product = PRODUCT.model_copy(update={"description": f"{QUOTE}. {LETTERS}"})
-    assert problem(LETTERS[:12] + "억울한봄꽃향니다.", product=product) == "베낌"      # 20자 중 12자
-    assert problem(LETTERS[:12] + "참억울한봄꽃향니다.", product=product) is None      # 21자 중 12자
+    assert problem(LETTERS[:12] + "억울한봄꽃합니다.", product=product) == "베낌"      # 20자 중 12자
+    assert problem(LETTERS[:12] + "참억울한봄꽃합니다.", product=product) is None      # 21자 중 12자
 
 
 def test_rule_4_looks_only_at_the_visible_description():
     product = PRODUCT.model_copy(update={"description": f"{QUOTE}. {'하' * DESCRIPTION_LIMIT} {LETTERS}"})
-    assert problem(LETTERS[:12] + "억울한봄꽃향니다.", product=product) is None
+    assert problem(LETTERS[:12] + "억울한봄꽃합니다.", product=product) is None
 
 
 def test_rule_4_text_without_letters():
@@ -256,10 +258,24 @@ def test_rule_4_compares_with_the_widened_quote_too():
 
 
 @pytest.mark.parametrize("word", ["F-001", "F-002", "후보", "정답", "JSON", "quote", "product_id", "상품 설명",
-                                  "상품 ID", "상품설명", "json", "Quote", "f-001", "F - 002", "상품 id", "정 답"])
+                                  "상품 ID", "상품설명", "json", "Quote", "f-001", "F - 002", "상품 id"])
 def test_rule_5_banned_words(word):
     text = f"{word}에 따르면 짧게 맡길 돈을 두기에 좋습니다."
     assert problem(text, numbers={"1", "2"}) == "금지 낱말"   # 표기를 바꾼 ID 속 숫자가 먼저 걸리지 않게 한다
+
+
+@pytest.mark.parametrize("text", [
+    "이 후보는 짧게 맡길 돈을 두기에 좋습니다.", "정답 상품은 짧게 맡길 돈을 두기에 좋습니다.",
+    "상품설명에 나온 대로 짧게 맡길 돈을 두기에 좋습니다."])
+def test_rule_5_banned_words_inside_a_sentence(text):
+    assert problem(text) == "금지 낱말"
+
+
+@pytest.mark.parametrize("text", [
+    "가입 후 보수가 낮아 3년 동안 맡기기에 부담이 적습니다.",
+    "환매 후 보유 비용이 없어 1년 뒤 쓸 돈에 어울립니다."])
+def test_rule_5_does_not_join_separate_words(text):
+    assert problem(text, numbers={"1", "3"}) is None
 
 
 def test_rule_5_other_words_pass():
@@ -285,6 +301,7 @@ def test_rule_5_takes_a_one_shot_iterable_of_ids():
     "금리가 움직여도 가격이 덜 흔들려 짧게 맡기기 좋습니다",
     "금리가 움직여도 가격이 덜 흔들려 짧게 맡기기 좋음.",
     "금리가 움직여도 가격이 덜 흔들려 짧게 맡기기 좋다.",
+    "짧게 맡길 돈을 두기에 부담이 큰 상품은 아니다.",
     " " + GOOD,
     GOOD + " ",
     "금리 영향이 작습니다. 그래서 짧게 맡기기 좋습니다.",
@@ -305,8 +322,9 @@ def test_rule_6_decimals_are_not_sentence_ends_or_markers(text):
     assert problem(text) is None
 
 
-def test_rule_6_polite_ending_passes():
-    assert problem("금리가 움직여도 가격이 덜 흔들려 짧게 맡기기 좋아요.") is None
+@pytest.mark.parametrize("ending", ["좋아요.", "좋습니다.", "편합니다.", "쉬운 상품입니다.", "좋게 됩니다.", "나쁘지 않은 편이 아닙니다."])
+def test_rule_6_polite_ending_passes(ending):
+    assert problem(f"금리가 움직여도 가격이 덜 흔들려 짧게 맡기기 {ending}") is None
 
 
 def test_rule_7_duplicates_ignore_whitespace():

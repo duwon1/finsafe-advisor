@@ -22,7 +22,8 @@ ANSWER_END = "<|im_end|>"
 MIN_TEXT_LEN = 15
 MAX_TEXT_LEN = 200
 # 고객에게 할 말이 아니라 프롬프트나 답 형식을 가리키는 말
-BANNED_WORDS = ("후보", "정답", "JSON", "quote", "product_id", "상품 설명", "상품 ID")
+BANNED_WORDS = ("JSON", "quote", "product_id", "상품 설명", "상품 ID")   # 띄어쓰기와 대소문자를 무시한다
+SPACED_BANNED_WORDS = ("후보", "정답")   # 띄어쓰기를 지킨다: "가입 후 보수"는 후보가 아니다
 CHAT_MARKER = "<|"   # 대화 틀의 특수 표시가 시작하는 글자
 
 COPY_BLOCK = 3          # 이보다 짧게 겹친 글자는 우연으로 본다
@@ -100,16 +101,24 @@ def _is_copy(text: str, quotes: tuple[str, ...], visible: str) -> bool:
 
 
 def _has_banned_word(text: str, ids: list[str]) -> bool:
-    """띄어쓰기와 대소문자를 바꿔 써도 잡는다."""
     squeezed = reason_key(text).lower()
-    return any(reason_key(word).lower() in squeezed for word in (*ids, *BANNED_WORDS))
+    return (any(word in text for word in SPACED_BANNED_WORDS)
+            or any(reason_key(word).lower() in squeezed for word in (*ids, *BANNED_WORDS)))
+
+
+def _ends_politely(text: str) -> bool:
+    """"요."나 "습니다/합니다/입니다."로 끝나는지. "아니다."처럼 니다 앞에 ㅂ 받침이 없으면 반말이다."""
+    if text.endswith("니다."):
+        before = text[-4:-3]
+        return "가" <= before <= "힣" and (ord(before) - ord("가")) % 28 == 17   # 17번째 받침이 ㅂ
+    return text.endswith("요.")
 
 
 def _is_one_plain_sentence(text: str) -> bool:
     return (text == text.strip() and len(text.splitlines()) == 1
             and not _NEXT_SENTENCE_RE.search(text) and not _LIST_MARKER_RE.match(text)
             and not any(mark in text for mark in _MARKDOWN)
-            and text.endswith(("니다.", "요.")))
+            and _ends_politely(text))
 
 
 def reason_problem(reason: Reason, product: Product, allowed_numbers: set[str],
