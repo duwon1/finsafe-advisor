@@ -28,8 +28,11 @@ SETTINGS = {
     "targets": ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj_qkv", "in_proj_z", "out_proj",
                 "gate_proj", "up_proj", "down_proj"],
     "learning_rate": 1e-4, "warmup_steps": 10, "weight_decay": 0.01, "optimizer": "adamw_8bit",
-    "accumulation": 8, "seed": 3407, "max_tokens": 16384, "max_epochs": 2, "saves_per_epoch": 4,
+    "accumulation": 8, "seed": 3407, "max_tokens": 16384,
+    "max_epochs": int(os.environ.get("FT_MAX_EPOCHS", 2)), "saves_per_epoch": 4,
     "max_grad_norm": 1.0,
+    # 상품 번호는 답 글자의 3%쯤이라 이유 문장에 묻힌다. 1보다 크면 그만큼 무겁게 배운다
+    "id_weight": float(os.environ.get("FT_ID_WEIGHT", 1)),
 }
 
 TIME_MARGIN = 1.2
@@ -88,6 +91,11 @@ def id_token_mask(tokenizer, answer: str) -> list[bool]:
     spans = [m.span(1) for m in re.finditer(r'"product_id":\s*"([^"\\]+)"', answer)]
     offsets = tokenizer(answer, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
     return [any(a < end and start < b for start, end in spans) for a, b in offsets]
+
+
+def token_weights(id_mask: list[bool], id_weight: float) -> list[float]:
+    """답 토큰마다의 무게. 상품 번호만 id_weight고 나머지는 1이다."""
+    return [id_weight if is_id else 1.0 for is_id in id_mask]
 
 
 def answer_span(labels: list[int]) -> tuple[int, int]:
@@ -491,13 +499,15 @@ def answer_losses(model, item: dict):
 
 
 def accumulate(model, group: list[dict], stop) -> float | None:
-    """문항 묶음의 기울기를 쌓고 답 토큰 평균 오차를 돌려준다. 도중에 멈추라고 하면 None."""
-    total = sum(len(item["id_mask"]) for item in group)
+    """문항 묶음의 기울기를 쌓고 답 토큰의 (무게를 준) 평균 오차를 돌려준다. 도중에 멈추라고 하면 None."""
+    weights = [token_weights(item["id_mask"], SETTINGS["id_weight"]) for item in group]
+    total = sum(map(sum, weights))
     loss = 0.0
-    for item in group:
+    for item, weight in zip(group, weights):
         if stop():
             return None
-        part = answer_losses(model, item).sum() / total
+        losses = answer_losses(model, item)
+        part = (losses * losses.new_tensor(weight)).sum() / total
         part.backward()
         loss += part.item()
     return loss

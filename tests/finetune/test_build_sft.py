@@ -19,7 +19,7 @@ from core.models import Conditions, Product, Reason
 from eval.exam import ExamItem, save_items
 from eval.labels import Label
 from eval.score import CondRow, _file_hash
-from finetune import build
+from finetune import build, shuffle
 from finetune.build import JUDGE_SYSTEM_PROMPT, REASON_SYSTEM_PROMPT, TOPUP_SYSTEM_PROMPT
 from finetune.sft import SftExample, exam_user_prompt, format_answer, reason_problem, render_prompt
 
@@ -1415,3 +1415,50 @@ def test_unknown_arguments_are_refused(env):
                  ["generate", "--set", "train", "--workers", "0"], ["finalize", "--set", "train", "--workers", "9"], []):
         with pytest.raises(SystemExit):
             run(*argv)
+
+
+# ---- 상품 순서를 섞은 자료 ----
+
+def make_shuffled(env, capsys, name="shuffled") -> Path:
+    assert run("audit") == 0
+    out = env.parent / name
+    assert shuffle.main(["--out", str(out)]) == 0
+    capsys.readouterr()
+    return out
+
+
+def test_shuffled_data_is_the_original_plus_one_reordered_copy_of_each(ready, capsys):
+    out = make_shuffled(ready, capsys)
+    before = finalized(ready)
+    after = [SftExample(**row) for row in rows(out / "train.sft.jsonl")]
+    assert after[:len(before)] == before and len(after) == 2 * len(before)
+    for original, copy in zip(before, after[len(before):], strict=True):
+        assert copy.item_id == original.item_id + "#2"
+        assert sorted(shown_ids(copy.prompt)) == sorted(shown_ids(original.prompt))
+        assert shown_ids(copy.prompt) != shown_ids(original.prompt)
+        assert "X-BAD" not in copy.prompt
+        order = shown_ids(copy.prompt)
+        picked = [r.product_id for r in picks(copy)]
+        assert picked == sorted(picked, key=order.index)       # 답은 새 순서를 따른다
+        assert {r.product_id: r.reasons for r in picks(copy)} == {r.product_id: r.reasons for r in picks(original)}
+
+
+def test_shuffled_files_are_repeatable_and_ready_for_training(ready, capsys):
+    out, again = make_shuffled(ready, capsys), make_shuffled(ready, capsys, "again")
+    for name in ("train.sft.jsonl", "tune.sft.jsonl", "manifest.json"):
+        assert (out / name).read_bytes() == (again / name).read_bytes()
+    assert (out / "tune.sft.jsonl").read_bytes() == (ready / "sft" / "tune.sft.jsonl").read_bytes()
+    files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
+    assert files["train.sft.jsonl"] == {"sha256": build._sha256((out / "train.sft.jsonl").read_bytes()), "n": 4}
+    assert files["tune.sft.jsonl"]["n"] == 1
+
+
+def test_shuffle_refuses_data_that_is_not_what_was_audited(ready, capsys):
+    assert run("audit") == 0
+    path = ready / "sft" / "train.sft.jsonl"
+    path.write_bytes(path.read_bytes() + b"\n")
+    capsys.readouterr()
+    out = ready.parent / "shuffled"
+    assert shuffle.main(["--out", str(out)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "manifest.json" in captured.err and not out.exists()

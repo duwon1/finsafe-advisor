@@ -97,7 +97,7 @@ def test_settings_are_the_planned_values():
                     "gate_proj", "up_proj", "down_proj"],
         "learning_rate": 1e-4, "warmup_steps": 10, "weight_decay": 0.01, "optimizer": "adamw_8bit",
         "accumulation": 8, "seed": 3407, "max_tokens": 16384, "max_epochs": 2, "saves_per_epoch": 4,
-        "max_grad_norm": 1.0,
+        "max_grad_norm": 1.0, "id_weight": 1.0,
     }
 
 
@@ -1231,3 +1231,73 @@ def test_only_torchs_own_disable_wrapper_is_looked_through(file, same):
     scope = {}
     exec(compile(source, file, "exec"), scope)
     assert (train_module.implementation_of(scope["wrap"](original)) is original) is same
+
+
+# ---- 상품 번호 가중치와 바퀴 수 ----
+
+class Losses:
+    """torch 없이 오차 묶음의 셈만 보는 것. 기울기를 쌓은 값은 done에 모인다."""
+    done: list[float] = []
+
+    def __init__(self, values):
+        self.values = [float(v) for v in values]
+
+    def new_tensor(self, values):
+        return Losses(values)
+
+    def __mul__(self, other):
+        return Losses(a * b for a, b in zip(self.values, other.values, strict=True))
+
+    def __truediv__(self, number):
+        return Losses(v / number for v in self.values)
+
+    def sum(self):
+        return Losses([sum(self.values)])
+
+    def backward(self):
+        Losses.done.append(self.item())
+
+    def item(self):
+        return self.values[0]
+
+
+GROUP = [{"id_mask": [False, True, False], "values": [1.0, 2.0, 3.0]}, {"id_mask": [True, False], "values": [4.0, 9.0]}]
+
+
+def accumulated(monkeypatch, weight):
+    monkeypatch.setitem(SETTINGS, "id_weight", weight)
+    monkeypatch.setattr(train_module, "answer_losses", lambda model, item: Losses(item["values"]))
+    monkeypatch.setattr(Losses, "done", [])
+    return train_module.accumulate(None, GROUP, lambda: False)
+
+
+def test_token_weights():
+    assert train_module.token_weights([False, True, False], 5.0) == [1.0, 5.0, 1.0]
+    assert train_module.token_weights([False, True], 1.0) == [1.0, 1.0]
+
+
+def test_weight_one_is_the_plain_mean_as_before(monkeypatch):
+    assert accumulated(monkeypatch, 1.0) == pytest.approx(19 / 5)
+
+
+def test_product_ids_count_more_when_weighted(monkeypatch):
+    # (1 + 2*5 + 3 + 4*5 + 9) / (1 + 5 + 1 + 5 + 1)
+    assert accumulated(monkeypatch, 5.0) == pytest.approx(43 / 13)
+    assert sum(Losses.done) == pytest.approx(43 / 13)
+
+
+@pytest.mark.parametrize("given,weight,epochs", [
+    ({}, 1.0, 2), ({"FT_ID_WEIGHT": "5"}, 5.0, 2), ({"FT_MAX_EPOCHS": "1"}, 1.0, 1)])
+def test_the_two_settings_come_from_the_environment(given, weight, epochs):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("FT_")} | given | {"PYTHONUTF8": "1"}
+    code = "import json; from finetune.train import SETTINGS as s; print(json.dumps([s['id_weight'], s['max_epochs']]))"
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True,
+                         cwd=Path(train_module.__file__).parents[1]).stdout
+    assert json.loads(out) == [weight, epochs]
+
+
+def test_a_run_with_another_weight_is_not_continued(monkeypatch):
+    mine = make_identity({"train.sft.jsonl": "a"}, "9B", smoke=False)
+    marker = json.loads(json.dumps({"step": 1, "identity": mine}))
+    monkeypatch.setitem(SETTINGS, "id_weight", 5.0)
+    assert checkpoint_problem(marker, make_identity({"train.sft.jsonl": "a"}, "9B", smoke=False))
