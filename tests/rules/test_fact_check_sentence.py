@@ -116,3 +116,20 @@ def test_widening_never_shows_part_of_a_number(quote, description, source):
 def test_quote_marks_do_not_make_a_short_quote_long_enough():
     assert check_quote('"""""""""연', DESC) == "인용이 너무 짧음"
     assert check_quote("총 보 수 는 연 1.", "총보수는 연 1. 그리고") == "인용이 너무 짧음"
+
+
+@pytest.mark.parametrize("quote, description, source", [
+    ("원금 보장 상품", "원금 보장 상품 아님", "원금 보장 상품 아님"),
+    ("원금을 보장하는 것", "원금을 보장하는 것은 아니다.", "원금을 보장하는 것은 아니다"),
+    ("원금을 보장하는", "원금을 보장하는 것은 아니다.", "원금을 보장하는 것은 아니다"),
+    ("원금을 보장하는", "원금을 보장하는 것이\n아닙니다.", "원금을 보장하는 것이\n아닙니다"),
+    ("원금을 보장하는", "원금을 보장하는 게 아닌 상품이다", "원금을 보장하는 게 아닌"),
+    ("원금을 보장하는", "원금을 보장하는 것 아님", "원금을 보장하는 것 아님"),
+    ("투자 원금의 보장", "투자 원금의 보장이 안 된다.", "투자 원금의 보장이 안 된다"),
+    ("투자 원금의 보장", "투자 원금의 보장이 안됩니다.", "투자 원금의 보장이 안됩니다"),
+    ("투자 원금의 보장", "투자 원금의 보장이 안 됨", "투자 원금의 보장이 안 됨"),
+    ("원금 보장 상품", "원금 보장 상품 안내를 참고한다", "원금 보장 상품"),
+    ("원금을 보장하는", "원금을 보장하는 것으로 본다", "원금을 보장하는"),
+])
+def test_found_quote_includes_the_other_trailing_negations(quote, description, source):
+    assert find_quote(quote, description) == source
