@@ -198,6 +198,14 @@ _UNSUITABLE_RE = re.compile(
 _NONE_NEGATES = {"원금 보장", "수익 보장", "확정 수익"}
 _NONE_WINDOW = 6
 
+# 증권(펀드) 상품은 예금자보호 대상이 아니다. 예금자보호나 예금보험공사를 말하는 문장은 지우되,
+# 보호되지 않는다고 바르게 알리는 문장은 둔다. 보험 상품은 이 검사를 하지 않는다.
+# 알려진 한계: "예금자보호를 받는 예금과 달리 이 펀드는 …"처럼 비교하려고 꺼낸 말도 지운다(애매하면 지운다).
+_DEPOSIT_INSURANCE_RE = re.compile(r"예금자\s*보호|예금\s*보험")
+_DEPOSIT_DENIAL_RE = re.compile(
+    r"받지\s*(?:는\s*)?(?:않|못)|받을\s*수\s*없|보호되지\s*(?:는\s*)?않|보호하지\s*(?:는\s*)?(?:않|못)|"
+    r"적용되지\s*(?:는\s*)?않|(?:보호|적용)\s*대상(?:이|은|에서)?\s*(?:아니|아닙|제외)")
+
 _HANJA_RE = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
@@ -228,6 +236,12 @@ def find_banned(text: str, product: Product) -> str | None:
     return None
 
 
+def claims_deposit_insurance(text: str, product: Product) -> bool:
+    if product.category != "증권":
+        return False
+    return bool(_DEPOSIT_INSURANCE_RE.search(text)) and not _DEPOSIT_DENIAL_RE.search(text)
+
+
 def has_hanja(text: str, product: Product) -> bool:
     return bool(_HANJA_RE.search(text.replace(product.product_name, "")))
 
@@ -249,6 +263,8 @@ def _check_reason(reason: Reason, product: Product, allowed_numbers: set[str],
     banned = find_banned(reason.text, product)
     if banned:
         return f"금지 표현: {banned}"
+    if claims_deposit_insurance(reason.text, product):
+        return "예금자보호 거짓: 증권 상품은 예금자보호 대상이 아님"
     if has_hanja(reason.text, product):
         return "한자 섞임"
     return None

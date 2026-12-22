@@ -234,3 +234,48 @@ def test_kept_quote_is_original_source_span(products):
     reason = Reason(text="언제든 환매할 수 있습니다.", quote="언제든 환매할수 있다")
     result = fact_check([Recommendation(product_id="F-001", reasons=[reason])], products, set())
     assert result.kept[0].reasons[0].quote == "언제든 환매할 수 있다"
+
+
+# --- 증권 상품은 예금자보호 대상이 아니다 ---
+_FUND_QUOTE = "총보수는 연 0.15%이며 환매수수료는 없다"
+
+
+def _check_fund(text, products, pid="F-001", quote=_FUND_QUOTE):
+    rec = Recommendation(product_id=pid, reasons=[Reason(text=text, quote=quote)])
+    return fact_check([rec], products, set())
+
+
+@pytest.mark.parametrize("text", [
+    "예금자보호를 받을 수 있어 안심할 수 있습니다.",
+    "예금자보호법에 따라 5천만 원까지 보호됩니다.".replace("5천만", "오천만"),
+    "예금보험공사가 보호해 주는 상품입니다.",
+    "예금보험공사의 보호를 받는 상품이라 믿으셔도 됩니다.",
+    "은행 예금처럼 예금자 보호가 적용되는 펀드입니다.",
+    "이 펀드는 예금자보호 대상입니다.",
+])
+def test_fund_deposit_insurance_claim_is_removed(text, products):
+    result = _check_fund(text, products)
+    assert result.kept == []
+    assert result.removed_sentences == [RemovedSentence(
+        product_id="F-001", text=text, reason="예금자보호 거짓: 증권 상품은 예금자보호 대상이 아님")]
+
+
+@pytest.mark.parametrize("text", [
+    "예금자보호를 받지 않는 상품이니 유의하셔야 합니다.",
+    "이 상품은 예금자보호법에 따라 보호되지 않습니다.",
+    "예금자보호 대상이 아닙니다.",
+    "예금보험공사의 보호 대상이 아닙니다.",
+    "예금자보호가 적용되지 않습니다.",
+])
+def test_fund_deposit_insurance_denial_is_kept(text, products):
+    result = _check_fund(text, products)
+    assert [r.text for r in result.kept[0].reasons] == [text]
+    assert result.removed_sentences == []
+
+
+def test_insurance_product_keeps_deposit_insurance_wording(products):
+    text = "예금자보호를 받을 수 있어 안심할 수 있습니다."
+    quote = "투자형 보험. 납입한 보험료 중 사업비를 뺀 금액을 펀드에 투자하고"
+    result = _check_fund(text, products, pid="F-011", quote=quote)
+    assert result.removed_sentences == []
+    assert [r.text for r in result.kept[0].reasons] == [text]

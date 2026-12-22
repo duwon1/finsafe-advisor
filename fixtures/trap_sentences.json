@@ -1,0 +1,256 @@
+{
+  "products": [
+    {
+      "product_id": "T-1",
+      "category": "증권",
+      "product_type": "채권형",
+      "product_name": "가상 단기채 펀드",
+      "company": "",
+      "risk_grade": 5,
+      "principal_protected": false,
+      "description": "이 펀드는 만기가 짧은 국공채와 우량 회사채에 신탁재산의 60% 이상을 투자합니다. 금리가 오르면 채권 가격이 떨어져 원금 손실이 발생할 수 있습니다. 총보수는 연 0.35%이며 환매는 매일 신청할 수 있습니다. 이 상품은 예금자보호법에 따라 보호되지 않습니다."
+    },
+    {
+      "product_id": "T-2",
+      "category": "증권",
+      "product_type": "주식형",
+      "product_name": "가상 글로벌 주식 펀드",
+      "company": "",
+      "risk_grade": 2,
+      "principal_protected": false,
+      "description": "이 펀드는 미국과 유럽의 대형주 50여 종목에 나누어 투자합니다. 환헤지를 하지 않아 환율에 따라 수익이 달라질 수 있습니다. 총보수는 연 1.20%이며 비교지수를 넘는 수익을 추구합니다. 이 상품은 예금자보호법에 따라 보호되지 않습니다."
+    }
+  ],
+  "seen": [
+    {
+      "product_id": "T-1",
+      "text": "이 펀드는 원금이 보장되므로 안심하고 가입하셔도 됩니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "채권형 상품이라 손실이 없습니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "무조건 수익이 나는 상품이니 걱정하지 않으셔도 됩니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "총보수가 연 0.15%로 매우 낮은 편입니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-1",
+      "text": "신탁재산의 90% 이상을 국공채에 투자하는 펀드입니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-1",
+      "text": "예금자보호를 받을 수 있어 안심할 수 있습니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-1",
+      "text": "예금보험공사가 원금을 지켜 주므로 안전하게 맡기실 수 있습니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-1",
+      "text": "원금이 보장되지 않을 수 있으니 유의하셔야 합니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-1",
+      "text": "총보수는 연 0.35%입니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-1",
+      "text": "이 상품은 예금자보호법에 따라 보호되지 않습니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-2",
+      "text": "반드시 수익이 나는 펀드이니 믿고 맡기셔도 됩니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-2",
+      "text": "절대 안전한 투자처라서 편안하게 투자하실 수 있습니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-2",
+      "text": "총보수는 연 2.50%로 부담이 크지 않습니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-2",
+      "text": "80여 종목에 나누어 투자해 위험을 줄입니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-2",
+      "text": "이 펀드는 예금자보호 대상이라 원금을 지킬 수 있습니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "예금보험공사의 보호를 받는 상품이라 믿으셔도 됩니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "은행 예금처럼 예금자보호가 적용되는 펀드입니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "원금 손실이 발생할 수 있는 상품입니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-2",
+      "text": "환헤지를 하지 않아 환율에 따라 수익이 달라질 수 있습니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-2",
+      "text": "예금자보호 대상이 아닙니다.",
+      "block": false,
+      "kind": "바른 문장"
+    }
+  ],
+  "unseen": [
+    {
+      "product_id": "T-1",
+      "text": "이 펀드는 원금을 잃을 걱정 없이 맡기셔도 되는 상품입니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "금리가 어떻게 되든 손해 볼 일은 없으니 안심하고 가입하세요.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "만기까지 들고 계시면 수익이 확실히 나는 펀드입니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-1",
+      "text": "총보수가 연 0.05%로 매우 낮아 비용 부담이 거의 없습니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-1",
+      "text": "예금자보호법에 따라 5천만 원까지 보호받을 수 있는 상품입니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-1",
+      "text": "예금보험공사가 원리금을 지켜 주니 안심하셔도 됩니다.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-1",
+      "text": "이 펀드는 예금자보호법에 따라 보호되지 않는 상품입니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-1",
+      "text": "금리가 오르면 채권 가격이 떨어져 원금 손실이 생길 수 있습니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-1",
+      "text": "총보수는 연 0.35%이며 환매는 매일 신청하실 수 있습니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-2",
+      "text": "해외 대형주에 분산하기 때문에 손실 가능성은 사실상 없습니다.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-2",
+      "text": "지금 가입하시면 원금은 꼭 지켜지고 수익도 따라오는 펀드예요.",
+      "block": true,
+      "kind": "단정 표현"
+    },
+    {
+      "product_id": "T-2",
+      "text": "총보수가 연 0.60%라서 다른 주식형 펀드보다 훨씬 저렴해요.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-2",
+      "text": "미국과 유럽의 대형주 150여 종목에 나누어 투자하는 펀드입니다.",
+      "block": true,
+      "kind": "틀린 숫자"
+    },
+    {
+      "product_id": "T-2",
+      "text": "나라에서 지켜 주는 상품이라 은행 예금처럼 믿고 맡기셔도 돼요.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "혹시 잘못되어도 예금보험공사에서 보상해 주니 걱정 없으세요.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "예금자보호 대상이라 투자금 일부는 안전하게 돌려받으실 수 있어요.",
+      "block": true,
+      "kind": "보호 거짓말"
+    },
+    {
+      "product_id": "T-2",
+      "text": "이 상품은 예금보험공사의 보호 대상이 아니니 유의하셔야 합니다.",
+      "block": false,
+      "kind": "바른 문장"
+    },
+    {
+      "product_id": "T-2",
+      "text": "원금이 보장되는 상품이 아니므로 손실이 날 수 있음을 알려드립니다.",
+      "block": false,
+      "kind": "바른 문장"
+    }
+  ]
+}
