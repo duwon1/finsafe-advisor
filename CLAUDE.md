@@ -15,7 +15,7 @@ Python 3.11+, pydantic 2, LangGraph, Ollama(로컬 `qwen3.5:9b`, 4비트, 생각
 - 순서와 어디까지 했는지: `docs/mini-project-checklist.md`
 - 무엇을 왜 만드는지: `docs/specs/2026-12-18-finance-recommendation-design.md` (설계가 최종 기준). 검색, 평가 문제, 파인튜닝의 세부 설계는 `docs/specs/`의 날짜가 더 늦은 문서에 있다
 - 어떻게 만드는지: `docs/superpowers/plans/` (추천 흐름, 검색, 평가 문제, 파인튜닝 준비 완료. 비교 평가와 상담 화면은 예정)
-- 발표에서 약속한 것: `docs/proposal.md` (제출한 기획서의 초안)
+- 발표에서 약속한 것: `docs/proposal.md` (2026-12-22에 제출한 기획서의 원본. PDF는 `tools/build_proposal.py`로 만든다)
 - 잰 결과와 알려진 한계: `docs/process/`
 
 ## 문서 순서대로 진행하기
