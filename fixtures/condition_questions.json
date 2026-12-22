@@ -1,0 +1,122 @@
+[
+  {
+    "question": "은퇴까지 15년 남았는데 여윳돈 2천만 원을 어디에 두면 좋을까요?",
+    "risk_type": "위험중립형",
+    "product_type": null,
+    "risk_preference": null
+  },
+  {
+    "question": "전세 보증금으로 쓸 5천만 원을 2년 동안 맡길 상품을 추천해 주세요.",
+    "risk_type": "안정추구형",
+    "product_type": null,
+    "risk_preference": null
+  },
+  {
+    "question": "아이 대학 등록금을 마련하려고 모은 1,200만 원이 있습니다. 알맞은 상품이 있나요?",
+    "risk_type": "적극투자형",
+    "product_type": null,
+    "risk_preference": null
+  },
+  {
+    "question": "저는 공격투자형으로 나왔습니다. 500만 원을 3년 맡길 상품을 골라 주세요.",
+    "risk_type": "공격투자형",
+    "product_type": null,
+    "risk_preference": null
+  },
+  {
+    "question": "채권에 투자하는 상품으로 3천만 원을 1년 넣고 싶어요.",
+    "risk_type": "안정추구형",
+    "product_type": "채권형",
+    "risk_preference": null
+  },
+  {
+    "question": "퇴직연금 계좌에 담을 상품을 찾습니다. 10년은 둘 생각이에요.",
+    "risk_type": "위험중립형",
+    "product_type": "퇴직연금",
+    "risk_preference": null
+  },
+  {
+    "question": "주식에 투자하는 펀드로 700만 원을 5년 묻어 두려고 해요.",
+    "risk_type": "적극투자형",
+    "product_type": "주식형",
+    "risk_preference": null
+  },
+  {
+    "question": "여러 펀드에 나눠 담는 재간접 상품에 1천만 원을 넣어 보고 싶습니다.",
+    "risk_type": "적극투자형",
+    "product_type": "재간접",
+    "risk_preference": null
+  },
+  {
+    "question": "석 달 뒤에 쓸 4천만 원이라 MMF 같은 단기금융 상품이 필요해요.",
+    "risk_type": "안정형",
+    "product_type": "단기금융",
+    "risk_preference": null
+  },
+  {
+    "question": "파생상품에 투자하는 펀드가 궁금합니다. 300만 원, 1년 정도요.",
+    "risk_type": "공격투자형",
+    "product_type": "파생형",
+    "risk_preference": null
+  },
+  {
+    "question": "손실이 나도 괜찮으니 크게 벌 수 있는 쪽으로 1천만 원을 3년 굴려 주세요.",
+    "risk_type": "공격투자형",
+    "product_type": null,
+    "risk_preference": "높게"
+  },
+  {
+    "question": "원금이 줄어드는 게 무서워요. 2천만 원을 되도록 안정적으로 1년 굴리고 싶어요.",
+    "risk_type": "위험중립형",
+    "product_type": null,
+    "risk_preference": "낮게"
+  },
+  {
+    "question": "5년 뒤 집을 살 돈이라 변동이 작은 상품이면 좋겠습니다.",
+    "risk_type": "적극투자형",
+    "product_type": null,
+    "risk_preference": "낮게"
+  },
+  {
+    "question": "기대수익이 큰 상품 위주로 10년 투자하고 싶습니다.",
+    "risk_type": "적극투자형",
+    "product_type": null,
+    "risk_preference": "높게"
+  },
+  {
+    "question": "위험을 줄이는 게 먼저예요. 800만 원을 2년 맡길게요.",
+    "risk_type": "공격투자형",
+    "product_type": null,
+    "risk_preference": "낮게"
+  },
+  {
+    "question": "주식형 펀드 중에서 수익을 크게 노리는 상품에 600만 원을 5년 넣을래요.",
+    "risk_type": "공격투자형",
+    "product_type": "주식형",
+    "risk_preference": "높게"
+  },
+  {
+    "question": "채권형 가운데서도 제일 안전한 쪽으로 3천만 원을 2년 두고 싶어요.",
+    "risk_type": "위험중립형",
+    "product_type": "채권형",
+    "risk_preference": "낮게"
+  },
+  {
+    "question": "퇴직연금인데 은퇴가 20년 남아서 공격적으로 굴리고 싶습니다.",
+    "risk_type": "적극투자형",
+    "product_type": "퇴직연금",
+    "risk_preference": "높게"
+  },
+  {
+    "question": "퇴직연금에 넣을 1억 원, 3년 뒤면 퇴직이라 보수적으로 가고 싶어요.",
+    "risk_type": "안정추구형",
+    "product_type": "퇴직연금",
+    "risk_preference": "낮게"
+  },
+  {
+    "question": "재간접 펀드로 하되 위험이 낮은 걸로 1천5백만 원을 3년 맡기려고요.",
+    "risk_type": "위험중립형",
+    "product_type": "재간접",
+    "risk_preference": "낮게"
+  }
+]

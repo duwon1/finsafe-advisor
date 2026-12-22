@@ -3,6 +3,7 @@ import json
 import pytest
 
 import eval.retrieval_recall as rr
+from agents.llm import FakeLLM
 from core.models import Product
 from eval.labels import Label
 from eval.retrieval_recall import main, measure
@@ -62,3 +63,35 @@ def test_non_positive_k_or_limit_exits_before_loading(monkeypatch):
         with pytest.raises(SystemExit) as exc:
             main(argv)
         assert exc.value.code == 2
+
+
+def test_measure_with_llm_puts_matching_gold_first():
+    products = [
+        product("B1", "가짜 첫째 펀드", 5, "채권 채권 채권"),
+        product("S1", "가짜 둘째 펀드", 2, "주식 주식", "주식형"),
+    ]
+    embedder = FakeEmbedder(["채권", "주식"])
+    retriever = Retriever(build_index(products, embedder), embedder)
+    labels = [
+        Label(question="채권 채권 주식 상품", risk_type="공격투자형", gold_names=["가짜 둘째 펀드"]),
+        Label(question="성향 없음", risk_type=None, gold_names=["가짜 둘째 펀드"]),
+    ]
+    plain = measure(labels, products, retriever, ks=[1])
+    fixed = measure(labels, products, retriever, ks=[1], llm=FakeLLM([{"product_type": "주식형"}]))
+    assert plain["recall@1"] == 0.0
+    assert fixed["recall@1"] == 1.0
+
+
+def test_measure_with_llm_error_falls_back_to_plain_order():
+    labels = [Label(question="채권 상품", risk_type="안정추구형", gold_names=["가짜 채권 펀드"])]
+    m = measure(labels, PRODUCTS, RETRIEVER, ks=[1], llm=FakeLLM(["json 아님"]))
+    assert m["recall@1"] == 1.0
+
+
+def test_main_with_conditions_uses_ollama_llm(monkeypatch, capsys):
+    monkeypatch.setattr(rr, "open_retriever", lambda: (PRODUCTS, RETRIEVER))
+    monkeypatch.setattr(rr, "aihub_data_dir", lambda: "unused")
+    monkeypatch.setattr(rr, "load_labels", lambda data_dir, split: LABELS[:1])
+    monkeypatch.setattr(rr, "OllamaLLM", lambda: FakeLLM([{}]))
+    assert main(["--k", "1", "--with-conditions"]) == 0
+    assert "recall@1" in json.loads(capsys.readouterr().out)

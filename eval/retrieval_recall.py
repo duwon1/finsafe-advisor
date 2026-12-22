@@ -5,18 +5,22 @@ import random
 import sys
 import time
 
+from agents.extractor import extract_conditions
+from agents.llm import LLM, LLMOutputError, OllamaLLM
 from core.catalog import aihub_data_dir, normalize_name
-from core.models import Product
+from core.models import Conditions, Product
 from eval.labels import Label, load_labels
 from rules.suitability import check_suitability
 from search.build import open_retriever
+from search.shortlist import build_shortlist
 
 
 def _ratio(num: int, den: int) -> float:
     return round(num / den, 4) if den else 0.0
 
 
-def measure(labels: list[Label], products: list[Product], retriever, ks: list[int]) -> dict:
+def measure(labels: list[Label], products: list[Product], retriever, ks: list[int],
+            llm: LLM | None = None) -> dict:
     by_name: dict[str, list[Product]] = {}
     for p in products:
         by_name.setdefault(normalize_name(p.product_name), []).append(p)
@@ -47,9 +51,19 @@ def measure(labels: list[Label], products: list[Product], retriever, ks: list[in
                 suitable_total += 1
             else:
                 unsuitable += 1
+        conditions = None
+        if llm is not None:  # 조건은 문항마다 한 번만 뽑는다. 실패하면 조건 없이 센다
+            try:
+                conditions = extract_conditions(label.question, llm)
+            except LLMOutputError:
+                conditions = Conditions()
         for k in ks:
             started = time.perf_counter()
-            candidates = retriever.top_k(label.question, allowed, k)
+            if conditions is None:
+                candidates = retriever.top_k(label.question, allowed, k)
+            else:
+                ranked = retriever.top_k(label.question, allowed, len(allowed))
+                candidates = build_shortlist(ranked, conditions, label.risk_type, k)
             search_seconds += time.perf_counter() - started
             found = {p.product_id for p in candidates}
             matched = sum(1 for ids in golds if ids & found)
@@ -87,12 +101,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=_positive)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--k", type=_positive, nargs="+", default=[10, 20, 50])
+    parser.add_argument("--with-conditions", action="store_true",
+                        help="조건을 뽑아 상품 종류·위험 선호에 맞는 순서로 센다(Ollama 필요)")
     args = parser.parse_args(argv)
     labels = load_labels(aihub_data_dir(), args.split)
     if args.limit is not None and args.limit < len(labels):
         labels = random.Random(args.seed).sample(labels, args.limit)
     products, retriever = open_retriever()
-    print(json.dumps(measure(labels, products, retriever, args.k), ensure_ascii=False))
+    llm = OllamaLLM() if args.with_conditions else None
+    print(json.dumps(measure(labels, products, retriever, args.k, llm), ensure_ascii=False))
     return 0
 
 
