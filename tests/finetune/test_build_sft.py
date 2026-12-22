@@ -1,6 +1,8 @@
 import inspect
 import json
 import os
+import threading
+import time
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -475,6 +477,161 @@ def test_progress_is_one_aggregate_line(env, capsys, monkeypatch):
     assert len(err.strip().splitlines()) == 1 and "2/2" in err and "비밀" not in err
 
 
+# ---- 여러 문항을 동시에 ----
+
+class Meter:
+    """동시에 몇 번 불렸는지 잰다."""
+
+    def __init__(self):
+        self.lock, self.now, self.most = threading.Lock(), 0, 0
+
+    def __call__(self, temperature, system, user):
+        with self.lock:
+            self.now += 1
+            self.most = max(self.most, self.now)
+        time.sleep(0.02)
+        with self.lock:
+            self.now -= 1
+        return good(temperature, system, user)
+
+
+@pytest.mark.parametrize("argv,workers", [([], 1), (["--workers", "3"], 3)])
+def test_no_more_than_n_items_run_at_once(env, capsys, argv, workers):
+    many_items(env, 9)
+    for command in (["generate"], ["finalize", "--judge"]):
+        meter = Meter()
+        assert run(*command, "--set", "train", *argv, llm=Ollama(meter)) == 0
+        assert meter.most == workers and output(capsys)["workers"] == workers
+
+
+@pytest.mark.parametrize("command", [["generate"], ["finalize", "--judge"]])
+def test_items_really_overlap(env, capsys, command):
+    many_items(env, 6)
+    if command[0] == "finalize":
+        assert run("generate", "--set", "train") == 0
+        capsys.readouterr()
+    together = threading.Barrier(3, timeout=10)           # 셋이 함께 와야 지나간다
+
+    def script(temperature, system, user):
+        together.wait()
+        return good(temperature, system, user)
+
+    assert run(*command, "--set", "train", "--workers", "3", llm=Ollama(script)) == 0
+    assert output(capsys)["n"] == 6
+
+
+def test_calls_of_one_item_stay_in_order_and_only_the_main_thread_writes(env, capsys, monkeypatch):
+    many_items(env, 8)
+    append, writers = build._append, set()
+    monkeypatch.setattr(build, "_append", lambda path, row: (writers.add(threading.current_thread()), append(path, row)))
+    llm = Ollama(lambda t, s, user: good(t, s, user) if t else answer(rec("P3")))
+    assert run("generate", "--set", "train", "--workers", "4", llm=llm) == 0
+    assert output(capsys)["second_calls"] == 8 and writers == {threading.main_thread()}
+    by_item: dict[str, list[float]] = {}
+    for temperature, _, user in llm.calls:
+        by_item.setdefault(user, []).append(temperature)
+    assert list(by_item.values()) == [[0.0, 0.3]] * 8
+    assert len(rows(env / "sft" / "train.raw.jsonl")) == 8
+
+
+def test_a_failing_item_does_not_disturb_the_others_running_beside_it(env, capsys):
+    many_items(env, 9)
+    llm = fails_on("비밀질문 4번", ConnectionError("끊김"))
+    assert run("generate", "--set", "train", "--workers", "4", llm=llm) == 1
+    out = output(capsys)
+    assert out["made"] == 8 and out["failed"] == 1
+    raw = {r["item_id"]: r["failed"] for r in rows(env / "sft" / "train.raw.jsonl")}
+    assert len(raw) == 9 and [k for k, failed in raw.items() if failed] == ["비밀id-4"]
+
+
+@pytest.mark.parametrize("command", [["generate"], ["finalize", "--judge"]])
+def test_five_failures_in_a_row_stop_all_workers(env, capsys, command):
+    many_items(env, 30)
+    if command[0] == "finalize":
+        assert run("generate", "--set", "train") == 0
+        capsys.readouterr()
+    llm = fails_on("비밀질문", ConnectionError("끊김"))
+    assert run(*command, "--set", "train", "--workers", "4", llm=llm) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "5개" in captured.err
+    assert len({user for _, _, user in llm.calls}) <= 5 + 3   # 이미 돌던 것 말고는 새로 시작하지 않는다
+    assert not (env / "sft" / "build.lock").exists()
+    calls = len(llm.calls)
+    time.sleep(0.05)
+    assert len(llm.calls) == calls                        # 끝난 뒤에 남아 도는 것이 없다
+    if command[0] == "generate":
+        assert [r["failed"] for r in rows(env / "sft" / "train.raw.jsonl")] == [True] * 5
+
+
+def test_failures_in_a_row_are_counted_as_they_finish(env, capsys):
+    """먼저 시작한 0번이 실패 네 개 뒤에 성공하면 그때부터 다시 센다."""
+    many_items(env, 9)
+    fifth_started = threading.Event()
+
+    def script(temperature, system, user):
+        if "비밀질문 0번" in user:
+            assert fifth_started.wait(10)
+            return good(temperature, system, user)
+        if "비밀질문 5번" in user:
+            fifth_started.set()
+            time.sleep(0.2)
+        raise ConnectionError("끊김")
+
+    assert run("generate", "--set", "train", "--workers", "2", llm=Ollama(script)) == 1
+    out = output(capsys)
+    assert out["made"] == 1 and out["failed"] == 8
+
+
+def test_an_interrupt_leaves_only_complete_rows(env, capsys, monkeypatch):
+    many_items(env, 9)
+    append, count = build._append, [0]
+
+    def interrupted(path, row):
+        count[0] += 1
+        if count[0] == 4:
+            raise KeyboardInterrupt
+        append(path, row)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(build, "_append", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            run("generate", "--set", "train", "--workers", "3")
+    assert len(rows(env / "sft" / "train.raw.jsonl")) == 3 and not (env / "sft" / "build.lock").exists()
+    llm = Ollama()
+    assert run("generate", "--set", "train", "--workers", "3", llm=llm) == 0
+    assert len(llm.calls) == 6 and len(rows(env / "sft" / "train.raw.jsonl")) == 9
+
+
+def test_finalize_gives_the_same_files_whatever_the_order(env, capsys):
+    many_items(env, 12)
+    assert run("generate", "--set", "train") == 0
+    folder = env / "sft"
+    raw = folder / "train.raw.jsonl"
+
+    def slow(temperature, system, user):
+        time.sleep(0.001 * (len(user) * 7 % 5) + 0.01 * ("비밀질문 0번" in user))
+        verdicts = [True] * user.count("인용: ")
+        return {"verdicts": verdicts if "비밀질문 3번" not in user else [False, *verdicts[1:]]}
+
+    def result(workers):
+        (folder / "train.judge.jsonl").unlink(missing_ok=True)
+        assert run("finalize", "--set", "train", "--judge", "--workers", workers, llm=Ollama(slow)) == 0
+        return [(folder / name).read_bytes() for name in ("train.sft.jsonl", "train.report.json", "review10.md")]
+
+    first = result("1")
+    lines = raw.read_bytes().splitlines(keepends=True)
+    raw.write_bytes(b"".join(lines[::-1]))
+    assert result("1") == first and result("4") == first
+    assert [e.item_id for e in finalized(env)] == [f"비밀id-{n}" for n in range(12) if n != 3]
+
+
+def test_saved_row_format_is_fixed():
+    """지금 만들고 있는 자료를 이어 쓰려면 줄의 모양이 바뀌면 안 된다."""
+    assert list(build.RawRow.model_fields) == [
+        "item_id", "first", "second", "failed", "tries", "exam", "model", "prompt", "code"]
+    assert list(build.JudgeRow.model_fields) == ["item_id", "key", "verdicts"]
+
+
 # ---- 거르기 ----
 
 def finalized(env, name="train") -> list[SftExample]:
@@ -506,7 +663,7 @@ def test_finalize_writes_the_scorer_prompt_and_answer_in_candidate_order(env, ca
     lengths = sorted(len(e.answer) for e in examples)
     assert report["answer_chars"] == {"median": sum(lengths) / 2, "max": lengths[1]}
     saved = json.loads((env / "sft" / "train.report.json").read_text(encoding="utf-8"))
-    assert saved == {k: v for k, v in report.items() if k != "review"}
+    assert saved == {k: v for k, v in report.items() if k not in ("review", "workers")}
     content = (env / "sft" / "train.sft.jsonl").read_bytes()
     assert report["sha256"] == build._sha256(content) and report["lines"] == 2
     assert report["judge_format_errors"] == 0
@@ -1053,6 +1210,7 @@ def test_ollama_render_without_debug_info_is_a_clear_error(body):
 
 
 def test_unknown_arguments_are_refused(env):
-    for argv in (["generate", "--set", "dev"], ["generate", "--set", "train", "--limit", "0"], []):
+    for argv in (["generate", "--set", "dev"], ["generate", "--set", "train", "--limit", "0"],
+                 ["generate", "--set", "train", "--workers", "0"], ["finalize", "--set", "train", "--workers", "9"], []):
         with pytest.raises(SystemExit):
             run(*argv)

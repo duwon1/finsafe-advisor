@@ -8,15 +8,19 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import random
 import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from statistics import median
+from typing import TypeVar
 
 import httpx
 from ollama import Client, ResponseError
@@ -34,6 +38,8 @@ from finetune.sft import SftExample, exam_user_prompt, format_answer, reason_key
 from rules.fact_check import find_quote
 from rules.suitability import check_suitability, is_suitable
 
+T = TypeVar("T")
+R = TypeVar("R")
 SETS = ("train", "tune")
 CODE_FILES = ("finetune/sft.py", "finetune/build.py")
 RETRY_TEMPERATURE = 0.3
@@ -42,6 +48,7 @@ MIN_TRAIN = 1200       # 학습 문항이 이보다 적으면 멈추고 원인�
 MIN_TUNE = 80
 REVIEW_COUNT = 10
 PROGRESS_EVERY = 50
+MAX_WORKERS = 8
 # 서버가 잠깐 끊기거나 모델이 죽었을 때. 다시 부르면 될 수 있다
 SERVER_ERRORS = (httpx.TransportError, ConnectionError, ResponseError, json.JSONDecodeError)
 REQUEST_TIMEOUT = 300      # 초. 답이 없는 서버를 밤새 기다리지 않는다
@@ -197,6 +204,29 @@ class _Failures:
         self.in_a_row = 0
 
 
+def _in_parallel(work: Callable[[T], R], todo: list[T], workers: int) -> Iterator[tuple[T, R]]:
+    """work를 workers개까지 동시에 돌리고, 끝난 차례대로 (할 일, 결과)를 부른 쪽 스레드에 돌려준다.
+
+    미리 줄 세우지 않아서, 부른 쪽이 그만두면 새로 시작하는 일이 없다. 돌던 일은 끝나기를 기다렸다가 버린다.
+    """
+    left = iter(todo)
+    running: dict[Future, T] = {}
+    finished: queue.SimpleQueue = queue.SimpleQueue()
+    with ThreadPoolExecutor(workers) as pool:
+        while True:
+            for job in islice(left, workers - len(running)):
+                future = pool.submit(work, job)
+                running[future] = job
+                future.add_done_callback(finished.put)
+            if not running:
+                return
+            try:
+                future = finished.get(timeout=1)   # 끝없이 기다리면 Windows에서 Ctrl-C가 듣지 않는다
+            except queue.Empty:
+                continue
+            yield running.pop(future), future.result()
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -341,7 +371,8 @@ def _needs_second(job: Job, first: Call, by_id: dict[str, Product]) -> bool:
     return not all(accept_reasons(job, [first], by_id)[0].values())
 
 
-def generate(name: str, limit: int | None, make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
+def generate(name: str, limit: int | None, workers: int, make_llm: Callable[..., LLM],
+             sleep: Callable[[float], None]) -> dict:
     first_llm = _PatientLLM(make_llm(temperature=0.0), sleep)
     retry_llm = _PatientLLM(make_llm(temperature=RETRY_TEMPERATURE), sleep)
     data = _load_data(name, first_llm.model, _load_products())
@@ -358,12 +389,9 @@ def generate(name: str, limit: int | None, make_llm: Callable[..., LLM], sleep: 
         row = done.get(job.item.item_id)
         return row is not None and row.failed
 
-    todo = sorted((job for job in jobs if not is_done(job)), key=failed_before)   # 실패했던 문항은 맨 뒤로
     code = _code_fingerprint()
-    progress = _Progress("이유 만들기", len(jobs), len(jobs) - len(todo))
-    failures = _Failures()
-    made = second_added = 0
-    for job in todo:
+
+    def make(job: Job) -> tuple[RawRow, Exception | None]:
         saved = done.get(job.item.item_id)
         first = saved.first if saved else None
         second = failure = None
@@ -373,27 +401,36 @@ def generate(name: str, limit: int | None, make_llm: Callable[..., LLM], sleep: 
         except SERVER_ERRORS as error:
             failure = error
         tries = (saved.tries if saved else 0) + len(RETRY_WAITS) + 1 if failure else 0
-        row = RawRow(item_id=job.item.item_id, first=first, second=second, failed=failure is not None, tries=tries,
-                     exam=data.exam, model=data.model, prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user), code=code)
-        done[row.item_id] = row
-        if saved:   # 이미 있는 줄은 덧붙일 수 없어 파일을 통째로 바꿔 쓴다
-            _write(path, _jsonl(list(done.values())))
-        else:
-            _append(path, row)
-        if failure:
-            failures.add(failure)
-            continue
-        failures.success()
-        if saved and not saved.failed:
-            second_added += 1
-        else:
-            made += 1
-        progress.step()
+        return RawRow(item_id=job.item.item_id, first=first, second=second, failed=failure is not None, tries=tries,
+                      exam=data.exam, model=data.model, prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user),
+                      code=code), failure
+
+    todo = sorted((job for job in jobs if not is_done(job)), key=failed_before)   # 실패했던 문항은 맨 뒤로
+    progress = _Progress("이유 만들기", len(jobs), len(jobs) - len(todo))
+    failures = _Failures()
+    made = second_added = 0
+    with closing(_in_parallel(make, todo, workers)) as results:   # 파일은 이 스레드만 쓴다
+        for _, (row, failure) in results:
+            saved = done.get(row.item_id)
+            done[row.item_id] = row
+            if saved:   # 이미 있는 줄은 덧붙일 수 없어 파일을 통째로 바꿔 쓴다
+                _write(path, _jsonl(list(done.values())))
+            else:
+                _append(path, row)
+            if failure:
+                failures.add(failure)
+                continue
+            failures.success()
+            if saved and not saved.failed:
+                second_added += 1
+            else:
+                made += 1
+            progress.step()
     rows = [done[job.item.item_id] for job in jobs if job.item.item_id in done]
     return {"set": name, "n": len(jobs), "made": made, "second_added": second_added, "failed": failures.count,
             "second_calls": sum(row.second is not None for row in rows),
             "format_errors": sum(call.format_error for row in rows for call in (row.first, row.second) if call),
-            "model": data.model, "exam": data.exam, "code": code}
+            "model": data.model, "exam": data.exam, "code": code, "workers": workers}
 
 
 # ---- 심판 ----
@@ -448,6 +485,10 @@ def judge_check(make_llm: Callable[..., LLM], sleep: Callable[[float], None]) ->
             "adopt": right >= JUDGE_MIN_RIGHT and caught >= JUDGE_MIN_CAUGHT, "model": llm.model}
 
 
+def _in_order(job: Job, accepted: dict[str, list[Reason]]) -> list[Reason]:
+    return [reason for pid in job.golds for reason in accepted[pid]]
+
+
 class _Judge:
     """문항마다 한 번 묻고 파일에 남긴다. 물어볼 글이 같으면 저장된 답을 쓴다."""
 
@@ -457,23 +498,47 @@ class _Judge:
         self.failures = _Failures()
         self.format_errors = 0
 
-    def _verdicts(self, job: Job, reasons: list[Reason]) -> list[bool] | None:
-        question, risk_type = job.item.question, job.item.risk_type
-        key = _text_hash(self.llm.model, JUDGE_SYSTEM_PROMPT, job.item.item_id,
-                         judge_user_prompt(question, risk_type, job.conditions, reasons))
-        if key not in self.saved:
-            row = JudgeRow(item_id=job.item.item_id, key=key,
-                           verdicts=judge(question, risk_type, job.conditions, reasons, self.llm))
-            _append(self.path, row)
-            self.saved[key] = row
-            self.failures.success()
-        return self.saved[key].verdicts
+    def _key(self, job: Job, reasons: list[Reason]) -> str:
+        return _text_hash(self.llm.model, JUDGE_SYSTEM_PROMPT, job.item.item_id,
+                          judge_user_prompt(job.item.question, job.item.risk_type, job.conditions, reasons))
+
+    def ask(self, asked: list[tuple[Job, dict[str, list[Reason]]]], workers: int, progress: _Progress) -> None:
+        """저장된 답이 없는 문항만 묻는다. 서버 오류로 답을 못 받은 문항은 저장하지 않는다."""
+        todo = []
+        for job, accepted in asked:
+            reasons = _in_order(job, accepted)
+            key = self._key(job, reasons)
+            if key in self.saved:
+                progress.step()
+            else:
+                todo.append((job, reasons, key))
+
+        def work(one: tuple[Job, list[Reason], str]) -> list[bool] | None | Exception:
+            job, reasons, _ = one
+            try:
+                return judge(job.item.question, job.item.risk_type, job.conditions, reasons, self.llm)
+            except SERVER_ERRORS as error:
+                return error
+
+        with closing(_in_parallel(work, todo, workers)) as results:   # 파일은 이 스레드만 쓴다
+            for (job, _, key), verdicts in results:
+                if isinstance(verdicts, Exception):
+                    self.failures.add(verdicts)   # 잇달아 실패하면 여기서 멈춘다
+                else:
+                    row = JudgeRow(item_id=job.item.item_id, key=key, verdicts=verdicts)
+                    _append(self.path, row)
+                    self.saved[key] = row
+                    self.failures.success()
+                progress.step()
 
     def keep(self, job: Job, accepted: dict[str, list[Reason]],
              rejected: Counter) -> tuple[dict[str, list[Reason]], str | None]:
-        """심판이 참이라고 한 이유와, 문항을 빼야 하면 그 까닭. 버린 이유는 rejected에 센다."""
-        reasons = [reason for pid in job.golds for reason in accepted[pid]]
-        verdicts = self._verdicts(job, reasons)
+        """ask 뒤에 부른다. 심판이 참이라고 한 이유와, 문항을 빼야 하면 그 까닭. 버린 이유는 rejected에 센다."""
+        reasons = _in_order(job, accepted)
+        row = self.saved.get(self._key(job, reasons))
+        if row is None:
+            return accepted, "만들지 못함"
+        verdicts = row.verdicts
         if verdicts is None:
             self.format_errors += 1
             rejected["심판 형식 오류"] += len(reasons)
@@ -519,7 +584,8 @@ def _minimum(name: str) -> int:
     return MIN_TRAIN if name == "train" else MIN_TUNE
 
 
-def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
+def finalize(name: str, use_judge: bool, workers: int, make_llm: Callable[..., LLM],
+             sleep: Callable[[float], None]) -> dict:
     folder = _sft_dir()
     sft_path, report_path = folder / f"{name}.sft.jsonl", folder / f"{name}.report.json"
     for path in (report_path, sft_path):   # 중간에 멈추면 예전 결과가 새 결과처럼 보이지 않게 먼저 지운다
@@ -532,8 +598,7 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
     judge_ = _Judge(folder / f"{name}.judge.jsonl", llm) if use_judge else None
     dropped: Counter = Counter()
     rejected: Counter = Counter()
-    kept: list[tuple[Job, list[Recommendation]]] = []
-    examples: list[SftExample] = []
+    checked: list[tuple[Job, dict[str, list[Reason]]]] = []   # 규칙을 통과한 문항. 문제 파일의 순서
     progress = _Progress("거르기", len(raw), 0)
     for item in data.items:
         row = raw.get(item.item_id)
@@ -548,21 +613,28 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
         accepted, problems = accept_reasons(job, calls, data.by_id)
         rejected += problems
         why = _drop_reason(calls, accepted)
-        if why is None and judge_:
-            try:
-                accepted, why = judge_.keep(job, accepted, rejected)
-            except SERVER_ERRORS as error:
-                judge_.failures.add(error)   # 잇달아 실패하면 여기서 멈춘다
-                why = "만들지 못함"
-        progress.step()
         if why is not None:
             dropped[why] += 1
-            continue
+        else:
+            checked.append((job, accepted))
+        if why is not None or judge_ is None:
+            progress.step()
+    if judge_:
+        judge_.ask(checked, workers, progress)
+
+    kept: list[tuple[Job, list[Recommendation]]] = []
+    examples: list[SftExample] = []
+    for job, accepted in checked:
+        if judge_:
+            accepted, why = judge_.keep(job, accepted, rejected)
+            if why is not None:
+                dropped[why] += 1
+                continue
         recommendations = [Recommendation(product_id=pid, reasons=accepted[pid][:MAX_REASONS]) for pid in job.golds]
         kept.append((job, recommendations))
         examples.append(SftExample(
-            item_id=item.item_id, answer=format_answer(recommendations),
-            prompt=render_prompt(RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(item, job.conditions, data.by_id))))
+            item_id=job.item.item_id, answer=format_answer(recommendations),
+            prompt=render_prompt(RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(job.item, job.conditions, data.by_id))))
 
     content = _jsonl(examples)
     not_generated = len(data.items) - len(raw)
@@ -581,7 +653,7 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
         "stop": not_generated > 0 or dropped["만들지 못함"] > MAX_NOT_MADE or len(examples) < _minimum(name),
     }
     _write(sft_path, content)
-    shown = dict(report)
+    shown = {**report, "workers": workers}   # 자료와 보고서는 동시에 몇 개를 돌렸든 같다
     if name == "train":
         picked = random.Random(0).sample(kept, min(REVIEW_COUNT, len(kept)))
         review = folder / "review10.md"
@@ -764,6 +836,8 @@ def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = timed_oll
     filtering.add_argument("--judge", action="store_true", help="인용이 이유를 뒷받침하는지 모델에게 한 번 더 묻는다")
     for command in (making, filtering):
         command.add_argument("--set", dest="set_name", choices=SETS, required=True)
+        command.add_argument("--workers", type=int, choices=range(1, MAX_WORKERS + 1), default=1, metavar="N",
+                             help=f"동시에 돌릴 문항 수(1~{MAX_WORKERS})")
     commands.add_parser("audit", help="완성된 자료를 처음부터 다시 검사한다")
     args = parser.parse_args(argv)
 
@@ -774,8 +848,10 @@ def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = timed_oll
             result = audit(make_llm, render)
         else:
             with _lock(_sft_dir()):
-                result = (generate(args.set_name, args.limit, make_llm, sleep) if args.command == "generate"
-                          else finalize(args.set_name, args.judge, make_llm, sleep))
+                if args.command == "generate":
+                    result = generate(args.set_name, args.limit, args.workers, make_llm, sleep)
+                else:
+                    result = finalize(args.set_name, args.judge, args.workers, make_llm, sleep)
     except (ScoreError, RuntimeError, FileNotFoundError, *SERVER_ERRORS) as error:
         print(error, file=sys.stderr)
         return 1
