@@ -497,7 +497,7 @@ class FakeRun:
         self.used, self.finals = [], []
         self.stop_at = self.bad_at = self.oom_at = None
         self.stop = None
-        self.now, self.step_seconds = 0.0, 36.0
+        self.now, self.step_seconds, self.final_seconds = 0.0, 36.0, 0.0
         monkeypatch.setattr(train_module.time, "monotonic", lambda: self.now)
         self.rates, self.free_gb, self.load_error = [], 45.0, None
         self.memory_error, self.stop_while_loading, self.step_error = None, False, OutOfMemoryError()
@@ -511,7 +511,7 @@ class FakeRun:
             "accumulate": self.accumulate, "update": self.update,
             "evaluate": lambda model, items, stop: {"loss": 0.5, "id_loss": 0.5},
             "save_checkpoint": self.save, "load_checkpoint": self.load,
-            "write_final": lambda model, tokenizer, out, step, tune: self.finals.append(step),
+            "write_final": self.write_final,
             "StopRequest": self.make_stop,
         }
         for name, value in replace.items():
@@ -565,6 +565,12 @@ class FakeRun:
         return main(["train", "--data", str(self.data), "--model", "모델", "--out", str(self.out),
                      "--hours", str(hours)])
 
+    def write_final(self, model, tokenizer, out, step, tune, stop):
+        self.finals.append(step)
+        self.final_stops = [stop()]
+        self.now += self.final_seconds
+        self.final_stops.append(stop())
+
     def saved(self):
         return sorted(train_module.complete_checkpoints(self.out))
 
@@ -584,6 +590,12 @@ def test_train_runs_the_plan_and_measures_every_checkpoint(fake):
     assert [e["step"] for e in fake.lines("eval.jsonl")] == fake.saved()
     assert [line["step"] for line in fake.lines("log.jsonl")] == [*range(1, 21), 20]
     assert fake.finals == [20]
+
+
+def test_writing_answers_stops_when_the_time_is_up(fake):
+    fake.final_seconds = 9.9 * 3600   # 학습에 0.2시간을 썼다
+    assert fake.train(hours=10.0) == 0
+    assert fake.final_stops == [False, True]
 
 
 def test_a_stopped_run_saves_and_continues_with_the_same_items(fake):

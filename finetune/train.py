@@ -862,8 +862,8 @@ def collect_final(out: Path) -> int:
     return best
 
 
-def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> None:
-    """파일을 먼저 모으고, 오래 걸리는 답 쓰기를 나중에 한다."""
+def write_final(model, tokenizer, out: Path, step: int, tune: list[dict], stop) -> None:
+    """파일을 먼저 모으고, 오래 걸리는 답 쓰기를 나중에 한다. 끄라고 하거나 시간이 다 되면 남은 답은 쓰지 않는다."""
     import torch
     best = collect_final(out)
     if best != step:
@@ -871,6 +871,9 @@ def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> Non
     model.eval()
     end = tokenizer.convert_tokens_to_ids(ANSWER_END)
     for item in tune[:FINAL_ANSWERS]:
+        if stop():
+            print("남은 답은 쓰지 않는다", flush=True)
+            return
         prompt = torch.tensor([item["input_ids"][:item["prompt_tokens"]]], device="cuda")
         with torch.no_grad():
             output = model.generate(input_ids=prompt, attention_mask=torch.ones_like(prompt), do_sample=False,
@@ -1008,7 +1011,7 @@ def run_training(args, stop: StopRequest) -> int:
         print("저장본이 하나도 없다")
         return EXIT_FAILED
     if ending in ("done", "time", "abort") and not stop():
-        write_final(model, tokenizer, out, step, tune)
+        write_final(model, tokenizer, out, step, tune, lambda: stop() or hours_used() > args.hours)
     return {"done": EXIT_OK, "time": EXIT_OK, "signal": EXIT_INTERRUPTED}.get(ending, EXIT_FAILED)
 
 
