@@ -1193,3 +1193,18 @@ def test_setup_keeps_every_large_path_in_the_work_folder(server):
     paths = [word for line in calls for word in line.split() if "/" in word]
     assert len(paths) == 6 and all("/work/" in path for path in paths)
     assert (server.folder / "work" / "finetune-env" / "bin" / "python").exists()
+
+
+def test_a_module_read_twice_is_not_a_changed_kernel(tmp_path):
+    source = "def kernel(x):\n    return x + 1\n"
+
+    def load(text, file):
+        scope = {"__name__": "lib"}
+        exec(compile(text, file, "exec"), scope)
+        return scope["kernel"]
+
+    first, again = load(source, "lib.py"), load(source, "lib.py")
+    assert first is not again
+    assert kernel_change({"k": first}, {"k": again}) is None
+    assert "바뀌었다" in kernel_change({"k": first}, {"k": load(source.replace("+ 1", "+ 2"), "lib.py")})
+    assert "바뀌었다" in kernel_change({"k": first}, {"k": load(source, "other.py")})

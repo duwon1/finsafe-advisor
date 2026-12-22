@@ -343,10 +343,19 @@ def function_name(function) -> str:
     return f"{function.__module__}.{function.__qualname__}"
 
 
+def same_function(a, b) -> bool:
+    """unsloth가 모듈을 다시 읽으면 같은 코드의 함수가 새로 생긴다. 이름, 파일, 코드가 모두 같으면 같은 함수로 본다."""
+    if a is b:
+        return True
+    codes = [getattr(f, "__code__", None) for f in (a, b)]
+    return (None not in codes and codes[0] == codes[1] and codes[0].co_filename == codes[1].co_filename
+            and function_name(a) == function_name(b) and not a.__closure__ and not b.__closure__)
+
+
 def kernel_change(before: dict, after: dict) -> str | None:
     """검사한 함수와 모델을 불러온 뒤에 쓰이는 함수가 같은지."""
     changed = [f"{function_name(before[name])} -> {function_name(after[name])}"
-               for name in before if before[name] is not after[name]]
+               for name in before if not same_function(before[name], after[name])]
     return f"모델을 불러온 뒤 계산 함수가 바뀌었다: {', '.join(changed)}" if changed else None
 
 
