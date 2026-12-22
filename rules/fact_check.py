@@ -31,11 +31,37 @@ def _collapse_whitespace(text: str) -> str:
     return " ".join(text.split())
 
 
+# 인용을 대조할 때 무시하는 글자: 공백과 따옴표 여섯 개. 다른 글자는 하나도 봐주지 않는다.
+_QUOTE_MARKS = "\"'\u201c\u201d\u2018\u2019"
+
+
+def _is_ignored(ch: str) -> bool:
+    return ch.isspace() or ch in _QUOTE_MARKS
+
+
+def find_quote(quote: str, description: str) -> str | None:
+    """띄어쓰기와 따옴표를 무시하고 인용을 찾아, 설명 원문의 구절을 돌려준다. 없으면 None."""
+    needle = "".join(ch for ch in quote if not _is_ignored(ch))
+    if not needle:
+        return None
+    # 무시하지 않는 글자만 모으고, 각 글자가 원문 어디에 있었는지 적어 둔다.
+    kept = [(i, ch) for i, ch in enumerate(description) if not _is_ignored(ch)]
+    hay = "".join(ch for _, ch in kept)
+    pos = hay.find(needle)
+    if pos < 0:
+        return None
+    start = kept[pos][0]
+    end = kept[pos + len(needle) - 1][0] + 1
+    # 인용이 따옴표로 시작하고 원문의 바로 앞 글자도 따옴표면 그 따옴표까지 포함한다.
+    if quote.lstrip()[:1] in _QUOTE_MARKS and start > 0 and description[start - 1] in _QUOTE_MARKS:
+        start -= 1
+    return description[start:end]
+
+
 def check_quote(quote: str, description: str) -> str | None:
-    quote = _collapse_whitespace(quote)
-    if len(quote) < MIN_QUOTE_LEN:
+    if len(_collapse_whitespace(quote)) < MIN_QUOTE_LEN or not any(not _is_ignored(c) for c in quote):
         return "인용이 너무 짧음"
-    if quote not in _collapse_whitespace(description):
+    if find_quote(quote, description) is None:
         return "인용이 상품 정보에 없음"
     return None
 
@@ -203,7 +229,8 @@ def fact_check(
             if problem:
                 removed.append(RemovedSentence(product_id=rec.product_id, text=reason.text, reason=problem))
             else:
-                good.append(reason)
+                source = find_quote(reason.quote, product.description)
+                good.append(reason.model_copy(update={"quote": source}))
         if good:
             kept.append(Recommendation(product_id=rec.product_id, reasons=good))
         else:

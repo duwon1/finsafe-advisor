@@ -228,3 +228,9 @@ def test_candidate_product_ids_are_not_numbers(products, product_by_id):
     f001 = product_by_id["F-001"]
     assert check_numbers("2가지 장점이 있습니다.", f001, set(), product_ids=["F-001", "F-002"]) == (
         "숫자가 상품 정보와 다름: 2")
+
+
+def test_kept_quote_is_original_source_span(products):
+    reason = Reason(text="언제든 환매할 수 있습니다.", quote="언제든 환매할수 있다")
+    result = fact_check([Recommendation(product_id="F-001", reasons=[reason])], products, set())
+    assert result.kept[0].reasons[0].quote == "언제든 환매할 수 있다"

@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from agents.llm import FakeLLM
 from agents.recommender import (
     RECOMMEND_SYSTEM_PROMPT,
@@ -38,3 +41,10 @@ def test_recommend_without_products_skips_llm(customer_by_id):
     llm = FakeLLM([])
     assert recommend(customer_by_id["C-A"], "질문", Conditions(), [], llm) == []
     assert llm.calls == []
+
+
+def test_recommendation_requires_at_least_one_reason():
+    with pytest.raises(ValidationError):
+        RecommenderOutput.model_validate({"recommendations": [{"product_id": "F-001", "reasons": []}]})
+    schema = RecommenderOutput.model_json_schema()
+    assert schema["$defs"]["Recommendation"]["properties"]["reasons"]["minItems"] == 1

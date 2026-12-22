@@ -47,7 +47,7 @@ class Reason(BaseModel):
 
 class Recommendation(BaseModel):
     product_id: str
-    reasons: list[Reason]
+    reasons: list[Reason] = Field(min_length=1)
 
 
 class Exclusion(BaseModel):
