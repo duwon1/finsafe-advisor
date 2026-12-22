@@ -82,7 +82,7 @@ def test_nothing_allowed_ends_without_calling_recommender(customer_by_id, produc
     assert search["detail"]["shown_exclusions"] == [e.product_id for e in result.exclusions]
 
 
-def test_stated_product_type_comes_first_and_is_logged(customer_by_id, products, retriever, product_by_id):
+def test_stated_product_type_comes_first_and_is_logged(customer_by_id, products, retriever):
     conditions = {**CONDITIONS, "product_type": "채권형"}
     llm = FakeLLM([conditions, {"recommendations": []}])
     result = consult(customer_by_id["C-C"], QUESTION, products, llm, retriever=retriever, top_k=5)
@@ -93,6 +93,9 @@ def test_stated_product_type_comes_first_and_is_logged(customer_by_id, products,
     assert set(shortlist[:len(bonds)]) == bonds
     assert (detail["product_type"], detail["risk_preference"]) == ("채권형", None)
     assert detail["matched"] == [int(pid in bonds) for pid in shortlist]
+    prompt = llm.calls[1]["user"]
+    assert "product_type" not in prompt and "risk_preference" not in prompt
+    assert not any(line.startswith(("원하는 상품", "위험 선호")) for line in prompt.splitlines())
 
 
 def test_stable_customer_never_gets_riskier_candidates(customer_by_id, products, retriever, product_by_id):

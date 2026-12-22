@@ -74,3 +74,42 @@ def test_share_classes_have_same_family(a, b):
 ])
 def test_different_funds_stay_apart(a, b):
     assert fund_family(a) != fund_family(b)
+
+
+@pytest.mark.parametrize("marked", [
+    "가짜 펀드(C-e)", "가짜 펀드(C1)", "가짜 펀드(Cpe(퇴직연금))", "가짜 펀드(C-P2(퇴직연금))",
+    "가짜 펀드(S(P)2)", "가짜 펀드(클래스(C-e))", "가짜 펀드((C-Pe))", "가짜 펀드(c)",
+    "가짜 펀드(PRS)", "가짜 펀드(수수료미징구-온라인-퇴직연금(C-P2e))", "가짜 펀드(오프라인(A))",
+    "가짜 펀드(디폴트옵션)", "가짜 펀드 종류A", "가짜 펀드 ClassA",
+])
+def test_class_marker_shapes_are_removed(marked):
+    assert fund_family(marked) == fund_family("가짜 펀드")
+
+
+def test_bare_marker_after_bracket_is_removed():
+    assert fund_family("가짜 펀드[채권]C-Pe") == fund_family("가짜 펀드[채권]")
+
+
+@pytest.mark.parametrize("a, b", [
+    ("가짜 펀드 H C-e", "가짜 펀드 C-e"),
+    ("가짜 펀드(H-A)", "가짜 펀드(UH-A)"),
+    ("가짜 펀드 H-A", "가짜 펀드 UH-A"),
+    ("가짜 TDF2030 A", "가짜 TDF2040 A"),
+    ("가짜 펀드(주식)", "가짜 펀드(채권)"),
+    ("가짜 펀드(PAM모투자)(주식)", "가짜 펀드(주식)"),
+])
+def test_hedge_and_unrelated_parentheses_stay_apart(a, b):
+    assert fund_family(a) != fund_family(b)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("가짜 TDF2030 A", "가짜 TDF2030(C-P2(퇴직연금))"),
+    ("가짜 펀드(H)(C-e)", "가짜 펀드(H)(수수료미징구-온라인(C-e))"),
+])
+def test_nested_and_bare_markers_group_together(a, b):
+    assert fund_family(a) == fund_family(b)
+
+
+@pytest.mark.parametrize("name", ["가짜 펀드((C-e)", "가짜 펀드(C-e))", "(", ")", ""])
+def test_unbalanced_names_do_not_raise(name):
+    fund_family(name)
