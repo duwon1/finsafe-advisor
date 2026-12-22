@@ -428,3 +428,28 @@ def test_first_broken_rule_is_named():
 ])
 def test_most_suitable_is_not_a_comparison(text, caught):
     assert _points_at_other_products(text, "") is caught
+
+
+DESC_9 = "국내 우량 채권에 자산의 60% 이상을 투자해 이자 수익을 추구한다. 주식형보다 위험이 상대적으로 낮은 편이다."
+
+
+@pytest.mark.parametrize("text", [
+    "3년 동안 맡기실 고객님께 가장 적합한 상품입니다.",
+    "여윳돈을 굴리시려는 고객님께 최고의 선택입니다.",
+    "여윳돈을 굴리시려는 고객님께 최적의 상품입니다.",
+    "보수가 더 낮은 편이라 오래 맡기시기에 부담이 적습니다.",
+    "상대적으로 위험이 낮아 3년 동안 맡기시기에 어울립니다.",
+    "예금보다 높은 이자를 바라시는 고객님께 어울립니다.",
+])
+def test_comparisons_need_the_quote(text):
+    product = PRODUCT.model_copy(update={"description": DESC_9})
+    first = Reason(text=text, quote="국내 우량 채권에 자산의 60% 이상을 투자해")
+    assert reason_problem(first, product, {"3"}, [], set()) == "근거 없는 비교"
+
+
+def test_comparison_in_the_quote_or_a_plain_word_is_fine():
+    product = PRODUCT.model_copy(update={"description": DESC_9})
+    own = Reason(text="위험이 상대적으로 낮다고 밝히고 있어 조심스러운 고객님께 어울립니다.", quote="주식형보다 위험이 상대적으로 낮은 편이다")
+    plain = Reason(text="무엇보다 이자 수익을 바라시는 고객님의 뜻과 잘 맞습니다.", quote="국내 우량 채권에 자산의 60% 이상을 투자해 이자 수익을")
+    assert reason_problem(own, product, set(), [], set()) is None
+    assert reason_problem(plain, product, set(), [], set()) is None

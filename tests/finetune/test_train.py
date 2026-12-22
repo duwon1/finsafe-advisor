@@ -999,8 +999,8 @@ def test_broken_deadline_is_refused(server):
     assert server.calls() == []
 
 
-def test_out_of_memory_is_retried_three_times_then_collected(server):
-    server.run(codes=[4, 4, 4, 4, 4])
+def test_out_of_memory_is_retried_up_to_the_limit_then_collected(server):
+    server.run(codes=[4, 4, 4, 4, 4], RETRIES="3")
     assert server.calls() == ["preflight", "train", *["sleep", "train"] * 3, "collect"]
     assert "sleep 300" in (server.folder / "calls").read_text(encoding="utf-8")
     assert server.exit_code() == 4

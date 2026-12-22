@@ -14,7 +14,7 @@ set -euo pipefail
 
 SESSION=finetune
 MIN_HOURS=0.3   # 이보다 적게 남으면 모델을 불러와 마무리하기에도 모자란다
-RETRIES=3
+RETRIES=${RETRIES:-100}   # 여럿이 쓰는 GPU라 잠깐씩 막힐 수 있다. 끝나는 시각이 어차피 끊어 준다
 RETRY_WAIT=300
 MIN_TMP_KB=5000000   # /tmp에 이만큼도 없으면 임시 폴더를 옮긴다
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

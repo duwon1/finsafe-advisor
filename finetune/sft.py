@@ -43,6 +43,12 @@ _LIST_MARKER_RE = re.compile(r"[-*•·]|\d+[.)](?!\d)")   # "0.15%"로 시작�
 _OTHER_PRODUCT_RES = [
     *(re.compile(r"(?<![0-9A-Za-z가-힣])" + r"\s*".join(word)) for word in OTHER_PRODUCT_WORDS),
     *(re.compile(r"\s*".join(word)) for word in (*GLUED_PRODUCT_WORDS, "에비해"))]
+# 최상급과 견주는 말. 이유를 쓰는 모델은 다른 후보를 못 봤으므로 인용에 없는 한 근거가 없다.
+# "가장 걱정하시는"처럼 고객의 마음을 말한 것은 괜찮다.
+_CUSTOMER_MIND = r"(?!(?:많이|크게|먼저)?\s*(?:걱정|우려|중요|중시|원하|바라|필요|신경|강조))"
+_COMPARISON_RES = [re.compile(r"(?<![가-힣])" + word) for word in (
+    r"가장\s+" + _CUSTOMER_MIND, r"제일\s+" + _CUSTOMER_MIND, r"최고(?:의|\s*수준)", r"최적(?:의|입니다|화된)", r"상대적으로",
+    r"더욱?\s*(?:낮|높|적은|적게|적어|많|큰|크|안전|안정|유리|저렴)", r"(?!(?:무엇|그)보다)[가-힣]+보다\s")]
 _NEXT_SENTENCE_RE = re.compile(r"[.!?]\s")
 _MARKDOWN = ("**", "`", "#")
 
@@ -165,6 +171,8 @@ def reason_problem(reason: Reason, product: Product, allowed_numbers: set[str],
         return "금지 낱말"
     if _points_at_other_products(text, source):
         return "다른 상품"
+    if any(pattern.search(text) and not pattern.search(source) for pattern in _COMPARISON_RES):
+        return "근거 없는 비교"
     if not _is_one_plain_sentence(text):
         return "문장 모양"
     if reason_key(text) in seen:
