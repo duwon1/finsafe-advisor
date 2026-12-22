@@ -7,6 +7,7 @@ from agents.extractor import (
 )
 from agents.llm import FakeLLM
 from core.models import Conditions
+from eval.condition_check import load_cases
 
 
 def test_extract_conditions_sends_question_and_returns_conditions():
@@ -50,3 +51,18 @@ def test_prompt_tells_not_to_guess_risk_preference():
     # 투자성향 이름, 상품 종류, 투자 기간에서 위험 선호를 짐작하던 실제 오답 3개를 막는 문장
     assert "직접 말했을 때만" in EXTRACT_SYSTEM_PROMPT
     assert "짐작하지 말고 null" in EXTRACT_SYSTEM_PROMPT
+
+
+def test_prompt_excludes_rejected_or_already_held_product_types():
+    assert "싫다고 하거나 이미 가지고 있다고 하거나" in EXTRACT_SYSTEM_PROMPT
+    assert "원하는 종류가 아니니 쓰지 마세요" in EXTRACT_SYSTEM_PROMPT
+
+
+def test_prompt_reads_safety_with_high_return_as_low():
+    assert "안전과 높은 수익을 함께 말하면 \"낮게\"로 쓰세요" in EXTRACT_SYSTEM_PROMPT
+
+
+def test_prompt_does_not_copy_the_check_questions():
+    for case in load_cases():
+        for sentence in case.question.replace("?", ".").replace(",", ".").split("."):
+            assert len(sentence.strip()) < 5 or sentence.strip() not in EXTRACT_SYSTEM_PROMPT

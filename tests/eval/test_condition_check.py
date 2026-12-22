@@ -24,8 +24,14 @@ EMBEDDER = FakeEmbedder(["채권", "주식"])
 RETRIEVER = Retriever(build_index(PRODUCTS, EMBEDDER), EMBEDDER)
 
 
-def test_load_cases_has_twenty_with_expected_mix():
+def test_load_cases_has_three_groups():
     cases = load_cases()
+    assert Counter(c.group for c in cases) == {"기준": 20, "확인": 10, "까다로움": 6}
+    assert len({c.question for c in cases}) == 36
+
+
+def test_load_cases_has_twenty_with_expected_mix():
+    cases = [c for c in load_cases() if c.group == "기준"]
     assert len(cases) == 20
     kinds = Counter((c.product_type is not None, c.risk_preference is not None) for c in cases)
     assert kinds == {(False, False): 4, (True, False): 6, (False, True): 5, (True, True): 5}
@@ -72,6 +78,28 @@ def test_main_prints_one_json_without_text(monkeypatch, capsys):
     monkeypatch.setattr(cc, "load_cases", lambda: cases)
     assert main([]) == 0
     out = capsys.readouterr().out
-    assert json.loads(out)["cases"] == 1
+    assert json.loads(out)["기준"]["cases"] == 1
     assert "질문" not in out and "펀드" not in out
     assert out.count("\n") == 1
+
+
+def test_main_measures_each_group_separately(monkeypatch, capsys):
+    cases = [ConditionCase("채권 상품", "공격투자형", "채권형", None, "기준"),
+             ConditionCase("주식 상품", "공격투자형", "주식형", None, "확인"),
+             ConditionCase("채권 말고 주식", "공격투자형", "주식형", None, "까다로움"),
+             ConditionCase("주식 상품 하나", "공격투자형", "주식형", None, "확인")]
+    answers = {"채권 상품": "채권형", "주식 상품": "주식형", "채권 말고 주식": "채권형", "주식 상품 하나": "주식형"}
+
+    class ByQuestion:
+        def chat_json(self, system, user, schema):
+            return schema(product_type=answers[user.removeprefix("고객 질문: ")])
+
+    monkeypatch.setattr(cc, "open_retriever", lambda: (PRODUCTS, RETRIEVER))
+    monkeypatch.setattr(cc, "OllamaLLM", ByQuestion)
+    monkeypatch.setattr(cc, "load_cases", lambda: cases)
+    assert main([]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert list(out) == ["기준", "확인", "까다로움"]
+    assert [m["cases"] for m in out.values()] == [1, 2, 1]
+    assert [m["both_correct"] for m in out.values()] == [1.0, 1.0, 0.0]
+    assert out["확인"] == measure_cases([cases[1], cases[3]], PRODUCTS, RETRIEVER, ByQuestion())

@@ -20,6 +20,7 @@ class ConditionCase:
     risk_type: RiskType
     product_type: str | None
     risk_preference: str | None
+    group: str = "기준"   # 기준, 확인, 까다로움
 
 
 def load_cases() -> list[ConditionCase]:
@@ -72,7 +73,12 @@ def measure_cases(cases: list[ConditionCase], products: list[Product], retriever
 
 def main(argv: list[str] | None = None) -> int:
     products, retriever = open_retriever()
-    print(json.dumps(measure_cases(load_cases(), products, retriever, OllamaLLM()), ensure_ascii=False))
+    llm = OllamaLLM()
+    groups: dict[str, list[ConditionCase]] = {}
+    for case in load_cases():
+        groups.setdefault(case.group, []).append(case)
+    print(json.dumps({group: measure_cases(cases, products, retriever, llm) for group, cases in groups.items()},
+                     ensure_ascii=False))
     return 0
 
 

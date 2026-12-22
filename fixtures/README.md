@@ -7,7 +7,7 @@
 | `products.json` | 가상 상품 12개 (증권 10, 보험 2) | **임시.** 실제 상품데이터의 필드를 아직 모른다 |
 | `customers.json` | 가상 고객 4명과 시연용 질문 | **임시.** 실제 소비자데이터의 필드를 아직 모른다 |
 | `labels_sample.json` | 라벨 모양의 가짜 레코드 3건 | AI Hub 공개 페이지의 「어노테이션 포맷 및 데이터 구조」 (12개 키) |
-| `condition_questions.json` | 조건 추출 점검용 지어낸 질문 20개와 기대 조건 (`python -m eval.condition_check`) | 직접 만든 문장. 조건 없음 4, 종류만 6, 선호만 5, 둘 다 5 |
+| `condition_questions.json` | 조건 추출 점검용 지어낸 질문 36개와 기대 조건 (`python -m eval.condition_check`) | 직접 만든 문장. `group`은 기준 20(조건 없음 4, 종류만 6, 선호만 5, 둘 다 5), 확인 10, 까다로움 6(거절하거나 이미 가진 종류, 섞인 위험 선호) |
 
 ## 실제 데이터를 받으면 고칠 것
 
