@@ -19,7 +19,7 @@ from pathlib import Path
 from statistics import median
 
 import httpx
-from ollama import ResponseError
+from ollama import Client, ResponseError
 from pydantic import BaseModel, Field, ValidationError, create_model
 
 from agents.extractor import condition_numbers
@@ -43,9 +43,11 @@ MIN_TUNE = 80
 REVIEW_COUNT = 10
 PROGRESS_EVERY = 50
 # 서버가 잠깐 끊기거나 모델이 죽었을 때. 다시 부르면 될 수 있다
-SERVER_ERRORS = (httpx.TransportError, ConnectionError, ResponseError)
+SERVER_ERRORS = (httpx.TransportError, ConnectionError, ResponseError, json.JSONDecodeError)
+REQUEST_TIMEOUT = 300      # 초. 답이 없는 서버를 밤새 기다리지 않는다
 RETRY_WAITS = (5, 30)      # 초. 모두 세 번 부른다
 MAX_FAILED_IN_A_ROW = 5    # 이만큼 잇달아 실패하면 서버가 꺼진 것으로 본다
+MAX_NOT_MADE = 10          # 끝내 실패한 문항은 묶음마다 이만큼까지만 빼고 넘어간다
 JUDGE_MIN_RIGHT = 17   # 20쌍 중 이만큼 맞히고
 JUDGE_MIN_CAUGHT = 8   # 엉뚱한 10쌍 중 이만큼 잡아야 심판을 쓴다
 
@@ -84,8 +86,10 @@ class Call(BaseModel):
 
 class RawRow(BaseModel):
     item_id: str
-    first: Call
+    first: Call | None       # 첫 번째 답도 받지 못하고 실패했으면 None
     second: Call | None = None
+    failed: bool = False     # 서버 오류로 끝내 못 만든 문항. 다음 generate가 다시 해 본다
+    tries: int = 0           # 실패한 문항에 지금까지 해 본 횟수
     exam: str     # 문제 파일의 해시
     model: str
     prompt: str   # 보낸 글(지시문, 질문, 조건, 상품 설명)의 해시
@@ -155,6 +159,10 @@ class _Progress:
               file=sys.stderr, flush=True)
 
 
+def timed_ollama(temperature: float = 0.0) -> OllamaLLM:
+    return OllamaLLM(temperature=temperature, client=Client(timeout=REQUEST_TIMEOUT))
+
+
 class _PatientLLM:
     """서버 오류면 잠시 기다렸다가 다시 부른다. 끝내 안 되면 그 오류를 그대로 올려 보낸다."""
 
@@ -172,7 +180,7 @@ class _PatientLLM:
 
 
 class _Failures:
-    """서버 오류로 건너뛴 문항. 잇달아 실패하면 멈춘다."""
+    """이번에 서버 오류로 실패한 문항. 잇달아 실패하면 멈춘다."""
 
     def __init__(self) -> None:
         self.count = self.in_a_row = 0
@@ -343,30 +351,42 @@ def generate(name: str, limit: int | None, make_llm: Callable[..., LLM], sleep: 
 
     def is_done(job: Job) -> bool:
         row = done.get(job.item.item_id)   # 규칙이 엄격해지면 저장된 문항에도 두 번째 답이 필요해질 수 있다
-        return row is not None and (row.second is not None or not _needs_second(job, row.first, data.by_id))
+        return (row is not None and not row.failed
+                and (row.second is not None or not _needs_second(job, row.first, data.by_id)))
 
-    todo = [job for job in jobs if not is_done(job)]
+    def failed_before(job: Job) -> bool:
+        row = done.get(job.item.item_id)
+        return row is not None and row.failed
+
+    todo = sorted((job for job in jobs if not is_done(job)), key=failed_before)   # 실패했던 문항은 맨 뒤로
     code = _code_fingerprint()
     progress = _Progress("이유 만들기", len(jobs), len(jobs) - len(todo))
     failures = _Failures()
     made = second_added = 0
     for job in todo:
         saved = done.get(job.item.item_id)
+        first = saved.first if saved else None
+        second = failure = None
         try:
-            first = saved.first if saved else _ask(job, first_llm)
+            first = first or _ask(job, first_llm)
             second = _ask(job, retry_llm) if _needs_second(job, first, data.by_id) else None
         except SERVER_ERRORS as error:
-            failures.add(error)
-            continue
-        failures.success()
-        row = RawRow(item_id=job.item.item_id, first=first, second=second, exam=data.exam, model=data.model,
-                     prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user), code=code)
+            failure = error
+        tries = (saved.tries if saved else 0) + len(RETRY_WAITS) + 1 if failure else 0
+        row = RawRow(item_id=job.item.item_id, first=first, second=second, failed=failure is not None, tries=tries,
+                     exam=data.exam, model=data.model, prompt=_text_hash(REASON_SYSTEM_PROMPT, job.user), code=code)
         done[row.item_id] = row
         if saved:   # 이미 있는 줄은 덧붙일 수 없어 파일을 통째로 바꿔 쓴다
             _write(path, _jsonl(list(done.values())))
-            second_added += 1
         else:
             _append(path, row)
+        if failure:
+            failures.add(failure)
+            continue
+        failures.success()
+        if saved and not saved.failed:
+            second_added += 1
+        else:
             made += 1
         progress.step()
     rows = [done[job.item.item_id] for job in jobs if job.item.item_id in done]
@@ -500,9 +520,12 @@ def _minimum(name: str) -> int:
 
 
 def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Callable[[float], None]) -> dict:
+    folder = _sft_dir()
+    sft_path, report_path = folder / f"{name}.sft.jsonl", folder / f"{name}.report.json"
+    for path in (report_path, sft_path):   # 중간에 멈추면 예전 결과가 새 결과처럼 보이지 않게 먼저 지운다
+        path.unlink(missing_ok=True)
     llm = _PatientLLM(make_llm(temperature=0.0), sleep)
     data = _load_data(name, llm.model, _load_products())
-    folder = _sft_dir()
     raw = _load_raw(folder / f"{name}.raw.jsonl", data)
     if not raw:
         raise ScoreError(f"{name}.raw.jsonl이 없습니다. 먼저 python -m finetune.build generate --set {name}을 돌리세요")
@@ -516,6 +539,10 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
         row = raw.get(item.item_id)
         if row is None:
             continue
+        if row.failed:
+            dropped["만들지 못함"] += 1
+            progress.step()
+            continue
         job = data.job(item)
         calls = [call for call in (row.first, row.second) if call]
         accepted, problems = accept_reasons(job, calls, data.by_id)
@@ -525,8 +552,8 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
             try:
                 accepted, why = judge_.keep(job, accepted, rejected)
             except SERVER_ERRORS as error:
-                judge_.failures.add(error)
-                continue
+                judge_.failures.add(error)   # 잇달아 실패하면 여기서 멈춘다
+                why = "만들지 못함"
         progress.step()
         if why is not None:
             dropped[why] += 1
@@ -536,10 +563,6 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
         examples.append(SftExample(
             item_id=item.item_id, answer=format_answer(recommendations),
             prompt=render_prompt(RECOMMEND_SYSTEM_PROMPT, exam_user_prompt(item, job.conditions, data.by_id))))
-
-    if judge_ and judge_.failures.count:
-        raise ScoreError(f"서버 오류로 심판에게 묻지 못한 문항이 {judge_.failures.count}개 있어 자료를 쓰지 않았습니다. "
-                         "같은 명령으로 이어 돌리세요")
 
     content = _jsonl(examples)
     not_generated = len(data.items) - len(raw)
@@ -555,11 +578,9 @@ def finalize(name: str, use_judge: bool, make_llm: Callable[..., LLM], sleep: Ca
         "answer_chars": {"median": median(lengths) if lengths else 0, "max": max(lengths, default=0)},
         "judge": use_judge, "judge_format_errors": judge_.format_errors if judge_ else 0,
         "model": data.model, "exam": data.exam, "code": _code_fingerprint(),
-        "stop": not_generated > 0 or len(examples) < _minimum(name),
+        "stop": not_generated > 0 or dropped["만들지 못함"] > MAX_NOT_MADE or len(examples) < _minimum(name),
     }
-    report_path = folder / f"{name}.report.json"
-    report_path.unlink(missing_ok=True)   # 중간에 꺼지면 예전 보고서가 새 자료의 것처럼 보이지 않게 한다
-    _write(folder / f"{name}.sft.jsonl", content)
+    _write(sft_path, content)
     shown = dict(report)
     if name == "train":
         picked = random.Random(0).sample(kept, min(REVIEW_COUNT, len(kept)))
@@ -731,7 +752,7 @@ def _positive(value: str) -> int:
     return number
 
 
-def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = OllamaLLM,
+def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = timed_ollama,
          render: Callable[[LLM, str, str], str] = ollama_render,
          sleep: Callable[[float], None] = time.sleep) -> int:
     parser = argparse.ArgumentParser(prog="python -m finetune.build")

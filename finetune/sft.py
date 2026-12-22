@@ -25,9 +25,13 @@ MAX_TEXT_LEN = 200
 BANNED_WORDS = ("JSON", "quote", "product_id", "상품 설명", "상품 ID")   # 띄어쓰기와 대소문자를 무시한다
 SPACED_BANNED_WORDS = ("후보", "정답")   # 띄어쓰기를 지킨다: "가입 후 보수"는 후보가 아니다
 # 이유를 쓰는 모델은 정답 상품만 본다. 후보 전체 앞에서 거짓일 수 있는 비교와, 옆 상품을 가리키는 말이다.
-OTHER_PRODUCT_WORDS = ("앞서", "위상품", "이상품들", "두상품", "세상품", "네상품", "다른상품", "나머지상품", "이미정해",
-                       "상품가운데", "상품중", "중에서가장", "가운데가장", "가장낮", "가장적", "가장높", "가장많", "가장안전",
-                       "제일", "비교하면", "비해")
+OTHER_PRODUCT_WORDS = (
+    "앞서소개", "앞서말한", "앞서권", "앞서추천", "앞서설명", "이미정해", "함께권해",
+    "위상품", "앞의상품", "이상품들", "두상품", "세상품", "네상품", "첫번째상품", "두번째상품", "둘중", "셋중",
+    "다른상품", "다른펀드", "타상품", "타펀드", "나머지상품", "상품중에", "중에서가장", "가운데가장",
+    "가장낮", "가장적", "가장높", "가장많은", "가장안전", "가장안정", "가장저렴", "가장작은",
+    "제일낮", "제일적", "제일높", "제일많", "제일안전", "제일안정", "제일저렴", "비교하면", "비해")
+GLUED_PRODUCT_WORDS = ("상품중에서", "상품가운데", "상품중가장")   # "금융상품 중에서"처럼 앞말에 붙어도 잡는다
 CHAT_MARKER = "<|"   # 대화 틀의 특수 표시가 시작하는 글자
 
 COPY_BLOCK = 3          # 이보다 짧게 겹친 글자는 우연으로 본다
@@ -35,9 +39,10 @@ COPY_RATIO = 0.5        # 이유 글자 중 인용에서 가져온 몫
 COPY_SPAN_RATIO = 0.6   # 이유 글자 중 설명 한 곳에서 이어서 가져온 몫
 
 _LIST_MARKER_RE = re.compile(r"[-*•·]|\d+[.)](?!\d)")   # "0.15%"로 시작하는 문장은 번호가 아니다
-# 띄어쓰기는 무시하되 낱말 첫머리에서만 찾는다. "준비해", "절세 상품", "문제일"은 비교가 아니다.
-_OTHER_PRODUCT_RES = {word: re.compile(r"(?<![0-9A-Za-z가-힣])" + r"\s*".join(word)) for word in OTHER_PRODUCT_WORDS}
-_OTHER_PRODUCT_RES["비해"] = re.compile(r"(?<![0-9A-Za-z가-힣])비\s*해|에\s*비\s*해")   # "예금에비해"
+# 띄어쓰기는 무시하되 낱말 첫머리에서만 찾는다. "준비해", "절세 상품"은 비교가 아니다.
+_OTHER_PRODUCT_RES = [
+    *(re.compile(r"(?<![0-9A-Za-z가-힣])" + r"\s*".join(word)) for word in OTHER_PRODUCT_WORDS),
+    *(re.compile(r"\s*".join(word)) for word in (*GLUED_PRODUCT_WORDS, "에비해"))]
 _NEXT_SENTENCE_RE = re.compile(r"[.!?]\s")
 _MARKDOWN = ("**", "`", "#")
 
@@ -115,8 +120,7 @@ def _has_banned_word(text: str, ids: list[str]) -> bool:
 
 def _points_at_other_products(text: str, source: str) -> bool:
     """이유의 인용에도 있는 말은 설명서의 표현이라 괜찮다."""
-    squeezed = reason_key(source)
-    return any(pattern.search(text) and word not in squeezed for word, pattern in _OTHER_PRODUCT_RES.items())
+    return any(pattern.search(text) and not pattern.search(source) for pattern in _OTHER_PRODUCT_RES)
 
 
 def _ends_politely(text: str) -> bool:

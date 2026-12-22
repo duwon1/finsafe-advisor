@@ -1,3 +1,4 @@
+import inspect
 import json
 import os
 from collections import Counter
@@ -219,7 +220,7 @@ def fails_on(word, error, times=10**9):
 
 
 SERVER_ERRORS = [ConnectionError("끊김"), httpx.ReadError("끊김"), httpx.RemoteProtocolError("끊김"),
-                 ResponseError("끊김", 500)]
+                 httpx.ReadTimeout("끊김"), ResponseError("끊김", 500), json.JSONDecodeError("끊김", "", 0)]
 
 
 @pytest.mark.parametrize("error", SERVER_ERRORS)
@@ -238,22 +239,72 @@ def test_a_failing_item_is_left_for_later_and_the_rest_goes_on(env, capsys, erro
     assert waits == [5, 30]
     out = output(capsys)
     assert out["failed"] == 1 and out["made"] == 1
-    assert [r["item_id"] for r in rows(env / "sft" / "train.raw.jsonl")] == ["비밀id-2"]
+    failed, made = rows(env / "sft" / "train.raw.jsonl")
+    assert failed["item_id"] == "비밀id-1" and made["item_id"] == "비밀id-2" and made["failed"] is False
+    assert failed["failed"] is True and failed["tries"] == 3 and failed["first"] is None
     llm = Ollama()
     assert run("generate", "--set", "train", llm=llm) == 0
-    assert len(llm.calls) == 1 and output(capsys)["failed"] == 0
+    out = output(capsys)
+    assert len(llm.calls) == 1 and out["failed"] == 0 and out["made"] == 1 and out["second_added"] == 0
     assert run("finalize", "--set", "train") == 0
-    assert [e.item_id for e in finalized(env)] == ["비밀id-1", "비밀id-2"]   # 만든 순서와 상관없이 문제 순서다
+    assert output(capsys)["dropped"] == {}
+    assert [e.item_id for e in finalized(env)] == ["비밀id-1", "비밀id-2"]
 
 
-def test_a_failed_second_call_leaves_the_item_unwritten(env, capsys):
+def test_a_failed_second_call_keeps_the_first_and_is_retried(env, capsys):
     def script(temperature, system, user):
         if temperature:
             raise ConnectionError("끊김")
         return answer(rec("P3"))
 
-    assert run("generate", "--set", "train", "--limit", "1", llm=Ollama(script)) == 1
-    assert not (env / "sft" / "train.raw.jsonl").exists()
+    for tries in (3, 6):
+        assert run("generate", "--set", "train", "--limit", "1", llm=Ollama(script)) == 1
+        row, = rows(env / "sft" / "train.raw.jsonl")
+        assert row["failed"] is True and row["tries"] == tries
+        assert row["first"]["recommendations"] == [rec("P3")] and row["second"] is None
+    llm = Ollama()
+    assert run("generate", "--set", "train", "--limit", "1", llm=llm) == 0
+    row, = rows(env / "sft" / "train.raw.jsonl")
+    assert llm.temperatures() == [0.3] and row["failed"] is False and row["second"] is not None
+
+
+def test_failed_items_are_retried_last(env, capsys):
+    many_items(env, 4)
+    assert run("generate", "--set", "train", "--limit", "2", llm=fails_on("비밀질문 0번", ConnectionError("끊김"))) == 1
+    llm = Ollama()
+    assert run("generate", "--set", "train", llm=llm) == 0
+    assert ["2번" in llm.calls[0][2], "3번" in llm.calls[1][2], "0번" in llm.calls[2][2]] == [True] * 3
+    assert len(llm.calls) == 3
+
+
+@pytest.mark.parametrize("extra,stop", [([0], False), ([], True)])
+@pytest.mark.parametrize("step", ["generate", "judge"])
+def test_up_to_ten_items_that_could_not_be_made_are_dropped(env, capsys, step, extra, stop):
+    """14문항 중 10개 또는 11개가 끝내 실패한다. 잇달아 5개는 아니다."""
+    many_items(env, 14)
+    alive = [f"비밀질문 {n}번" for n in (3, 7, 11, *extra)]
+
+    def script(temperature, system, user):
+        if (system == JUDGE_SYSTEM_PROMPT) == (step == "judge") and not any(word in user for word in alive):
+            raise ConnectionError("끊김")
+        return good(temperature, system, user)
+
+    assert run("generate", "--set", "train", llm=Ollama(script)) == (1 if step == "generate" else 0)
+    capsys.readouterr()
+    argv = ["finalize", "--set", "train"] + ["--judge"] * (step == "judge")
+    assert run(*argv, llm=Ollama(script)) == (1 if stop else 0)
+    report = output(capsys)
+    lost = 14 - len(alive)
+    assert report["dropped"] == {"만들지 못함": lost} and report["kept"] == len(alive)
+    assert report["not_generated"] == 0 and report["stop"] is stop
+    assert build.MAX_NOT_MADE == 10
+
+
+def test_ollama_client_gives_up_after_five_minutes():
+    llm = build.timed_ollama(temperature=0.3)
+    assert llm.client._client.timeout == httpx.Timeout(300)
+    assert llm.temperature == 0.3 and llm.model == build.OllamaLLM().model
+    assert inspect.signature(build.main).parameters["make_llm"].default is build.timed_ollama
 
 
 def many_items(env, count):
@@ -270,6 +321,9 @@ def test_five_failures_in_a_row_stop_the_run(env, capsys):
     assert captured.out == "" and len(llm.calls) == 5 * 3
     assert "5개" in captured.err and "끊김" in captured.err and "비밀" not in captured.err
     assert not (env / "sft" / "build.lock").exists()
+    assert [r["failed"] for r in rows(env / "sft" / "train.raw.jsonl")] == [True] * 5
+    assert run("finalize", "--set", "train") == 1          # 해 보지도 않은 문항이 남아 있으면 막는다
+    assert output(capsys)["not_generated"] == 4
 
 
 def test_failures_with_a_success_between_do_not_stop_the_run(env, capsys):
@@ -651,16 +705,26 @@ def test_judge_format_errors_are_counted_apart_from_rejections(env, capsys):
         assert report["rejected_reasons"] == {"심판 형식 오류": 2, "심판": 1}
 
 
-def test_unjudged_items_block_finalize_and_the_rest_is_kept(env, capsys):
+def test_an_item_the_judge_could_not_answer_is_dropped_and_asked_next_time(env, capsys):
     assert run("generate", "--set", "train") == 0
     capsys.readouterr()
-    assert run("finalize", "--set", "train", "--judge", llm=fails_on("안전한 상품", ConnectionError("끊김"))) == 1
-    captured = capsys.readouterr()
-    assert captured.out == "" and "1개" in captured.err and "비밀" not in captured.err
-    assert not (env / "sft" / "train.sft.jsonl").exists() and not (env / "sft" / "train.report.json").exists()
+    assert run("finalize", "--set", "train", "--judge", llm=fails_on("안전한 상품", ConnectionError("끊김"))) == 0
+    report = output(capsys)
+    assert report["dropped"] == {"만들지 못함": 1} and report["kept"] == 1
     llm = Ollama()
     assert run("finalize", "--set", "train", "--judge", llm=llm) == 0
-    assert len(llm.calls) == 1                            # 남은 문항만 묻는다
+    assert len(llm.calls) == 1 and output(capsys)["kept"] == 2
+
+
+def test_a_stopped_judge_pass_leaves_no_older_result(env, capsys):
+    many_items(env, 9)
+    assert run("generate", "--set", "train") == 0
+    assert run("finalize", "--set", "train") == 0
+    sft, report = env / "sft" / "train.sft.jsonl", env / "sft" / "train.report.json"
+    assert sft.exists() and report.exists()
+    down = fails_on("비밀질문", ConnectionError("끊김"))
+    assert run("finalize", "--set", "train", "--judge", llm=down) == 1
+    assert not sft.exists() and not report.exists()
 
 
 def test_judge_stops_after_five_failures_in_a_row(env, capsys):
@@ -682,8 +746,8 @@ def test_judge_goes_on_when_a_success_comes_between_failures(env, capsys):
             raise ConnectionError("끊김")
         return good(temperature, system, user)
 
-    assert run("finalize", "--set", "train", "--judge", llm=Ollama(script)) == 1
-    assert "8개" in capsys.readouterr().err
+    assert run("finalize", "--set", "train", "--judge", llm=Ollama(script)) == 0
+    assert output(capsys)["dropped"] == {"만들지 못함": 8}
     assert len(rows(env / "sft" / "train.judge.jsonl")) == 1
 
 
