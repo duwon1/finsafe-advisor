@@ -71,7 +71,7 @@
 <text x="313.0" y="127.0" font-size="12" fill="#16181d" text-anchor="middle">후보</text>
 <text x="313.0" y="141.0" font-size="12" fill="#16181d" text-anchor="middle">검색</text>
 <rect x="359.0" y="16.0" width="64" height="56" rx="6" fill="#efedff" stroke="#6a5cff" stroke-width="1.25"/>
-<text x="391.0" y="40.0" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">S5</text>
+<text x="391.0" y="35.0" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">S5</text>
 <text x="391.0" y="58.0" font-size="12" fill="#16181d" text-anchor="middle">추천</text>
 <rect x="437.0" y="92.0" width="64" height="56" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
 <text x="469.0" y="111.0" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">S6</text>

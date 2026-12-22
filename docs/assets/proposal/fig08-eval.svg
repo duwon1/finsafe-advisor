@@ -35,11 +35,11 @@
 <text x="286" y="164" font-size="12" fill="#5b6470">파인튜닝 학습(1,237개 사용)</text>
 <line x1="12" y1="200" x2="456" y2="200" stroke="#d5d9e0" stroke-width="1.25" stroke-dasharray="5 4"/>
 <rect x="152" y="190" width="164" height="20" class="f08-lbg" fill="#ffffff"/>
-<text x="234" y="204.3" font-size="12" fill="#5b6470" text-anchor="middle">질문 겹침 0 (해시로 확인)</text>
+<text x="234" y="204.3" font-size="12" fill="#5b6470" text-anchor="middle">같은 질문은 뺐다 (해시로 확인)</text>
 <rect x="12" y="228" width="444" height="48" class="f08-test" rx="6" fill="#3a2cc0"/>
 <text x="70" y="256.7" font-size="13" fill="#ffffff" text-anchor="middle">검증 폴더</text>
 <text x="202" y="257.4" font-size="15" fill="#ffffff" font-weight="700" text-anchor="middle" class="f08-num">시험용 283</text>
-<text x="366" y="256.7" font-size="13" fill="#ffffff" text-anchor="middle">12/27 최종 평가에 처음 쓴다</text>
+<text x="366" y="256.7" font-size="13" fill="#ffffff" text-anchor="middle">12/27 최종 평가에서 채점</text>
 <rect x="472" y="16" width="240" height="260" class="f08-panel" rx="6" fill="#f5f6f9"/>
 <text x="486" y="40" font-size="14" fill="#16181d" font-weight="700">문제 하나의 후보</text>
 <rect x="486" y="54" width="16" height="16" class="f08-cand-ok" rx="3" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
