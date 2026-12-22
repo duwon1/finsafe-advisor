@@ -22,7 +22,7 @@ def format_result(result: ConsultResult, products: list[Product]) -> str:
         lines.append(f"추천: {names.get(rec.product_id, rec.product_id)}")
         for reason in rec.reasons:
             lines.append(f"  - {reason.text}")
-            lines.append(f'    근거: "{reason.quote}"')
+            lines.append(f'    근거: "{" ".join(reason.quote.split())}"')
     for s in result.removed_sentences:
         lines.append(f"✂ 지운 문장: {s.text} ({s.reason})")
     for d in result.dropped:

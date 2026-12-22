@@ -18,6 +18,12 @@ def test_format_result_shows_every_part(products):
     assert "✂ 지운 문장: 원금이 보장되어 안전합니다. (금지 표현: 원금 보장)" in text
 
 
+def test_format_result_prints_the_quote_on_one_line(products):
+    result = ConsultResult(status="추천", customer_id="C-A", question="q", recommendations=[
+        Recommendation(product_id="F-001", reasons=[Reason(text="낮습니다.", quote="총보수는  연\n0.15%이며")])])
+    assert '근거: "총보수는 연 0.15%이며"' in format_result(result, products)
+
+
 def test_main_saves_decision_log(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
     assert main(["--customer", "C-D", "--question", "추천해 주세요"]) == 0

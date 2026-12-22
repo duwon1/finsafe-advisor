@@ -39,8 +39,27 @@ def _is_ignored(ch: str) -> bool:
     return ch.isspace() or ch in _QUOTE_MARKS
 
 
-def find_quote(quote: str, description: str) -> str | None:
-    """띄어쓰기와 따옴표를 무시하고 인용을 찾아, 설명 원문의 구절을 돌려준다. 없으면 None."""
+# 인용 바로 뒤에서 마지막 낱말을 부정하는 말: "보장|되지 않는다", "보장형이| 아닙니다", "보장할| 수 없다".
+# 문장이 끝난 뒤의 말은 부정으로 보지 않는다.
+_TRAILING_NEGATION_RE = re.compile(
+    r"(?<![.!?])\s*(?:[되하]지[는도]?)?\s*(?:않|못|아니|아닌|아닙|없|수\s*없)\w*")
+
+
+def _is_number_separator(text: str, i: int) -> bool:
+    """text[i]가 "1.5", "3,000"처럼 숫자 사이에 낀 점이나 쉼표인지."""
+    return 0 < i < len(text) - 1 and text[i] in ".," and text[i - 1].isdigit() and text[i + 1].isdigit()
+
+
+def _cuts_number(text: str, edge: int) -> bool:
+    """text[edge] 바로 앞에서 자르면 숫자 하나가 둘로 갈리는지."""
+    if not 0 < edge < len(text):
+        return False
+    return (text[edge - 1].isdigit() and text[edge].isdigit()
+            or _is_number_separator(text, edge - 1) or _is_number_separator(text, edge))
+
+
+def _match_span(quote: str, description: str) -> tuple[int, int] | None:
+    """띄어쓰기와 따옴표를 무시하고, 숫자를 자르지 않는 첫 자리의 원문 시작과 끝을 찾는다."""
     needle = "".join(ch for ch in quote if not _is_ignored(ch))
     if not needle:
         return None
@@ -48,10 +67,31 @@ def find_quote(quote: str, description: str) -> str | None:
     kept = [(i, ch) for i, ch in enumerate(description) if not _is_ignored(ch)]
     hay = "".join(ch for _, ch in kept)
     pos = hay.find(needle)
-    if pos < 0:
+    while pos >= 0:
+        start = kept[pos][0]
+        end = kept[pos + len(needle) - 1][0] + 1
+        if not _cuts_number(description, start) and not _cuts_number(description, end):
+            return start, end
+        pos = hay.find(needle, pos + 1)
+    return None
+
+
+def find_quote(quote: str, description: str) -> str | None:
+    """인용을 찾아 설명 원문의 구절을 돌려준다. 없으면 None.
+
+    뜻이 바뀐 채 보이지 않게 양끝을 낱말 끝까지 넓히고, 바로 뒤의 부정어까지 담는다.
+    """
+    span = _match_span(quote, description)
+    if span is None:
         return None
-    start = kept[pos][0]
-    end = kept[pos + len(needle) - 1][0] + 1
+    start, end = span
+    while start > 0 and (description[start - 1].isalnum() or _is_number_separator(description, start - 1)):
+        start -= 1
+    while end < len(description) and (description[end].isalnum() or _is_number_separator(description, end)):
+        end += 1
+    negation = _TRAILING_NEGATION_RE.match(description, end)
+    if negation:
+        end = negation.end()
     # 인용이 따옴표로 시작하고 원문의 바로 앞 글자도 따옴표면 그 따옴표까지 포함한다.
     if quote.lstrip()[:1] in _QUOTE_MARKS and start > 0 and description[start - 1] in _QUOTE_MARKS:
         start -= 1
@@ -61,8 +101,11 @@ def find_quote(quote: str, description: str) -> str | None:
 def check_quote(quote: str, description: str) -> str | None:
     if len(_collapse_whitespace(quote)) < MIN_QUOTE_LEN or not any(not _is_ignored(c) for c in quote):
         return "인용이 너무 짧음"
-    if find_quote(quote, description) is None:
+    span = _match_span(quote, description)
+    if span is None:
         return "인용이 상품 정보에 없음"
+    if len(_collapse_whitespace(description[span[0]:span[1]])) < MIN_QUOTE_LEN:   # 따옴표로 늘린 길이는 세지 않는다
+        return "인용이 너무 짧음"
     return None
 
 
