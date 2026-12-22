@@ -309,3 +309,78 @@ def test_conditions_file_from_another_model_is_refused(tmp_path):
     score.extract_all(two_items(), FakeLLM([{"period_months": 6}, {"period_months": 6}]), path, "base")
     with pytest.raises(score.ModelMismatch):
         score.extract_all(two_items(), FakeLLM([]), path, "other")
+
+
+# ---- 수정 1차 ----
+
+def test_read_jsonl_drops_a_tail_cut_inside_a_korean_character(tmp_path):
+    path = tmp_path / "dev.conditions.jsonl"
+    good = score.CondRow(item_id="i1", model="b", format_error=False, conditions=Conditions(purpose="노후"))
+    cut = ('{"item_id":"i2","model":"b","format_error":false,"conditions":{"purpose":"' + "가나").encode()
+    path.write_bytes(good.model_dump_json().encode() + b"\n" + cut[:-1])   # 글자 중간에서 끊김
+    assert [r.item_id for r in read_jsonl(path, score.CondRow)] == ["i1"]
+    assert path.read_bytes() == good.model_dump_json().encode() + b"\n"
+
+
+def test_line_separator_inside_a_value_survives_a_reload(tmp_path):
+    path = tmp_path / "dev.conditions.jsonl"
+    row = score.CondRow(item_id="i1", model="b", format_error=False, conditions=Conditions(purpose="가\u2028나\u0085다"))
+    path.write_bytes((row.model_dump_json() + "\n").encode("utf-8"))
+    assert read_jsonl(path, score.CondRow) == [row]
+
+
+def test_conditions_mismatch_message_does_not_advise_another_name(tmp_path):
+    path = tmp_path / "dev.conditions.jsonl"
+    score.extract_all(two_items(), FakeLLM([{"period_months": 6}] * 2), path, "base")
+    with pytest.raises(score.ModelMismatch) as caught:
+        score.extract_all(two_items(), FakeLLM([]), path, "other")
+    assert "OLLAMA_MODEL" in str(caught.value) and "이름" not in str(caught.value)
+
+
+def test_saved_files_are_bound_to_the_exam_file(tmp_path):
+    cond = tmp_path / "dev.conditions.jsonl"
+    score.extract_all(two_items(), FakeLLM([{"period_months": 6}] * 2), cond, "base", "aaaa")
+    with pytest.raises(score.ScoreError) as caught:
+        score.extract_all(two_items(), FakeLLM([]), cond, "base", "bbbb")
+    assert not isinstance(caught.value, score.ModelMismatch)
+    rows = tmp_path / "dev.before.rows.jsonl"
+    conditions = {"i1": Conditions(), "i2": Conditions()}
+    score_all(two_items()[:1], conditions, BY_ID, FakeLLM([answer(rec("P1"))]), set(), rows, "m1", "aaaa")
+    with pytest.raises(score.ScoreError):
+        score_all(two_items(), conditions, BY_ID, FakeLLM([]), set(), rows, "m1", "bbbb")
+
+
+def test_candidate_missing_from_the_catalogue_is_a_score_error_without_ids():
+    broken = {k: v for k, v in BY_ID.items() if k != "P2"}
+    with pytest.raises(score.ScoreError) as caught:
+        score_item(item(), Conditions(), broken, FakeLLM([]), set())
+    assert "P2" not in str(caught.value) and "1" in str(caught.value)
+
+
+def test_main_conditions_always_use_the_default_model(exam_env, capsys):
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["extract_model"] == "base" and out["model"] == "m1"
+    saved = [json.loads(line) for line in (exam_env / "dev.conditions.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert saved and all(row["model"] == "base" and row["exam"] for row in saved)
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    assert score.main(["--set", "dev", "--name", "after", "--model", "m2"]) == 0
+    assert FakeOllama.made[0].calls == []   # 추출 모델은 다시 부르지 않았다
+    assert FakeOllama.made[1].model == "m2" and len(FakeOllama.made[1].calls) == 2
+
+
+def test_main_refuses_when_the_exam_file_changed(exam_env, capsys):
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 0
+    capsys.readouterr()
+    save_items(exam_env / "dev.jsonl", [item("i1", question="바뀐 질문"), two_items()[1]])
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_main_corrupt_exam_file_reports_no_record_content(exam_env, capsys):
+    (exam_env / "dev.jsonl").write_text('{"item_id": "비밀질문", "question": 5}\n', encoding="utf-8")
+    assert score.main(["--set", "dev", "--name", "before"]) == 1
+    err = capsys.readouterr().err
+    assert "dev.jsonl" in err and "비밀질문" not in err

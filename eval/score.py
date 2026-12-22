@@ -5,6 +5,7 @@
 1시간 넘게 도는 일이라 문항마다 파일에 덧붙이고, 다시 돌리면 끝난 문항은 건너뛴다.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -51,6 +52,7 @@ class Row(BaseModel):
     unseen_gold: bool
     seconds: float
     model: str = ""   # 고르기에 쓴 모델. 이름표 하나에 모델이 섞이지 않게 한다
+    exam: str = ""    # 채점한 문제 파일의 해시 앞 16자리
 
 
 class CondRow(BaseModel):
@@ -58,14 +60,18 @@ class CondRow(BaseModel):
     model: str
     format_error: bool
     conditions: Conditions
+    exam: str = ""
 
 
 def read_jsonl(path: Path, model_cls: type[T]) -> list[T]:
-    """한 줄에 하나씩 읽는다. 쓰다 끊긴 마지막 줄은 버리고 파일을 고쳐 쓴다. 다른 줄이 깨졌으면 오류."""
+    """한 줄에 하나씩 읽는다. 쓰다 끊긴 마지막 줄은 버리고 파일을 고쳐 쓴다. 다른 줄이 깨졌으면 오류.
+
+    바이트로 읽고 \\n으로만 자른다. 글자 중간에서 끊긴 줄도 있고, 값 안의 U+2028이 줄바꿈으로 갈리면 안 된다.
+    """
     if not path.exists():
         return []
-    text = path.read_text(encoding="utf-8")
-    lines = [line for line in text.splitlines() if line.strip()]
+    data = path.read_bytes()
+    lines = [line.rstrip(b"\r") for line in data.split(b"\n") if line.strip()]
     records: list[T] = []
     broken_tail = False
     for number, line in enumerate(lines, 1):
@@ -75,9 +81,9 @@ def read_jsonl(path: Path, model_cls: type[T]) -> list[T]:
             if number != len(lines):
                 raise ScoreError(f"{path.name}의 {number}번째 줄을 읽을 수 없습니다") from None
             broken_tail = True   # 마지막 줄만 깨졌으면 쓰다 끊긴 것이다
-    if broken_tail or (text and not text.endswith("\n")):
+    if broken_tail or (data and not data.endswith(b"\n")):
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text("".join(line + "\n" for line in lines[:len(records)]), encoding="utf-8", newline="\n")
+        tmp.write_bytes(b"".join(line + b"\n" for line in lines[:len(records)]))
         os.replace(tmp, path)
     return records
 
@@ -89,8 +95,8 @@ def _append(path: Path, record: BaseModel) -> None:
         os.fsync(f.fileno())
 
 
-def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, what: str) -> dict[str, T]:
-    """저장된 줄을 문항 ID로 모은다. 겹치거나 문제 파일에 없는 줄, 다른 모델의 줄은 오류."""
+def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, exam: str) -> dict[str, T]:
+    """저장된 줄을 문항 ID로 모은다. 겹치거나 문제 파일에 없는 줄, 다른 모델이나 다른 문제 파일의 줄은 오류."""
     known = {item.item_id for item in items}
     found: dict[str, T] = {}
     for record in read_jsonl(path, model_cls):
@@ -98,24 +104,31 @@ def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, wha
             raise ScoreError(f"{path.name}에 겹치는 문항이 있습니다")
         if record.item_id not in known:
             raise ScoreError(f"{path.name}에 문제 파일에 없는 문항이 있습니다")
+        if record.exam != exam:
+            raise ScoreError(f"{path.name}은 다른 문제 파일로 만든 것이라 이어 쓸 수 없습니다")
         if record.model != model:
-            raise ModelMismatch(f"{what}는 {record.model or '알 수 없는'} 모델로 만든 파일입니다. "
+            if model_cls is CondRow:
+                raise ModelMismatch(f"{path.name}의 조건은 {record.model or '알 수 없는'} 모델로 뽑은 것입니다. "
+                                    f"지금 기본 모델은 {model}이니 OLLAMA_MODEL을 확인하세요")
+            raise ModelMismatch(f"{path.name}은 {record.model or '알 수 없는'} 모델로 만든 점수입니다. "
                                 f"{model} 모델로 이어 쓸 수 없으니 다른 이름을 쓰세요")
         found[record.item_id] = record
     return found
 
 
-def extract_all(items: list[ExamItem], llm: LLM, path: Path, model: str) -> tuple[dict[str, Conditions], int]:
+def extract_all(items: list[ExamItem], llm: LLM, path: Path, model: str,
+                exam: str = "") -> tuple[dict[str, Conditions], int]:
     """문항마다 조건을 한 번만 뽑아 파일에 덧붙인다. 형식 오류는 빈 조건으로 두고 개수를 센다."""
-    saved = _load(path, CondRow, items, model, "조건 파일")
+    saved = _load(path, CondRow, items, model, exam)
     for item in items:
         if item.item_id in saved:
             continue
         try:
-            row = CondRow(item_id=item.item_id, model=model, format_error=False,
+            row = CondRow(item_id=item.item_id, model=model, exam=exam, format_error=False,
                           conditions=extract_conditions(item.question, llm))
         except LLMOutputError:
-            row = CondRow(item_id=item.item_id, model=model, format_error=True, conditions=Conditions())
+            row = CondRow(item_id=item.item_id, model=model, exam=exam, format_error=True,
+                          conditions=Conditions())
         _append(path, row)
         saved[item.item_id] = row
     return ({item_id: row.conditions for item_id, row in saved.items()},
@@ -127,6 +140,9 @@ def score_item(item: ExamItem, conditions: Conditions, by_id: dict[str, Product]
     started = time.monotonic()
     customer = Customer(customer_id="exam", label="평가", gender="언급 없음", age="언급 없음",
                         job="언급 없음", risk_type=item.risk_type)
+    missing = sum(pid not in by_id for pid in item.candidate_ids)
+    if missing:
+        raise ScoreError(f"문항의 후보 {missing}개가 상품 목록에 없습니다")
     allowed = check_suitability(item.risk_type, [by_id[pid] for pid in item.candidate_ids]).allowed
     gold = set(item.gold_ids)
     selected = []
@@ -153,14 +169,14 @@ def score_item(item: ExamItem, conditions: Conditions, by_id: dict[str, Product]
 
 
 def score_all(items: list[ExamItem], conditions: dict[str, Conditions], by_id: dict[str, Product],
-              llm: LLM, train_golds: set[str], path: Path, model: str) -> list[Row]:
+              llm: LLM, train_golds: set[str], path: Path, model: str, exam: str = "") -> list[Row]:
     """문항마다 채점해 파일에 덧붙인다. 끝난 문항은 건너뛴다. 다른 오류는 그대로 올려 보낸다."""
-    done = _load(path, Row, items, model, "점수 파일")
+    done = _load(path, Row, items, model, exam)
     for item in items:
         if item.item_id in done:
             continue
         row = score_item(item, conditions[item.item_id], by_id, llm, train_golds).model_copy(
-            update={"model": model})
+            update={"model": model, "exam": exam})
         _append(path, row)
         done[item.item_id] = row
     return [done[item.item_id] for item in items]
@@ -189,6 +205,13 @@ def summarize(rows: list[Row]) -> dict:
     }
 
 
+def _load_exam(path: Path) -> list[ExamItem]:
+    try:
+        return load_items(path)
+    except ValidationError:   # 오류 글에 질문이 들어 있으므로 파일 이름만 알린다
+        raise ScoreError(f"{path.name}을 읽을 수 없습니다") from None
+
+
 def _name(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
         raise argparse.ArgumentTypeError("이름표는 영문, 숫자, _, -만 쓸 수 있습니다")
@@ -204,16 +227,18 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         out = exam_dir()
-        items = load_items(out / f"{args.exam_set}.jsonl")
-        train_golds = {pid for item in load_items(out / "train.jsonl") for pid in item.gold_ids}
+        exam_path = out / f"{args.exam_set}.jsonl"
+        items = _load_exam(exam_path)
+        exam = hashlib.sha256(exam_path.read_bytes()).hexdigest()[:16]
+        train_golds = {pid for item in _load_exam(out / "train.jsonl") for pid in item.gold_ids}
         extract_llm = OllamaLLM()
         select_llm = OllamaLLM(model=args.model)
         rows_path = out / f"{args.exam_set}.{args.name}.rows.jsonl"
-        _load(rows_path, Row, items, select_llm.model, "점수 파일")   # LLM을 부르기 전에 섞임을 막는다
+        _load(rows_path, Row, items, select_llm.model, exam)   # LLM을 부르기 전에 섞임을 막는다
         by_id = {p.product_id: p for p in load_aihub_securities(aihub_data_dir())}
         conditions, extract_errors = extract_all(items, extract_llm,
-                                                 out / f"{args.exam_set}.conditions.jsonl", extract_llm.model)
-        rows = score_all(items, conditions, by_id, select_llm, train_golds, rows_path, select_llm.model)
+                                                 out / f"{args.exam_set}.conditions.jsonl", extract_llm.model, exam)
+        rows = score_all(items, conditions, by_id, select_llm, train_golds, rows_path, select_llm.model, exam)
     except ModelMismatch as error:
         print(error, file=sys.stderr)
         return 2
@@ -221,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 1
     result = {"set": args.exam_set, "name": args.name, "model": select_llm.model,
-              "extract_format_errors": extract_errors, **summarize(rows)}
+              "extract_model": extract_llm.model, "extract_format_errors": extract_errors, **summarize(rows)}
     print(json.dumps(result, ensure_ascii=False))
     return 0
 
