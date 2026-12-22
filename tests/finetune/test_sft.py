@@ -29,11 +29,9 @@ def test_render_prompt_is_exact():
     assert ANSWER_END == "<|im_end|>"
 
 
-def test_render_prompt_does_not_trim():
-    assert render_prompt(" 지시\n", "\n질문 \n\n") == (
-        "<|im_start|>system\n 지시\n<|im_end|>\n"
-        "<|im_start|>user\n\n질문 \n\n<|im_end|>\n"
-        "<|im_start|>assistant\n<think>\n\n</think>\n\n")
+def test_render_prompt_trims_both_ends_like_ollama():
+    # 상품 설명을 2,000자에서 자르면 글이 빈칸이나 줄바꿈으로 끝나기도 한다
+    assert render_prompt(" 지시\n", "\n질문 1\n\n질문 2 \n\u3000\n") == render_prompt("지시", "질문 1\n\n질문 2")
 
 
 def graded(grade: int) -> Product:

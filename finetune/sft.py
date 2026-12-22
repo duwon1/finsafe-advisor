@@ -60,9 +60,9 @@ class SftExample(BaseModel):
 
 
 def render_prompt(system: str, user: str) -> str:
-    """Ollama가 생각 모드를 끄고 모델에 보내는 글. 앞뒤 공백도 그대로 둔다."""
-    return (f"<|im_start|>system\n{system}<|im_end|>\n"
-            f"<|im_start|>user\n{user}<|im_end|>\n"
+    """Ollama가 생각 모드를 끄고 모델에 보내는 글. Ollama는 글마다 앞뒤 공백을 지운다."""
+    return (f"<|im_start|>system\n{system.strip()}<|im_end|>\n"
+            f"<|im_start|>user\n{user.strip()}<|im_end|>\n"
             "<|im_start|>assistant\n<think>\n\n</think>\n\n")
 
 

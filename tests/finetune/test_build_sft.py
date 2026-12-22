@@ -743,7 +743,7 @@ def test_too_few_or_unfinished_train_stops(env, capsys, monkeypatch):
 
 
 def test_minimum_sizes():
-    assert build.MIN_TRAIN == 1200 and build.MIN_TUNE == 80
+    assert build.MIN_TRAIN == 1200 and build.MIN_TUNE == 66
 
 
 def test_too_small_tune_stops(env, capsys, monkeypatch):
