@@ -44,7 +44,7 @@ ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 
 SMOKE_TRAIN, SMOKE_TUNE = 16, 5
 FINAL_ANSWERS = 5
-MAX_ANSWER_TOKENS = 4096        # 채점할 때의 num_predict와 같다
+MAX_ANSWER_TOKENS = 1500        # 채점할 때의 num_predict와 같다
 LOGIT_CHUNK = 512               # 답 512토큰씩 계산한다. 낱말이 24만 개라 한꺼번에 하면 수 GB가 든다
 
 PROBE_STEPS, RESUME_STEPS = 5, 2
