@@ -4,8 +4,10 @@
 고칠 수 없으므로 같은 입력을 여기서 따로 만들고, 테스트가 둘이 같은지 본다.
 """
 import json
+import re
 import unicodedata
 from collections.abc import Iterable
+from difflib import SequenceMatcher
 
 from pydantic import BaseModel
 
@@ -20,7 +22,16 @@ ANSWER_END = "<|im_end|>"
 MIN_TEXT_LEN = 15
 MAX_TEXT_LEN = 200
 # 고객에게 할 말이 아니라 프롬프트나 답 형식을 가리키는 말
-BANNED_WORDS = ("후보", "정답", "JSON", "quote", "product_id", "상품 설명")
+BANNED_WORDS = ("후보", "정답", "JSON", "quote", "product_id", "상품 설명", "상품 ID")
+CHAT_MARKER = "<|"   # 대화 틀의 특수 표시가 시작하는 글자
+
+COPY_BLOCK = 3          # 이보다 짧게 겹친 글자는 우연으로 본다
+COPY_RATIO = 0.5        # 이유 글자 중 인용에서 가져온 몫
+COPY_SPAN_RATIO = 0.6   # 이유 글자 중 설명 한 곳에서 이어서 가져온 몫
+
+_LIST_MARKER_RE = re.compile(r"[-*•·]|\d+[.)](?!\d)")   # "0.15%"로 시작하는 문장은 번호가 아니다
+_NEXT_SENTENCE_RE = re.compile(r"[.!?]\s")
+_MARKDOWN = ("**", "`", "#")
 
 
 class SftExample(BaseModel):
@@ -73,9 +84,32 @@ def _letters(text: str) -> str:
     return "".join(ch for ch in text if not ch.isspace() and unicodedata.category(ch)[0] not in "PS")
 
 
-def _is_copy(text: str, quote: str) -> bool:
-    a, b = _letters(text), _letters(quote)
-    return a in b or b in a
+def _is_copy(text: str, quotes: tuple[str, ...], visible: str) -> bool:
+    """이유가 인용이나 보이는 설명을 옮겨 적은 것인지. 자기 문장 안에 짧은 구절을 넣은 것은 괜찮다."""
+    letters = _letters(text)
+    if not letters:
+        return True   # 부호뿐인 글에는 자기 말이 없다
+
+    def shared(other: str) -> list[int]:
+        matcher = SequenceMatcher(None, letters, _letters(other), autojunk=False)
+        return [block.size for block in matcher.get_matching_blocks()]
+
+    return (any(sum(size for size in shared(quote) if size >= COPY_BLOCK) / len(letters) >= COPY_RATIO
+                for quote in quotes)
+            or max(shared(visible)) / len(letters) >= COPY_SPAN_RATIO)
+
+
+def _has_banned_word(text: str, ids: list[str]) -> bool:
+    """띄어쓰기와 대소문자를 바꿔 써도 잡는다."""
+    squeezed = reason_key(text).lower()
+    return any(reason_key(word).lower() in squeezed for word in (*ids, *BANNED_WORDS))
+
+
+def _is_one_plain_sentence(text: str) -> bool:
+    return (text == text.strip() and len(text.splitlines()) == 1
+            and not _NEXT_SENTENCE_RE.search(text) and not _LIST_MARKER_RE.match(text)
+            and not any(mark in text for mark in _MARKDOWN)
+            and text.endswith(("니다.", "요.")))
 
 
 def reason_problem(reason: Reason, product: Product, allowed_numbers: set[str],
@@ -94,15 +128,16 @@ def reason_problem(reason: Reason, product: Product, allowed_numbers: set[str],
         return "사실 검증"
     source = kept[0].reasons[0].quote   # find_quote가 돌려준 원문 구절
     # 보이는 부분만으로 찾아도 같은 구절이 나와야 통째로 보이는 것이다.
-    if find_quote(reason.quote, product.description[:DESCRIPTION_LIMIT]) != source:
+    visible = product.description[:DESCRIPTION_LIMIT]
+    if find_quote(reason.quote, visible) != source:
         return "안 보이는 인용"
     if not MIN_TEXT_LEN <= len(text) <= MAX_TEXT_LEN:
         return "길이"
-    if _is_copy(text, reason.quote) or _is_copy(text, source):
+    if _is_copy(text, (reason.quote, source), visible):
         return "베낌"
-    if any(word in text for word in (*ids, *BANNED_WORDS)):
+    if _has_banned_word(text, ids) or any(CHAT_MARKER in part for part in (text, reason.quote, source)):
         return "금지 낱말"
-    if len(text.splitlines()) > 1 or not text.endswith(("다.", "요.")):
+    if not _is_one_plain_sentence(text):
         return "문장 모양"
     if reason_key(text) in seen:
         return "중복"
