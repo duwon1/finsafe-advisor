@@ -25,6 +25,7 @@ from finetune.train import (
     finish_checkpoint,
     first_loss_problem,
     id_token_mask,
+    is_out_of_memory,
     kernel_change,
     largest_block_error,
     last_complete_checkpoint,
@@ -499,11 +500,12 @@ class FakeRun:
         self.now, self.step_seconds = 0.0, 36.0
         monkeypatch.setattr(train_module.time, "monotonic", lambda: self.now)
         self.rates, self.free_gb, self.load_error = [], 45.0, None
+        self.memory_error, self.stop_while_loading, self.step_error = None, False, OutOfMemoryError()
         fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(
             OutOfMemoryError=OutOfMemoryError, max_memory_reserved=lambda: 30 * 10**9))
         monkeypatch.setitem(sys.modules, "torch", fake_torch)
         replace = {
-            "import_unsloth": lambda name: None, "free_gpu_gb": lambda: self.free_gb,
+            "import_unsloth": lambda name: None, "free_gpu_gb": self.free_gpu_gb,
             "load_items": lambda *a: (None, self.items, self.items[:2], {}), "load_model": self.load_model,
             "make_optimizer": lambda model: types.SimpleNamespace(zero_grad=lambda set_to_none: None),
             "accumulate": self.accumulate, "update": self.update,
@@ -523,7 +525,13 @@ class FakeRun:
         self.stop = {"asked": False}
         return lambda: self.stop["asked"]
 
+    def free_gpu_gb(self):
+        if self.memory_error:
+            raise self.memory_error
+        return self.free_gb
+
     def load_model(self, name):
+        self.stop["asked"] = self.stop_while_loading
         if self.load_error:
             raise self.load_error
 
@@ -537,7 +545,7 @@ class FakeRun:
             self.stop["asked"] = True
             return None
         if step == self.oom_at:
-            raise OutOfMemoryError
+            raise self.step_error
         self.used.append([item["item_id"] for item in group])
         self.now += self.step_seconds
         return float("nan") if step == self.bad_at else 0.3
@@ -623,6 +631,58 @@ def test_out_of_memory_before_the_first_step_can_be_retried(fake):
     assert fake.train() == 4
     fake.free_gb = 42.0
     assert fake.train() == 0
+
+
+CUDA_FULL = "CUDA error: Out of Memory\nCUDA kernel errors might be asynchronously reported"
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (OutOfMemoryError("아무 말"), True), (RuntimeError(CUDA_FULL), True), (ValueError("cuda OUT OF MEMORY"), True),
+    (RuntimeError("CUDA error: device-side assert triggered"), False)])
+def test_out_of_memory_is_known_by_name_or_text(error, expected):
+    assert is_out_of_memory(error) is expected
+
+
+@pytest.mark.parametrize("where", ["memory_error", "load_error"])
+def test_a_full_gpu_at_the_start_can_be_retried(fake, where):
+    setattr(fake, where, RuntimeError(CUDA_FULL))
+    assert fake.train() == 4
+
+
+def test_a_full_gpu_during_a_step_saves_whatever_the_error_class(fake):
+    fake.oom_at, fake.step_error = 7, RuntimeError(CUDA_FULL)
+    assert fake.train() == 4
+    assert fake.saved() == [3, 5, 6]
+
+
+def test_another_error_during_a_step_is_raised(fake):
+    fake.oom_at, fake.step_error = 7, RuntimeError("다른 문제")
+    with pytest.raises(RuntimeError, match="다른 문제"):
+        fake.train()
+
+
+@pytest.mark.parametrize("error", [None, OutOfMemoryError(), RuntimeError(CUDA_FULL), RuntimeError("다른 문제")])
+def test_a_stop_while_starting_is_never_retried(fake, error):
+    fake.stop_while_loading, fake.load_error = True, error
+    assert fake.train() == 3
+
+
+def test_too_little_memory_after_a_stop_is_not_retried(fake, monkeypatch):
+    fake.free_gb = 1.0
+    monkeypatch.setattr(train_module, "import_unsloth", lambda name: fake.stop.update(asked=True))
+    assert fake.train() == 3
+
+
+def test_probe_reports_a_full_gpu_by_its_text(tmp_path, monkeypatch):
+    (tmp_path / "preflight").mkdir()
+
+    def full(args, checks, note):
+        raise RuntimeError(CUDA_FULL)
+
+    monkeypatch.setattr(train_module, "probe", full)
+    assert main(["probe", "--data", "-", "--model", "-", "--out", str(tmp_path)]) == 1
+    report = json.loads((tmp_path / "preflight" / "probe.json").read_text(encoding="utf-8"))
+    assert "메모리" in report["failed"]["detail"]
 
 
 def test_another_error_is_not_taken_for_out_of_memory(fake):
@@ -789,12 +849,20 @@ exit "${code:-0}"
 """
 FAKE_TMUX = """#!/usr/bin/env bash
 [ "$1" = has-session ] && exit 1
+[ -z "${TMUX_FAILS:-}" ] || exit 1
+[ ! -e "$FAKE/out/deadline" ] || echo 있음 > "$FAKE/deadline-before-start"
 eval "${@: -1}"
 echo "$?" > "$FAKE/exit"
 """
+# late 파일이 생기면 두 시간 뒤의 시각을 말한다
+FAKE_DATE = """#!/usr/bin/env bash
+[ "$*" = +%s ] && [ -e "$FAKE/late" ] && { echo $(($(/usr/bin/date +%s) + 7000)); exit; }
+exec /usr/bin/date "$@"
+"""
 FAKE_SLEEP = """#!/usr/bin/env bash
 echo "sleep $1" >> "$FAKE/calls"
-[ -z "${SLEEP_EATS:-}" ] || echo $(($(date +%s) + 60)) > "$FAKE/out/deadline"
+[ -z "${SLEEP_SIGNAL:-}" ] || { (/usr/bin/sleep 1; kill "-$SLEEP_SIGNAL" "$PPID") & exec /usr/bin/sleep 20; }
+[ -z "${SLEEP_EATS:-}" ] || touch "$FAKE/late"
 """
 
 
@@ -803,7 +871,8 @@ class Server:
         self.folder, self.out = folder, folder / "out"
         for name in ("data", "model", "tools", "env/bin", "out"):
             (folder / name).mkdir(parents=True)
-        for name, text in (("tools/tmux", FAKE_TMUX), ("tools/sleep", FAKE_SLEEP), ("env/bin/python", FAKE_PYTHON)):
+        for name, text in (("tools/tmux", FAKE_TMUX), ("tools/sleep", FAKE_SLEEP),
+                           ("tools/date", FAKE_DATE), ("env/bin/python", FAKE_PYTHON)):
             (folder / name).write_text(text, encoding="utf-8", newline="\n")
             (folder / name).chmod(0o755)
 
@@ -839,6 +908,35 @@ def server(tmp_path):
     return Server(tmp_path)
 
 
+def assert_collect_command(server, text):
+    """알려 준 명령을 그대로 붙여 넣으면 모으기가 돈다."""
+    command = next(line.strip() for line in text.splitlines() if " collect " in line)
+    before = server.calls()
+    subprocess.run([BASH, "-c", command], check=True, env={**os.environ, "FAKE": server.folder.as_posix()})
+    assert server.calls() == [*before, "collect"]
+    assert (server.folder / "calls").read_text(encoding="utf-8").splitlines()[-1].endswith("/out")
+
+
+def test_deadline_is_written_only_after_tmux_started(server):
+    code, _ = server.run(TMUX_FAILS="1")
+    assert code != 0
+    assert not (server.out / "deadline").exists()
+    code, text = server.run()
+    assert code == 0, text
+    assert not (server.folder / "deadline-before-start").exists()
+    assert (server.out / "deadline").exists()
+
+
+@pytest.mark.parametrize("name", ["INT", "TERM", "HUP"])
+def test_a_stop_while_waiting_says_how_to_collect(server, name):
+    started = time.monotonic()
+    server.run(codes=[4, 0], SLEEP_SIGNAL=name)
+    assert time.monotonic() - started < 15   # 기다림이 끝날 때까지 붙잡혀 있지 않는다
+    assert server.calls() == ["preflight", "train", "sleep"]
+    assert server.exit_code() == 3
+    assert_collect_command(server, (server.out / "console.log").read_text(encoding="utf-8"))
+
+
 def test_first_run_writes_the_end_of_the_slot(server):
     code, text = server.run(hours="2")
     assert code == 0, text
@@ -867,6 +965,7 @@ def test_restart_near_the_end_is_refused(server):
     assert code == 1
     assert server.calls() == []
     assert "deadline" in text
+    assert_collect_command(server, text)
 
 
 @pytest.mark.parametrize("hours", ["0.2", "일곱", "-1", ""])

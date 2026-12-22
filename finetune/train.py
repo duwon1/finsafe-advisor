@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ANSWER_END = "<|im_end|>"
@@ -316,6 +317,11 @@ def resume_mismatch(expected: list[float], resumed: list[float]) -> str | None:
         if not abs(a - b) <= 0.005 + 0.02 * abs(a):
             return f"이어 돈 값 {b:.4f}가 그냥 돈 값 {a:.4f}와 다르다"
     return None
+
+
+def is_out_of_memory(error: BaseException) -> bool:
+    """GPU가 가득 차 있으면 CUDA를 켜는 것부터 실패하는데, 그때는 이름이 다른 오류가 난다."""
+    return type(error).__name__ == "OutOfMemoryError" or "out of memory" in str(error).lower()
 
 
 def relative_error(value, exact) -> float:
@@ -741,7 +747,7 @@ def run_probe(args) -> int:
         write_json(path, {**checks, "failed": {"detail": str(problem), "check": problem.check}})
         return EXIT_FAILED
     except Exception as error:
-        if type(error).__name__ == "OutOfMemoryError":
+        if is_out_of_memory(error):
             write_json(path, {**checks, "failed": {"detail": "GPU 메모리가 모자란다"}})
             return EXIT_FAILED
         raise
@@ -863,16 +869,21 @@ def collect(args) -> int:
 
 
 def train(args) -> int:
+    stop = StopRequest()
     try:
-        return run_training(args)
-    except Exception as error:   # 걸음을 도는 동안이 아니라 모델을 불러오거나 답을 쓰다가 모자랄 때
-        if type(error).__name__ != "OutOfMemoryError":
+        code = run_training(args, stop)
+    except Exception as error:   # 걸음을 도는 동안이 아니라 모델을 불러오거나 답을 쓰다가 난 오류
+        if stop():
+            traceback.print_exc()
+        elif not is_out_of_memory(error):
             raise
-        print("GPU 메모리가 모자라 멈춘다", flush=True)
-        return EXIT_MEMORY
+        print("GPU 메모리가 모자라 멈춘다" if is_out_of_memory(error) else "오류가 나서 멈춘다", flush=True)
+        code = EXIT_MEMORY
+    # 끄라고 했으면 무엇 때문에 멈췄든 다시 켜지 않는다
+    return EXIT_INTERRUPTED if stop() and code != EXIT_OK else code
 
 
-def run_training(args) -> int:
+def run_training(args, stop: StopRequest) -> int:
     started = time.monotonic()
 
     def hours_used() -> float:
@@ -889,7 +900,6 @@ def run_training(args) -> int:
         return EXIT_FAILED
     checks = read_json(out / "preflight.json")["checks"]
 
-    stop = StopRequest()
     import_unsloth(args.model)
     import torch
     if free_gpu_gb() < args.min_free_gb:
@@ -958,7 +968,9 @@ def run_training(args) -> int:
             if save_due(step, per_epoch, total_steps):
                 save()
                 measure()
-    except torch.cuda.OutOfMemoryError:
+    except Exception as error:
+        if not is_out_of_memory(error):
+            raise
         ending, message = "memory", "GPU 메모리가 모자라 멈춘다. " + RERUN
     if stop():
         ending, message = "signal", "끄라는 신호를 받아 멈춘다. " + RERUN
