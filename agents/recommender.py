@@ -5,6 +5,7 @@ from agents.llm import LLM
 from core.models import Conditions, Customer, Product, Recommendation
 
 MAX_RECOMMENDATIONS = 4
+DESCRIPTION_LIMIT = 2000   # 프롬프트에 넣는 상품 설명 길이. 사실 검증은 전체 설명을 본다
 
 RECOMMEND_SYSTEM_PROMPT = (
     "당신은 금융 상담 보조 도구입니다. 주어진 후보 상품 중에서만 고객에게 맞는 상품을 고르세요. "
@@ -47,7 +48,7 @@ def build_recommend_prompt(customer: Customer, question: str,
             f"- 상품 ID: {p.product_id}",
             f"  이름: {p.product_name}",
             f"  위험등급: {_or(p.risk_grade, '해당 없음')}",
-            f"  설명: {p.description}",
+            f"  설명: {p.description[:DESCRIPTION_LIMIT]}",
         ]
     return "\n".join(lines)
 

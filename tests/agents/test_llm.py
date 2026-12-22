@@ -46,6 +46,46 @@ def test_ollama_llm_raises_after_two_bad_outputs():
         OllamaLLM(model="m", client=StubClient(["x", "y"])).chat_json("s", "u", Demo)
 
 
+def test_ollama_llm_sets_context_and_records_tokens():
+    stub = StubClient(['{"name": "a", "n": 1}'])
+    llm = OllamaLLM(model="m", client=stub)
+    assert llm.last_tokens is None
+    llm.chat_json("s", "u", Demo)
+    assert stub.calls[0]["options"]["num_ctx"] == 16384
+    assert llm.last_tokens is None          # StubClient 응답에는 토큰 수가 없다
+
+
+class CountingClient(StubClient):
+    def __init__(self, contents, counts):
+        super().__init__(contents)
+        self.counts = list(counts)
+
+    def chat(self, **kwargs):
+        r = super().chat(**kwargs)
+        r.prompt_eval_count, r.eval_count = self.counts.pop(0)
+        return r
+
+
+def test_last_tokens_adds_prompt_and_output():
+    llm = OllamaLLM(model="m", client=CountingClient(['{"name": "a", "n": 1}'], [(100, 20)]))
+    llm.chat_json("s", "u", Demo)
+    assert llm.last_tokens == 120
+
+
+def test_last_tokens_is_from_final_call_after_retry():
+    client = CountingClient(['{"name": 1}', '{"name": "a", "n": 1}'], [(500, 10), (700, 30)])
+    llm = OllamaLLM(model="m", client=client)
+    llm.chat_json("s", "u", Demo)
+    assert llm.last_tokens == 730
+
+
+def test_last_tokens_none_when_one_count_missing():
+    client = CountingClient(['{"name": "a", "n": 1}'], [(100, None)])
+    llm = OllamaLLM(model="m", client=client)
+    llm.chat_json("s", "u", Demo)
+    assert llm.last_tokens is None
+
+
 def test_default_model(monkeypatch):
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
     assert OllamaLLM(client=StubClient([])).model == "qwen3.5:9b"

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ValidationError
 T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODEL = "qwen3.5:9b"
+NUM_CTX = 16384   # Ollama 기본 4096은 상품 10개 프롬프트를 자른다
 
 
 class LLMOutputError(Exception):
@@ -47,6 +48,7 @@ class OllamaLLM:
             import ollama
             client = ollama.Client(host=host)
         self.client = client
+        self.last_tokens: int | None = None   # 마지막 호출의 입력+출력 토큰 수
 
     def chat_json(self, system: str, user: str, schema: type[T]) -> T:
         error: ValidationError | None = None
@@ -57,8 +59,12 @@ class OllamaLLM:
                           {"role": "user", "content": user}],
                 format=schema.model_json_schema(),
                 think=False,
-                options={"temperature": self.temperature},
+                options={"temperature": self.temperature, "num_ctx": NUM_CTX},
             )
+            prompt_tokens = getattr(response, "prompt_eval_count", None)
+            output_tokens = getattr(response, "eval_count", None)
+            self.last_tokens = (None if prompt_tokens is None or output_tokens is None
+                                else prompt_tokens + output_tokens)
             try:
                 return schema.model_validate_json(response.message.content)
             except ValidationError as e:

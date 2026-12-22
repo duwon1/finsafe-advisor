@@ -24,6 +24,13 @@ def test_prompt_lists_only_given_products(customer_by_id, product_by_id):
     assert "안정형" in prompt and "언급 없음" in prompt
 
 
+def test_prompt_cuts_long_description(customer_by_id, product_by_id):
+    p = product_by_id["F-001"].model_copy(update={"description": "가" * 2000 + "나"})
+    prompt = build_recommend_prompt(customer_by_id["C-A"], "질문", None, [p])
+    assert "가" * 2000 in prompt and "나" not in prompt.split("설명: ")[1]
+    assert p.description.endswith("나")     # 원본 상품은 그대로
+
+
 def test_prompt_without_conditions(customer_by_id, product_by_id):
     prompt = build_recommend_prompt(customer_by_id["C-A"], "질문", None, [product_by_id["F-012"]])
     assert "해당 없음" in prompt and "언급 없음" not in prompt
