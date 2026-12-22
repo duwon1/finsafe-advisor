@@ -31,6 +31,7 @@ from rules.fact_check import FACT_CHECK_BASIS, extract_numbers, fact_check
 from rules.suitability import SUITABILITY_BASIS, check_suitability
 from search.embedder import SearchError
 from search.index import Retriever
+from search.shortlist import build_shortlist, match_count
 
 DIAGNOSIS_MESSAGE = "투자성향 진단 결과가 없어 추천할 수 없습니다. 먼저 투자성향 진단을 받아 주세요."
 NO_SUITABLE_MESSAGE = "고객님의 투자성향에 맞는 후보 상품이 없습니다."
@@ -126,18 +127,24 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
         shown_ids = {e.product_id for e in state["exclusions"]}
         excluded = [p for p in state["candidates"] if p.product_id in shown_ids]
         try:
-            shortlist = retriever.top_k(question, allowed, top_k)
+            ranked = retriever.top_k(question, allowed, len(allowed))
             nearest = retriever.top_k(question, excluded, EXCLUSION_TOP_K)
         except SearchError as e:
             state["log"].add(STEP_RETRIEVE, "오류", detail={"query": question, "reason": str(e)})
             return {"status": "오류", "message": SEARCH_ERROR_MESSAGE, "exclusions": []}
+        conditions = state["conditions"]
+        risk_type = state["customer"].risk_type
+        shortlist = build_shortlist(ranked, conditions, risk_type, top_k)
         by_id = {e.product_id: e for e in state["exclusions"]}
         shown = [by_id[p.product_id] for p in nearest]
         state["log"].add(
             STEP_RETRIEVE,
             f"후보 {len(shortlist)}건",
             detail={"query": question, "searched": len(allowed),
+                    "product_type": conditions.product_type,
+                    "risk_preference": conditions.risk_preference,
                     "shortlist": [p.product_id for p in shortlist],
+                    "matched": [match_count(p, conditions, risk_type) for p in shortlist],
                     "shown_exclusions": [e.product_id for e in shown]},
         )
         update = {"shortlist": shortlist, "exclusions": shown}

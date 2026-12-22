@@ -3,6 +3,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 RiskType = Literal["안정형", "안정추구형", "위험중립형", "적극투자형", "공격투자형"]
+ProductType = Literal["퇴직연금", "주식형", "재간접", "채권형", "단기금융", "파생형"]
+RiskPreference = Literal["높게", "낮게"]
 Status = Literal["추천", "추가 질문", "진단 요청", "추천 없음", "오류"]
 
 
@@ -38,6 +40,8 @@ class Conditions(BaseModel):
     purpose: str | None = None
     period_months: int | None = None
     amount_won: int | None = None
+    product_type: ProductType | None = None
+    risk_preference: RiskPreference | None = None
 
 
 class Reason(BaseModel):

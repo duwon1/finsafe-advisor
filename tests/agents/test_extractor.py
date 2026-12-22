@@ -35,3 +35,12 @@ def test_condition_numbers_skips_missing_and_indivisible_values():
 
 def test_follow_up_message_text():
     assert FOLLOW_UP_MESSAGE == "추천을 위해 투자 목적, 투자 기간, 투자 금액 중 아시는 것을 알려 주세요."
+
+
+def test_new_conditions_alone_do_not_skip_the_follow_up():
+    assert needs_more_info(Conditions(product_type="주식형", risk_preference="높게")) is True
+
+
+def test_prompt_names_the_new_fields_and_all_product_types():
+    for word in ["product_type", "risk_preference", "퇴직연금", "주식형", "재간접", "채권형", "단기금융", "파생형"]:
+        assert word in EXTRACT_SYSTEM_PROMPT

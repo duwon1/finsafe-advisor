@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.catalog import aihub_data_dir, load_aihub_securities, normalize_name
+from core.catalog import aihub_data_dir, fund_family, load_aihub_securities, normalize_name
 
 
 def write(root, folder, stem, record, bom=True):
@@ -54,3 +54,23 @@ def test_data_dir_env(monkeypatch, tmp_path):
 
 def test_normalize_name():
     assert normalize_name(" 가짜  채권\t펀드 ") == "가짜채권펀드"
+
+
+@pytest.mark.parametrize("a, b", [
+    ("가짜 성장 증권투자신탁(주식) C-e", "가짜 성장 증권투자신탁(주식)A"),
+    ("가짜 성장 증권투자신탁(주식)종류A", "가짜 성장 증권투자신탁(주식) 종류C-P2e"),
+    ("가짜 성장 펀드 ClassA", "가짜 성장 펀드(C1)"),
+    ("가짜 성장 펀드(H) A", "가짜 성장 펀드(H)Ce"),
+])
+def test_share_classes_have_same_family(a, b):
+    assert fund_family(a) == fund_family(b)
+
+
+@pytest.mark.parametrize("a, b", [
+    ("가짜 TDF2030", "가짜 TDF2040"),
+    ("가짜 TDF2030 C-e", "가짜 TDF2040 C-e"),
+    ("가짜 글로벌 펀드(H)", "가짜 글로벌 펀드(UH)"),
+    ("가짜 법인 MMF", "가짜 법인 ETF"),
+])
+def test_different_funds_stay_apart(a, b):
+    assert fund_family(a) != fund_family(b)

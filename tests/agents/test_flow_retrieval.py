@@ -80,3 +80,25 @@ def test_nothing_allowed_ends_without_calling_recommender(customer_by_id, produc
     assert search["result"] == "후보 0건"
     assert search["detail"]["shortlist"] == []
     assert search["detail"]["shown_exclusions"] == [e.product_id for e in result.exclusions]
+
+
+def test_stated_product_type_comes_first_and_is_logged(customer_by_id, products, retriever, product_by_id):
+    conditions = {**CONDITIONS, "product_type": "채권형"}
+    llm = FakeLLM([conditions, {"recommendations": []}])
+    result = consult(customer_by_id["C-C"], QUESTION, products, llm, retriever=retriever, top_k=5)
+    detail = entry(result, "후보 검색")["detail"]
+    bonds = {p.product_id for p in products if p.product_type == "채권형"}
+    assert bonds
+    shortlist = detail["shortlist"]
+    assert set(shortlist[:len(bonds)]) == bonds
+    assert (detail["product_type"], detail["risk_preference"]) == ("채권형", None)
+    assert detail["matched"] == [int(pid in bonds) for pid in shortlist]
+
+
+def test_stable_customer_never_gets_riskier_candidates(customer_by_id, products, retriever, product_by_id):
+    conditions = {**CONDITIONS, "risk_preference": "높게"}
+    llm = FakeLLM([conditions, {"recommendations": []}])
+    result = consult(customer_by_id["C-A"], QUESTION, products, llm, retriever=retriever)
+    shortlist = entry(result, "후보 검색")["detail"]["shortlist"]
+    assert shortlist
+    assert all(product_by_id[pid].risk_grade in (6, None) for pid in shortlist)

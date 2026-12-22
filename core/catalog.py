@@ -21,6 +21,17 @@ def normalize_name(name: str) -> str:
     return re.sub(r"\s+", "", name)
 
 
+# 이름 끝의 클래스 표기 하나. 바로 앞이 영문자나 숫자면 표기가 아니고, H/UH는 환헤지 표시라 남긴다.
+_SHARE_CLASS = re.compile(
+    r"(?<![A-Za-z0-9])\(?(?:종류|클래스|[Cc]lass)?(?!U?H\)?$)[A-Z]{1,2}\d?[a-z]?(?:-[A-Za-z0-9]{1,5})?\)?$"
+)
+
+
+def fund_family(name: str) -> str:
+    """같은 펀드의 클래스(A, C-e 등)를 한 묶음으로 보는 이름. 이름 끝의 클래스 표기 하나만 지운다."""
+    return _SHARE_CLASS.sub("", normalize_name(name), count=1)
+
+
 def _to_product(path: Path, record: dict) -> Product:
     label = record["risk_grade"]
     grade = re.search(r"[1-6]", label)
