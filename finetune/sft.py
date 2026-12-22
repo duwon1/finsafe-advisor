@@ -49,6 +49,13 @@ _CUSTOMER_MIND = r"(?!(?:많이|크게|먼저)?\s*(?:걱정|우려|중요|중시
 _COMPARISON_RES = [re.compile(r"(?<![가-힣])" + word) for word in (
     r"가장\s+" + _CUSTOMER_MIND, r"제일\s+" + _CUSTOMER_MIND, r"최고(?:의|\s*수준)", r"최적(?:의|입니다|화된)", r"상대적으로",
     r"더욱?\s*(?:낮|높|적은|적게|적어|많|큰|크|안전|안정|유리|저렴)", r"(?!(?:무엇|그)보다)[가-힣]+보다\s")]
+# 손실이나 보장되지 않음을 알리는 구절. 알려야 할 말이지 권하는 까닭이 아니다. 위험을 낮춘다는 말은 상품의 특징이라 괜찮다.
+_RISK_NOTICE_RE = re.compile(
+    r"손실[^.]{0,20}(?:발생|입을|볼\s*수|있|크|큰|큽|높|귀속|부담|초래)"
+    r"|(?:원금|수익)[^.]{0,15}(?:보장|보전|보호)[^.]{0,8}(?:않|아니|못)"
+    r"|예금자\s*보호[^.]{0,25}(?:않|아니|못|제외)"
+    r"|(?:투자자|가입자|고객)(?:에게|의)[^.]{0,10}(?:귀속|책임)")
+_LESS_LOSS_RE = re.compile(r"손실[^.]{0,25}(?:줄|낮|제한|방어|최소|완화|관리|막)")
 _NEXT_SENTENCE_RE = re.compile(r"[.!?]\s")
 _MARKDOWN = ("**", "`", "#")
 
@@ -163,6 +170,8 @@ def reason_problem(reason: Reason, product: Product, allowed_numbers: set[str],
     visible = product.description[:DESCRIPTION_LIMIT]
     if find_quote(reason.quote, visible) != source:
         return "안 보이는 인용"
+    if _RISK_NOTICE_RE.search(source) and not _LESS_LOSS_RE.search(source):
+        return "위험 안내"
     if not MIN_TEXT_LEN <= len(text) <= MAX_TEXT_LEN:
         return "길이"
     if _is_copy(text, (reason.quote, source), visible):

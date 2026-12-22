@@ -20,7 +20,7 @@ from eval.exam import ExamItem, save_items
 from eval.labels import Label
 from eval.score import CondRow, _file_hash
 from finetune import build
-from finetune.build import JUDGE_SYSTEM_PROMPT, REASON_SYSTEM_PROMPT
+from finetune.build import JUDGE_SYSTEM_PROMPT, REASON_SYSTEM_PROMPT, TOPUP_SYSTEM_PROMPT
 from finetune.sft import SftExample, exam_user_prompt, format_answer, reason_problem, render_prompt
 
 DESC = {
@@ -32,6 +32,7 @@ DESC = {
 QUOTE = {"P1": "국내 우량 채권에 투자하여 안정적인 이자 수익을 추구합니다",
          "P2": "만기가 짧아 금리 변동의 영향이 작습니다",
          "P3": "하루만 맡겨도 이자가 쌓이는 구조를 가지고"}
+OTHER_QUOTE = {"P1": "환매는 매일 가능합니다", "P2": "단기 국공채와 예금에 나누어 투자하며", "P3": "머니마켓 상품으로 하루만"}
 TEXT = {"P1": "크게 잃고 싶지 않은 돈을 맡기기에 부담이 작은 편입니다.",
         "P2": "곧 쓸 돈이라 시장이 움직여도 덜 흔들리는 점이 잘 맞습니다.",
         "P3": "언제 꺼내 쓸지 모르는 여윳돈을 잠시 두기에 알맞습니다."}
@@ -695,7 +696,7 @@ def test_item_without_every_gold_is_dropped_and_counted(env, capsys, first, seco
 def test_two_calls_are_merged_first_call_first(env, capsys):
     other = MORE[0]
     report = made_with(env, capsys, answer(rec("P3")),
-                       answer(rec("P3", other), rec("P1"), rec("P3")))
+                       answer(rec("P3", other, OTHER_QUOTE["P3"]), rec("P1"), rec("P3")))
     assert report["dropped"] == {} and report["rejected_reasons"] == {"중복": 1}
     first = picks(finalized(env)[0])
     assert [r.product_id for r in first] == ["P3", "P1"]
@@ -709,12 +710,19 @@ def test_products_outside_the_gold_never_reach_the_answer(env, capsys):
 
 
 def test_at_most_three_reasons_and_quotes_become_the_source_text(env, capsys):
-    loose = "하루만맡겨도 이자가 쌓이는 '구조'를 가지"          # 띄어쓰기가 다르고 낱말 중간에서 끊겼다
+    loose = ["하루만맡겨도 이자가 쌓이는 '구조'를 가지",         # 띄어쓰기가 다르고 낱말 중간에서 끊겼다
+             "머니마켓 상품으로 하루만", "하루만 맡겨도 이자가 쌓이는", "가지고 있는 상품입니다"]
     texts = [f"  {TEXT['P3']}\n", *MORE]
-    made_with(env, capsys, answer(rec("P3", reasons=[(t, loose) for t in texts]), rec("P1")))
+    made_with(env, capsys, answer(rec("P3", reasons=list(zip(texts, loose))), rec("P1")))
     reasons = picks(finalized(env)[0])[0].reasons
     assert [r.text for r in reasons] == [TEXT["P3"], *MORE[:2]]
-    assert {r.quote for r in reasons} == {QUOTE["P3"]}
+    assert [r.quote for r in reasons] == [QUOTE["P3"], *loose[1:3]]
+
+
+def test_reasons_resting_on_the_same_quote_count_once(env, capsys):
+    reasons = [(TEXT["P3"], QUOTE["P3"]), (MORE[0], OTHER_QUOTE["P3"]), (MORE[1], QUOTE["P3"])]
+    made_with(env, capsys, answer(rec("P3", reasons=reasons), rec("P1")))
+    assert [r.text for r in picks(finalized(env)[0])[0].reasons] == [TEXT["P3"], MORE[0]]   # 쓴 차례도 그대로다
 
 
 def test_reason_must_also_pass_with_the_stored_quote(env, capsys, monkeypatch):
@@ -983,6 +991,170 @@ def test_judge_check_does_not_credit_a_broken_answer(capsys):
 
 # ---- 최종 점검 ----
 
+# ---- 모자란 이유 채우기 ----
+
+def filling(temperature, system, user):
+    """처음에는 이유를 하나씩만 쓰고, 채우라고 하면 다른 구절로 하나를 더 쓴다."""
+    if system == TOPUP_SYSTEM_PROMPT:
+        return answer(*(rec(pid, MORE[int(pid[1]) - 1], OTHER_QUOTE[pid]) for pid in shown_ids(user)))
+    return good(temperature, system, user)
+
+
+def extras(env, name="train") -> list[dict]:
+    return rows(env / "sft" / f"{name}.extra.jsonl")
+
+
+def topups(llm: Ollama) -> list[tuple]:
+    return [call for call in llm.calls if call[1] == TOPUP_SYSTEM_PROMPT]
+
+
+def generated(env, capsys, script=good, name="train"):
+    assert run("generate", "--set", name, llm=Ollama(script)) == 0
+    capsys.readouterr()
+
+
+def test_top_up_gives_every_product_a_second_reason(env, capsys):
+    generated(env, capsys)
+    raw = (env / "sft" / "train.raw.jsonl").read_bytes()
+    llm = Ollama(filling)
+    assert run("top-up", "--set", "train", llm=llm) == 0
+    out = output(capsys)
+    assert out["set"] == "train" and out["n"] == 2 and out["asked"] == 2 and out["failed"] == 0
+    assert out["short_before"] == 3 and out["short_after"] == 0
+    assert (env / "sft" / "train.raw.jsonl").read_bytes() == raw       # 처음 만든 원본은 그대로다
+    assert [call[0] for call in topups(llm)] == [build.TOPUP_TEMPERATURE] * 2
+    assert run("finalize", "--set", "train", "--judge", "--min-reasons", "2", llm=llm) == 0
+    report = output(capsys)
+    assert report["kept"] == 2 and report["min_reasons"] == 2 and report["mean_reasons_per_product"] == 2.0
+    first = picks(finalized(env)[0])
+    assert [r.product_id for r in first] == ["P3", "P1"]
+    assert [r.text for r in first[0].reasons] == [TEXT["P3"], MORE[2]]
+    assert [r.quote for r in first[0].reasons] == [QUOTE["P3"], OTHER_QUOTE["P3"]]
+
+
+def test_top_up_shows_only_the_short_products_and_the_reasons_already_used(env, capsys):
+    two = rec("P3", reasons=[(TEXT["P3"], QUOTE["P3"]), (MORE[2], OTHER_QUOTE["P3"])])
+    generated(env, capsys, lambda t, s, user: answer(two, rec("P1")) if len(shown_ids(user)) == 2 else good(t, s, user))
+    llm = Ollama(filling)
+    assert run("top-up", "--set", "train", llm=llm) == 0
+    assert output(capsys)["short_before"] == 2
+    user = topups(llm)[0][2]
+    assert shown_ids(user) == ["P1"]
+    assert user.endswith(f"\n\n이미 쓴 이유:\n- P1: {TEXT['P1']}") and TEXT["P3"] not in user
+    assert "안전한 상품 알려줘" in user
+
+
+def test_top_up_prompt_is_the_agreed_text():
+    assert TOPUP_SYSTEM_PROMPT == REASON_SYSTEM_PROMPT.replace("JSON으로만 답하세요.", """- 이미 쓴 이유가 있으면 그것과 다른 특징을 고르고, quote도 다른 구절로 고르세요.
+- "가장", "더", "보다"처럼 다른 상품과 견주는 말을 쓰지 마세요.
+- 손실이나 원금 비보장 같은 위험 안내는 이유로도 quote로도 쓰지 마세요.
+JSON으로만 답하세요.""")
+
+
+def test_top_up_replaces_reasons_the_judge_rejected(env, capsys):
+    """1차 자료에서 이유가 하나만 남은 큰 까닭: 심판이 버린 자리를 아무도 채우지 않았다."""
+    two = {pid: rec(pid, reasons=[(TEXT[pid], QUOTE[pid]), ("오래 두고 천천히 불리려는 뜻과 통합니다.", OTHER_QUOTE[pid])])
+           for pid in TEXT}
+    generated(env, capsys, lambda t, s, user: answer(two["P2"]) if shown_ids(user) == ["P2"] else answer(two["P3"], rec("P1")))
+
+    def script(temperature, system, user):
+        if system == JUDGE_SYSTEM_PROMPT:
+            texts = [line for line in user.splitlines() if ". 이유: " in line]
+            return {"verdicts": ["오래 두고" not in text for text in texts]}
+        return filling(temperature, system, user)
+
+    llm = Ollama(script)
+    assert run("top-up", "--set", "train", llm=llm) == 0
+    out = output(capsys)
+    assert out["short_before"] == 3 and out["short_after"] == 0 and len(topups(llm)) == 2
+    assert all("오래 두고" not in user for _, _, user in topups(llm))
+
+
+def test_top_up_gives_up_after_the_given_rounds_and_does_not_start_over(env, capsys):
+    generated(env, capsys)
+    stubborn = Ollama()                                   # 채우라고 해도 같은 이유만 쓴다
+    assert run("top-up", "--set", "train", "--rounds", "2", llm=stubborn) == 0
+    out = output(capsys)
+    assert out["asked"] == 4 and out["short_after"] == 3 and len(extras(env)) == 4
+    again = Ollama()
+    assert run("top-up", "--set", "train", "--rounds", "2", llm=again) == 0
+    assert again.calls == [] and output(capsys)["asked"] == 0
+    assert run("finalize", "--set", "train", "--judge", "--min-reasons", "2", llm=again) == 1
+    report = output(capsys)
+    assert report["dropped"] == {"이유 부족": 2} and report["kept"] == 0
+    assert run("finalize", "--set", "train", "--judge", llm=again) == 0
+    assert output(capsys)["kept"] == 2
+
+
+def test_top_up_can_rescue_an_item_that_had_no_reason_at_all(env, capsys):
+    generated(env, capsys, lambda t, s, user: answer(rec("P3")) if len(shown_ids(user)) == 2 else good(t, s, user))
+    assert run("top-up", "--set", "train", llm=Ollama(filling)) == 0
+    assert output(capsys)["short_after"] == 1             # P1은 한 바퀴에 하나씩 느는데 같은 이유를 되풀이한다
+    assert run("finalize", "--set", "train", "--judge") == 0
+    assert output(capsys)["kept"] == 2
+
+
+def test_top_up_asks_the_judge_only_about_new_reasons(env, capsys):
+    generated(env, capsys)
+    llm = Ollama(filling)
+    assert run("top-up", "--set", "train", llm=llm) == 0
+    judged = [user for _, system, user in llm.calls if system == JUDGE_SYSTEM_PROMPT]
+    assert len(judged) == 4
+    assert all(TEXT["P3"] not in user and TEXT["P2"] not in user for user in judged[2:])
+    done = Ollama(filling)
+    assert run("finalize", "--set", "train", "--judge", "--min-reasons", "2", llm=done) == 0
+    assert done.calls == []                               # 심판의 답은 이미 다 저장돼 있다
+
+
+def test_top_up_format_errors_and_server_failures_do_not_stop_it(env, capsys):
+    generated(env, capsys)
+
+    def script(temperature, system, user):
+        if system == TOPUP_SYSTEM_PROMPT and shown_ids(user) == ["P2"]:
+            raise ConnectionError("끊김")
+        return "깨진 답" if system == TOPUP_SYSTEM_PROMPT else good(temperature, system, user)
+
+    assert run("top-up", "--set", "train", "--rounds", "1", llm=Ollama(script)) == 1
+    out = output(capsys)
+    assert out["failed"] == 1 and out["asked"] == 1 and out["format_errors"] == 1
+    assert [row["item_id"] for row in extras(env)] == ["비밀id-1"]
+    assert run("top-up", "--set", "train", "--rounds", "1", llm=Ollama(filling)) == 0
+    assert [row["item_id"] for row in extras(env)] == ["비밀id-1", "비밀id-2"]
+
+
+@pytest.mark.parametrize("update", [{"exam": "다름"}, {"model": "다른모델"}, {"item_id": "모르는id"}])
+@pytest.mark.parametrize("command", [("top-up",), ("finalize",)])
+def test_extra_rows_made_from_other_inputs_are_refused(env, capsys, update, command):
+    generated(env, capsys)
+    assert run("top-up", "--set", "train", llm=Ollama(filling)) == 0
+    path = env / "sft" / "train.extra.jsonl"
+    first, *rest = extras(env)
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in ({**first, **update}, *rest)),
+                    encoding="utf-8", newline="\n")
+    capsys.readouterr()
+    assert run(*command, "--set", "train") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "train.extra.jsonl" in captured.err
+
+
+def test_top_up_before_generate_is_an_error(env, capsys):
+    assert run("top-up", "--set", "tune") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "generate" in captured.err
+
+
+def test_audit_holds_the_answers_to_the_reported_minimum(env, capsys):
+    for name in ("train", "tune"):
+        generated(env, capsys, name=name)
+        assert run("top-up", "--set", name, llm=Ollama(filling)) == 0
+        assert run("finalize", "--set", name, "--judge", "--min-reasons", "2") == 0
+    capsys.readouterr()
+    assert run("audit") == 0
+    assert output(capsys)["min_reasons"] == 2
+    rewrite(env, with_answer(lambda recs: [recs[0].model_copy(update={"reasons": recs[0].reasons[:1]}), recs[1]]))
+    assert failures(env, capsys)["train"] == {"이유 개수": 1}
+
+
 @pytest.fixture
 def ready(env, capsys):
     for name in ("train", "tune"):
@@ -1021,7 +1193,7 @@ def failures(env, capsys, render=fake_render) -> dict:
 
 def test_audit_passes_and_writes_the_manifest(ready, capsys):
     assert run("audit") == 0
-    assert output(capsys) == {"ok": True, "n": {"train": 2, "tune": 1}, "judge": False, "failures": {}}
+    assert output(capsys) == {"ok": True, "n": {"train": 2, "tune": 1}, "judge": False, "min_reasons": 1, "failures": {}}
     written = json.loads(manifest(ready).read_text(encoding="utf-8"))
     assert written["judge"] is False
     files = written["files"]
@@ -1055,6 +1227,8 @@ def with_reason(**update):
     (with_reason(quote="하루만 맡겨도  이자가 쌓이는 구조를 가지고"), "원문과 다른 인용"),
     (with_answer(lambda recs: [recs[0].model_copy(update={"reasons": [
         Reason(text=t, quote=QUOTE["P3"]) for t in (TEXT["P3"], *MORE)]}), recs[1]]), "이유 개수"),
+    (with_answer(lambda recs: [recs[0].model_copy(update={"reasons": [
+        Reason(text=t, quote=QUOTE["P3"]) for t in (TEXT["P3"], MORE[0])]}), recs[1]]), "같은 인용"),
     (lambda e: e.model_copy(update={"prompt": e.prompt.replace("안전한", "안전 한")}), "프롬프트"),
     (lambda e: e.model_copy(update={"prompt": e.prompt.replace("- 상품 ID: P2", "- 상품 ID: X-BAD")}), "부적합 상품"),
     (lambda e: e.model_copy(update={"item_id": "비밀id-모름"}), "문제 파일에 없는 문항"),

@@ -1,6 +1,7 @@
-"""학습 자료를 만들고 점검한다: python -m finetune.build judge-check | generate | finalize | audit
+"""학습 자료를 만들고 점검한다: python -m finetune.build judge-check | generate | top-up | finalize | audit
 
 지금 모델에게 정답 상품만 보여 주고 권하는 이유를 쓰게 한 뒤(generate), 엄격한 규칙을 통과한 이유만 남긴다(finalize).
+top-up은 규칙과 심판을 거친 이유가 모자란 상품만 골라 이유를 더 쓰게 한다(extra.jsonl).
 모델이 쓴 원본은 raw.jsonl에 그대로 두어, 규칙이 바뀌어도 모델을 다시 부르지 않고 finalize만 다시 돌린다.
 밤새 도는 일이라 문항마다 파일에 덧붙이고, 다시 돌리면 끝난 문항은 건너뛴다. 화면에는 집계만 찍는다.
 """
@@ -12,7 +13,7 @@ import queue
 import random
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, contextmanager
@@ -44,6 +45,9 @@ SETS = ("train", "tune")
 CODE_FILES = ("finetune/sft.py", "finetune/build.py")
 RETRY_TEMPERATURE = 0.3
 MAX_REASONS = 3
+WANTED_REASONS = 2         # top-up은 상품마다 이만큼 남을 때까지 더 쓰게 한다
+TOPUP_TEMPERATURE = 0.7    # 이미 쓴 이유와 다른 이유가 나와야 한다
+TOPUP_ROUNDS = 3
 MIN_TRAIN = 1200       # 학습 문항이 이보다 적으면 멈추고 원인을 본다
 MIN_TUNE = 66          # 저장본의 오차를 견주는 데만 쓴다. 남아야 하는 비율을 학습용(1200/1813)과 같게 잡았다
 REVIEW_COUNT = 10
@@ -68,6 +72,13 @@ REASON_SYSTEM_PROMPT = (
     "- quote에는 그 이유를 뒷받침하는 구절을 상품 설명에서 글자 그대로 베껴 쓰세요.\n"
     "- 원금 보장, 확정 수익 같은 단정 표현을 쓰지 마세요.\n"
     "- 숫자는 상품 설명에 적힌 그대로 쓰세요.\n"
+    "JSON으로만 답하세요."
+)
+
+TOPUP_SYSTEM_PROMPT = REASON_SYSTEM_PROMPT.removesuffix("JSON으로만 답하세요.") + (
+    "- 이미 쓴 이유가 있으면 그것과 다른 특징을 고르고, quote도 다른 구절로 고르세요.\n"
+    "- \"가장\", \"더\", \"보다\"처럼 다른 상품과 견주는 말을 쓰지 마세요.\n"
+    "- 손실이나 원금 비보장 같은 위험 안내는 이유로도 quote로도 쓰지 마세요.\n"
     "JSON으로만 답하세요."
 )
 
@@ -101,6 +112,15 @@ class RawRow(BaseModel):
     model: str
     prompt: str   # 보낸 글(지시문, 질문, 조건, 상품 설명)의 해시
     code: str     # 기록용. 달라도 이어 돈다
+
+
+class ExtraRow(BaseModel):
+    """top-up이 한 번 더 받은 답. 한 문항에 여러 줄일 수 있고, 줄의 순서가 받은 순서다."""
+    item_id: str
+    call: Call
+    exam: str
+    model: str
+    code: str     # 기록용
 
 
 class JudgeRow(BaseModel):
@@ -261,7 +281,7 @@ def _sft_dir() -> Path:
 
 @contextmanager
 def _lock(folder: Path) -> Iterator[None]:
-    """generate와 finalize는 한 번에 하나만 돈다. 같은 파일에 둘이 쓰면 줄이 겹친다."""
+    """generate, top-up, finalize는 한 번에 하나만 돈다. 같은 파일에 둘이 쓰면 줄이 겹친다."""
     path = folder / "build.lock"
     try:
         with open(path, "x", encoding="utf-8") as f:
@@ -333,20 +353,34 @@ def _load_raw(path: Path, data: Data) -> dict[str, RawRow]:
     return found
 
 
-def _ask(job: Job, llm: LLM) -> Call:
+def _load_extra(path: Path, data: Data) -> dict[str, list[Call]]:
+    """top-up이 받은 답을 문항별로. 다른 입력으로 만든 줄이 하나라도 있으면 오류."""
+    known = {item.item_id for item in data.items}
+    found: dict[str, list[Call]] = defaultdict(list)
+    for row in read_jsonl(path, ExtraRow):
+        if row.exam != data.exam or row.model != data.model or row.item_id not in known:
+            raise ScoreError(f"{path.name}은 다른 문제 파일이나 모델로 만든 것이라 이어 쓸 수 없습니다")
+        found[row.item_id].append(row.call)
+    return found
+
+
+def _ask(llm: LLM, system: str, user: str) -> Call:
     try:
-        output = llm.chat_json(REASON_SYSTEM_PROMPT, job.user, RecommenderOutput)
+        output = llm.chat_json(system, user, RecommenderOutput)
     except LLMOutputError:
         return Call(format_error=True)
     return Call(recommendations=output.recommendations)
 
 
-def accept_reasons(job: Job, calls: list[Call],
-                   by_id: dict[str, Product]) -> tuple[dict[str, list[Reason]], Counter]:
-    """정답 상품마다 규칙을 통과한 이유와, 버린 사유별 개수. 인용은 설명서 원문 구절로 바꾼다."""
+def accept_reasons(job: Job, calls: list[Call], by_id: dict[str, Product],
+                   seen: set[str] | None = None) -> tuple[dict[str, list[Reason]], Counter]:
+    """정답 상품마다 규칙을 통과한 이유와, 버린 사유별 개수. 인용은 설명서 원문 구절로 바꾼다.
+
+    seen: 앞 묶음에서 이미 쓴 이유들. 여기서 통과한 이유가 더해진다.
+    """
     accepted: dict[str, list[Reason]] = {pid: [] for pid in job.golds}
     rejected: Counter = Counter()
-    seen: set[str] = set()
+    seen = set() if seen is None else seen
     for recommendation in (r for call in calls for r in call.recommendations):
         if recommendation.product_id not in accepted:
             rejected["정답 아닌 상품"] += len(recommendation.reasons)
@@ -365,6 +399,34 @@ def accept_reasons(job: Job, calls: list[Call],
             seen.add(reason_key(reason.text))
             accepted[recommendation.product_id].append(reason)
     return accepted, rejected
+
+
+def _accept_batches(job: Job, row: RawRow, extra: list[Call],
+                    by_id: dict[str, Product]) -> tuple[list[dict[str, list[Reason]]], Counter]:
+    """심판에게 따로 묻는 묶음별로 규칙을 통과한 이유. generate의 답이 첫 묶음이고 top-up의 답은 하나가 한 묶음이다.
+
+    묶음을 나누어 두면 이유를 더해도 앞 묶음의 심판 답이 바뀌지 않고, 다시 물을 일도 없다.
+    """
+    seen: set[str] = set()
+    rejected: Counter = Counter()
+    batches = []
+    for calls in ([call for call in (row.first, row.second) if call], *([call] for call in extra)):
+        accepted, problems = accept_reasons(job, calls, by_id, seen)
+        batches.append(accepted)
+        rejected += problems
+    return batches, rejected
+
+
+def _merge(job: Job, batches: list[dict[str, list[Reason]]]) -> dict[str, list[Reason]]:
+    return {pid: [reason for batch in batches for reason in batch[pid]] for pid in job.golds}
+
+
+def _distinct(reasons: list[Reason]) -> list[Reason]:
+    """같은 구절을 근거로 든 이유는 말만 바꾼 것이라 먼저 나온 하나만 남긴다."""
+    first: dict[str, Reason] = {}
+    for reason in reasons:
+        first.setdefault(reason.quote, reason)
+    return list(first.values())
 
 
 def _needs_second(job: Job, first: Call, by_id: dict[str, Product]) -> bool:
@@ -396,8 +458,8 @@ def generate(name: str, limit: int | None, workers: int, make_llm: Callable[...,
         first = saved.first if saved else None
         second = failure = None
         try:
-            first = first or _ask(job, first_llm)
-            second = _ask(job, retry_llm) if _needs_second(job, first, data.by_id) else None
+            first = first or _ask(first_llm, REASON_SYSTEM_PROMPT, job.user)
+            second = _ask(retry_llm, REASON_SYSTEM_PROMPT, job.user) if _needs_second(job, first, data.by_id) else None
         except SERVER_ERRORS as error:
             failure = error
         tries = (saved.tries if saved else 0) + len(RETRY_WAITS) + 1 if failure else 0
@@ -508,7 +570,7 @@ class _Judge:
         for job, accepted in asked:
             reasons = _in_order(job, accepted)
             key = self._key(job, reasons)
-            if key in self.saved:
+            if not reasons or key in self.saved:
                 progress.step()
             else:
                 todo.append((job, reasons, key))
@@ -531,22 +593,101 @@ class _Judge:
                     self.failures.success()
                 progress.step()
 
-    def keep(self, job: Job, accepted: dict[str, list[Reason]],
+    def keep(self, job: Job, batches: list[dict[str, list[Reason]]],
              rejected: Counter) -> tuple[dict[str, list[Reason]], str | None]:
         """ask 뒤에 부른다. 심판이 참이라고 한 이유와, 문항을 빼야 하면 그 까닭. 버린 이유는 rejected에 센다."""
-        reasons = _in_order(job, accepted)
-        row = self.saved.get(self._key(job, reasons))
-        if row is None:
-            return accepted, "만들지 못함"
-        verdicts = row.verdicts
-        if verdicts is None:
-            self.format_errors += 1
-            rejected["심판 형식 오류"] += len(reasons)
-            return {pid: [] for pid in job.golds}, "심판 형식 오류"
-        rejected["심판"] += verdicts.count(False)
-        left = iter(verdicts)
-        kept = {pid: [reason for reason in accepted[pid] if next(left)] for pid in job.golds}
-        return kept, None if all(kept.values()) else "심판"
+        kept: dict[str, list[Reason]] = {pid: [] for pid in job.golds}
+        broken = False
+        for batch in batches:
+            reasons = _in_order(job, batch)
+            if not reasons:
+                continue
+            row = self.saved.get(self._key(job, reasons))
+            if row is None:
+                return kept, "만들지 못함"
+            if row.verdicts is None:
+                broken = True
+                self.format_errors += 1
+                rejected["심판 형식 오류"] += len(reasons)
+                continue
+            rejected["심판"] += row.verdicts.count(False)
+            left = iter(row.verdicts)
+            for pid in job.golds:
+                kept[pid] += [reason for reason in batch[pid] if next(left)]
+        if all(kept.values()):
+            return kept, None
+        return kept, "심판 형식 오류" if broken else "심판"
+
+
+# ---- 모자란 이유 채우기 ----
+
+def _topup_user(job: Job, short: list[str], kept: dict[str, list[Reason]], by_id: dict[str, Product]) -> str:
+    user = exam_user_prompt(job.item.model_copy(update={"candidate_ids": short}), job.conditions, by_id)
+    used = [f"- {pid}: {reason.text}" for pid in short for reason in kept[pid]]
+    return user + ("\n\n이미 쓴 이유:\n" + "\n".join(used) if used else "")
+
+
+def top_up(name: str, rounds: int, workers: int, make_llm: Callable[..., LLM],
+           sleep: Callable[[float], None]) -> dict:
+    """규칙과 심판을 거친 이유가 WANTED_REASONS개가 안 되는 상품만 보여 주고 더 쓰게 한다. 문항마다 rounds번까지."""
+    judge_llm = _PatientLLM(make_llm(temperature=0.0), sleep)
+    writer = _PatientLLM(make_llm(temperature=TOPUP_TEMPERATURE), sleep)
+    folder = _sft_dir()
+    path = folder / f"{name}.extra.jsonl"
+    data = _load_data(name, judge_llm.model, _load_products())
+    raw = _load_raw(folder / f"{name}.raw.jsonl", data)
+    if not raw:
+        raise ScoreError(f"{name}.raw.jsonl이 없습니다. 먼저 python -m finetune.build generate --set {name}을 돌리세요")
+    extra = _load_extra(path, data)
+    judge_ = _Judge(folder / f"{name}.judge.jsonl", judge_llm)
+    jobs = [data.job(item) for item in data.items if item.item_id in raw and not raw[item.item_id].failed]
+    code = _code_fingerprint()
+    failures = _Failures()
+
+    def short_products() -> list[tuple[Job, list[str], dict[str, list[Reason]]]]:
+        accepted = [(job, _accept_batches(job, raw[job.item.item_id], extra.get(job.item.item_id, []), data.by_id)[0])
+                    for job in jobs]
+        asked = [(job, batch) for job, batches in accepted for batch in batches]
+        judge_.ask(asked, workers, _Progress("심판", len(asked), 0))
+        found = []
+        for job, batches in accepted:
+            kept = judge_.keep(job, batches, Counter())[0]
+            short = [pid for pid in job.golds if len(_distinct(kept[pid])) < WANTED_REASONS]
+            if short:
+                found.append((job, short, kept))
+        return found
+
+    def work(one: tuple[Job, list[str], dict[str, list[Reason]]]) -> Call | Exception:
+        job, short, kept = one
+        try:
+            return _ask(writer, TOPUP_SYSTEM_PROMPT, _topup_user(job, short, kept, data.by_id))
+        except SERVER_ERRORS as error:
+            return error
+
+    short = short_products()
+    before = sum(len(pids) for _, pids, _ in short)
+    asked = format_errors = 0
+    for turn in range(1, rounds + 1):
+        todo = [one for one in short if len(extra.get(one[0].item.item_id, [])) < turn]
+        if not todo:
+            continue
+        progress = _Progress(f"채우기 {turn}/{rounds}", len(todo), 0)
+        with closing(_in_parallel(work, todo, workers)) as results:   # 파일은 이 스레드만 쓴다
+            for (job, _, _), call in results:
+                if isinstance(call, Exception):
+                    failures.add(call)
+                else:
+                    _append(path, ExtraRow(item_id=job.item.item_id, call=call, exam=data.exam,
+                                           model=data.model, code=code))
+                    extra[job.item.item_id].append(call)
+                    failures.success()
+                    asked += 1
+                    format_errors += call.format_error
+                progress.step()
+        short = short_products()
+    return {"set": name, "n": len(jobs), "asked": asked, "format_errors": format_errors, "failed": failures.count,
+            "short_before": before, "short_after": sum(len(pids) for _, pids, _ in short),
+            "model": data.model, "exam": data.exam, "code": code, "workers": workers}
 
 
 # ---- 거르기 ----
@@ -584,7 +725,7 @@ def _minimum(name: str) -> int:
     return MIN_TRAIN if name == "train" else MIN_TUNE
 
 
-def finalize(name: str, use_judge: bool, workers: int, make_llm: Callable[..., LLM],
+def finalize(name: str, use_judge: bool, min_reasons: int, workers: int, make_llm: Callable[..., LLM],
              sleep: Callable[[float], None]) -> dict:
     folder = _sft_dir()
     sft_path, report_path = folder / f"{name}.sft.jsonl", folder / f"{name}.report.json"
@@ -595,10 +736,11 @@ def finalize(name: str, use_judge: bool, workers: int, make_llm: Callable[..., L
     raw = _load_raw(folder / f"{name}.raw.jsonl", data)
     if not raw:
         raise ScoreError(f"{name}.raw.jsonl이 없습니다. 먼저 python -m finetune.build generate --set {name}을 돌리세요")
+    extra = _load_extra(folder / f"{name}.extra.jsonl", data)
     judge_ = _Judge(folder / f"{name}.judge.jsonl", llm) if use_judge else None
     dropped: Counter = Counter()
     rejected: Counter = Counter()
-    checked: list[tuple[Job, dict[str, list[Reason]]]] = []   # 규칙을 통과한 문항. 문제 파일의 순서
+    checked: list[tuple[Job, list[dict[str, list[Reason]]]]] = []   # 규칙을 통과한 문항. 문제 파일의 순서
     progress = _Progress("거르기", len(raw), 0)
     for item in data.items:
         row = raw.get(item.item_id)
@@ -609,28 +751,31 @@ def finalize(name: str, use_judge: bool, workers: int, make_llm: Callable[..., L
             progress.step()
             continue
         job = data.job(item)
-        calls = [call for call in (row.first, row.second) if call]
-        accepted, problems = accept_reasons(job, calls, data.by_id)
+        more = extra.get(item.item_id, [])
+        batches, problems = _accept_batches(job, row, more, data.by_id)
         rejected += problems
-        why = _drop_reason(calls, accepted)
+        why = _drop_reason([call for call in (row.first, row.second, *more) if call], _merge(job, batches))
         if why is not None:
             dropped[why] += 1
         else:
-            checked.append((job, accepted))
+            checked.append((job, batches))
+            progress.total += len(batches) - 1   # 심판은 묶음마다 센다
         if why is not None or judge_ is None:
             progress.step()
     if judge_:
-        judge_.ask(checked, workers, progress)
+        judge_.ask([(job, batch) for job, batches in checked for batch in batches], workers, progress)
 
     kept: list[tuple[Job, list[Recommendation]]] = []
     examples: list[SftExample] = []
-    for job, accepted in checked:
-        if judge_:
-            accepted, why = judge_.keep(job, accepted, rejected)
-            if why is not None:
-                dropped[why] += 1
-                continue
-        recommendations = [Recommendation(product_id=pid, reasons=accepted[pid][:MAX_REASONS]) for pid in job.golds]
+    for job, batches in checked:
+        accepted, why = judge_.keep(job, batches, rejected) if judge_ else (_merge(job, batches), None)
+        accepted = {pid: _distinct(reasons)[:MAX_REASONS] for pid, reasons in accepted.items()}
+        if why is None and min(map(len, accepted.values())) < min_reasons:
+            why = "이유 부족"
+        if why is not None:
+            dropped[why] += 1
+            continue
+        recommendations = [Recommendation(product_id=pid, reasons=accepted[pid]) for pid in job.golds]
         kept.append((job, recommendations))
         examples.append(SftExample(
             item_id=job.item.item_id, answer=format_answer(recommendations),
@@ -648,7 +793,7 @@ def finalize(name: str, use_judge: bool, workers: int, make_llm: Callable[..., L
         "gold_counts": {str(n): count for n, count in sorted(Counter(len(r) for _, r in kept).items())},
         "by_risk_type": dict(sorted(Counter(job.item.risk_type for job, _ in kept).items())),
         "answer_chars": {"median": median(lengths) if lengths else 0, "max": max(lengths, default=0)},
-        "judge": use_judge, "judge_format_errors": judge_.format_errors if judge_ else 0,
+        "min_reasons": min_reasons, "judge": use_judge, "judge_format_errors": judge_.format_errors if judge_ else 0,
         "model": data.model, "exam": data.exam, "code": _code_fingerprint(),
         "stop": not_generated > 0 or dropped["만들지 못함"] > MAX_NOT_MADE or len(examples) < _minimum(name),
     }
@@ -677,7 +822,7 @@ def ollama_render(llm: OllamaLLM, system: str, user: str) -> str:
     return rendered
 
 
-def _answer_problems(answer: str, job: Job, by_id: dict[str, Product]) -> set[str]:
+def _answer_problems(answer: str, job: Job, by_id: dict[str, Product], min_reasons: int) -> set[str]:
     try:
         recommendations = RecommenderOutput.model_validate_json(answer).recommendations
     except ValidationError:
@@ -690,8 +835,10 @@ def _answer_problems(answer: str, job: Job, by_id: dict[str, Product]) -> set[st
     seen: set[str] = set()
     for recommendation in recommendations:
         product = by_id[recommendation.product_id]
-        if not 1 <= len(recommendation.reasons) <= MAX_REASONS:
+        if not min_reasons <= len(recommendation.reasons) <= MAX_REASONS:
             problems.add("이유 개수")
+        if len(_distinct(recommendation.reasons)) < len(recommendation.reasons):
+            problems.add("같은 인용")
         for reason in recommendation.reasons:
             if reason_problem(reason, product, job.numbers, job.shown, seen) is not None:
                 problems.add("이유 규칙")
@@ -769,6 +916,7 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
         report_path = folder / f"{name}.report.json"
         reports[name] = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else {}
     judged = reports["train"].get("judge")
+    min_reasons = reports["train"].get("min_reasons", 1)
     by_id = _load_products()
     dev = _load_exam(exam_dir() / "dev.jsonl")
     dev_ids = {item.item_id for item in dev}
@@ -793,6 +941,8 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
         found.update(_report_problems(name, reports[name], contents[name], len(examples) + broken))
         if all(reports.values()) and reports["tune"].get("judge") != judged:
             found["심판 여부가 서로 다름"] += 1
+        if all(reports.values()) and reports["tune"].get("min_reasons", 1) != min_reasons:
+            found["최소 이유 수가 서로 다름"] += 1
         ids: set[str] = set()
         questions: set[str] = set()
         for example in examples:
@@ -814,7 +964,7 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
             else:
                 questions.add(question)
                 job = data.job(item)
-                problems |= _answer_problems(example.answer, job, by_id)
+                problems |= _answer_problems(example.answer, job, by_id, min_reasons)
                 problems |= _prompt_problems(example.prompt, job, by_id, lambda s, u: render(llm, s, u))
             found.update(problems)
         if name == "train":
@@ -824,7 +974,7 @@ def audit(make_llm: Callable[..., LLM], render: Callable[[LLM, str, str], str]) 
     if not shown:
         files = {f"{name}.sft.jsonl": {"sha256": _sha256(contents[name]), "n": counts[name]} for name in SETS}
         _write(manifest, json.dumps({"judge": judged, "files": files}, ensure_ascii=False, indent=2) + "\n")
-    return {"ok": not shown, "n": counts, "judge": judged, "failures": shown}
+    return {"ok": not shown, "n": counts, "judge": judged, "min_reasons": min_reasons, "failures": shown}
 
 
 # ---- 명령 ----
@@ -844,9 +994,13 @@ def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = timed_oll
     commands.add_parser("judge-check", help="지어낸 20쌍으로 심판을 시험한다")
     making = commands.add_parser("generate", help="정답 상품의 이유를 만든다. 끊기면 같은 명령으로 이어 돈다")
     making.add_argument("--limit", type=_positive, default=None, help="앞에서부터 N문항만")
+    filling = commands.add_parser("top-up", help=f"이유가 {WANTED_REASONS}개가 안 되는 상품만 더 쓰게 한다")
+    filling.add_argument("--rounds", type=_positive, default=TOPUP_ROUNDS, help="문항마다 더 부르는 횟수의 한도")
     filtering = commands.add_parser("finalize", help="규칙으로 걸러 학습 자료를 쓴다")
     filtering.add_argument("--judge", action="store_true", help="인용이 이유를 뒷받침하는지 모델에게 한 번 더 묻는다")
-    for command in (making, filtering):
+    filtering.add_argument("--min-reasons", type=int, choices=range(1, MAX_REASONS + 1), default=1, metavar="N",
+                           help="상품마다 이유가 N개가 안 되는 문항은 뺀다")
+    for command in (making, filling, filtering):
         command.add_argument("--set", dest="set_name", choices=SETS, required=True)
         command.add_argument("--workers", type=int, choices=range(1, MAX_WORKERS + 1), default=1, metavar="N",
                              help=f"동시에 돌릴 문항 수(1~{MAX_WORKERS})")
@@ -862,8 +1016,10 @@ def main(argv: list[str] | None = None, make_llm: Callable[..., LLM] = timed_oll
             with _lock(_sft_dir()):
                 if args.command == "generate":
                     result = generate(args.set_name, args.limit, args.workers, make_llm, sleep)
+                elif args.command == "top-up":
+                    result = top_up(args.set_name, args.rounds, args.workers, make_llm, sleep)
                 else:
-                    result = finalize(args.set_name, args.judge, args.workers, make_llm, sleep)
+                    result = finalize(args.set_name, args.judge, args.min_reasons, args.workers, make_llm, sleep)
     except (ScoreError, RuntimeError, FileNotFoundError, *SERVER_ERRORS) as error:
         print(error, file=sys.stderr)
         return 1

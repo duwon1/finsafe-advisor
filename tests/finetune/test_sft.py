@@ -451,3 +451,34 @@ def test_comparison_in_the_quote_or_a_plain_word_is_fine():
     plain = Reason(text="무엇보다 이자 수익을 바라시는 고객님의 뜻과 잘 맞습니다.", quote="국내 우량 채권에 자산의 60% 이상을 투자해 이자 수익을")
     assert reason_problem(own, product, set(), [], set()) is None
     assert reason_problem(plain, product, set(), [], set()) is None
+
+
+# ---- 위험 안내 ----
+
+def notice_problem(sentence: str) -> str | None:
+    """sentence를 인용으로 단 이유의 사유. 이유 문장 자체는 멀쩡하다."""
+    product = Product(product_id="F-001", category="증권", product_type="채권형", product_name="가상 채권 1호",
+                      company="", risk_grade=5, description=f"이 상품은 가상의 상품입니다. {sentence} 환매는 매일 됩니다.")
+    return problem(text="잠시 두었다가 꺼내 쓰실 계획과 잘 맞습니다.", quote=sentence, product=product, ids=["F-001"])
+
+
+@pytest.mark.parametrize("sentence", [
+    "투자 원금의 손실이 발생할 수 있습니다.",
+    "시장 상황에 따라 원금 손실 위험이 있습니다.",
+    "손실 위험이 큰 상품입니다.",
+    "이 상품은 원금이 보장되지 않습니다.",
+    "운용 결과에 따른 수익을 보장하지 않습니다.",
+    "예금자보호법에 따라 보호되지 않습니다.",
+    "투자 결과는 모두 투자자에게 귀속됩니다."])
+def test_rule_9_a_risk_notice_cannot_be_the_basis(sentence):
+    assert notice_problem(sentence) == "위험 안내"
+
+
+@pytest.mark.parametrize("sentence", [
+    "우량 채권에 나누어 투자하여 손실 가능성을 낮춥니다.",
+    "분산 투자로 손실 위험을 줄이는 것을 목표로 합니다.",
+    "손실이 발생할 수 있는 구간을 제한하는 구조입니다.",
+    "위험등급은 낮은 위험에 해당하는 상품입니다.",
+    "예금자보호법에 따라 보호되는 예금에 투자합니다."])
+def test_rule_9_lowering_risk_is_a_real_feature(sentence):
+    assert notice_problem(sentence) is None
