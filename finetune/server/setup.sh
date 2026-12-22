@@ -34,6 +34,11 @@ if ! command -v uv >/dev/null; then
     echo "홈에 자리가 없으면 설치할 때 UV_INSTALL_DIR를 \$WORK_DIR/bin으로 정한다. 여기서 그 폴더도 찾아본다" >&2
     exit 1
 fi
+# fla의 빠른 계산은 처음 돌 때 C 컴파일러로 코드를 만든다. 없으면 사전 시험에서야 멈춘다
+if ! command -v "${CC:-gcc}" >/dev/null && ! command -v clang >/dev/null; then
+    echo "C 컴파일러가 없다. 관리자 권한이 없으면 micromamba로 conda-forge의 gcc_linux-64를 설치하고 CC에 그 gcc의 경로를 넣는다" >&2
+    exit 1
+fi
 command -v tmux >/dev/null || echo "tmux가 없다. run.sh가 tmux 없이 켠다"
 nvidia-smi --query-gpu=name,driver_version,memory.total,memory.used --format=csv \
     || echo "주의: nvidia-smi가 돌지 않는다. GPU가 있는 곳인지 확인한다"
