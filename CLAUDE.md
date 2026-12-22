@@ -53,7 +53,8 @@ python -m agents.run --customer C-A --question "..." --catalog  # AI Hub 상품 
 python -m eval.condition_check                      # 지어낸 질문 36개로 조건 추출과 후보 일치 확인
 python -m eval.exam build                           # 고정 평가 문제 만들기 (한 번만. 있으면 덮어쓰지 않음)
 python -m eval.score --set dev --name before [--model M]   # 채점. 끊기면 같은 명령으로 이어 돈다
-# 환경 변수: AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3), EXAM_DIR(평가 문제와 점수, 저장소 밖)
+# 환경 변수: OLLAMA_MODEL(조건 추출), RECOMMEND_MODEL(상품 추천. 없으면 OLLAMA_MODEL과 같다. 파인튜닝한 모델은 여기에만 쓴다),
+#   AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3), EXAM_DIR(평가 문제와 점수, 저장소 밖)
 ```
 
 Ollama 서버는 데스크톱을 재부팅하면 꺼진다. 쓰기 전에 `http://127.0.0.1:11434/api/version`이 응답하는지 본다.

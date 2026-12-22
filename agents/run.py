@@ -1,6 +1,7 @@
 """가상 고객으로 상담을 한 번 돌려 보는 명령: python -m agents.run --customer C-A --demo"""
 
 import argparse
+import os
 import sys
 
 from agents.flow import consult
@@ -47,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         products, retriever = load_products(), None
     llm = OllamaLLM()
+    name = os.environ.get("RECOMMEND_MODEL")
+    recommend_llm = OllamaLLM(model=name) if name else None
     if args.demo:
         asks = [(d.scenario, d.question) for d in customer.demo_questions]
     else:
@@ -54,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     for scenario, question in asks:
         if scenario:
             print(f"=== {scenario}: {question}")
-        result = consult(customer, question, products, llm, retriever=retriever)
+        result = consult(customer, question, products, llm, retriever=retriever, recommend_llm=recommend_llm)
         print(format_result(result, products))
         DecisionLog.model_validate(result.log).save()
     return 0

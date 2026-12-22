@@ -130,7 +130,8 @@
   - [x] 1차 본 학습
   - [x] 1차 전후 채점과 쓸지 말지 판정: 통과
   - [ ] 2차 학습과 판정
-  - [ ] 고른 모델을 상품 추천에만 쓰기 (조건 추출은 학습 전 모델)
+  - [x] 조건 추출과 상품 추천의 모델 나누기 (`RECOMMEND_MODEL`)
+  - [ ] 고른 모델을 `RECOMMEND_MODEL`로 놓고 실제로 돌려 보기
 - [ ] `feat/baseline-llm`: 기준선 A (LLM 단독)와 첫 평가
 - [x] `feat/condition-extractor`: 조건 추출 에이전트 (목적, 기간, 금액)
 - [x] `feat/suitability`: 적합성 검사 (위험 성향 대 위험등급 대응표, 출처 표기)
@@ -140,6 +141,7 @@
   - 위 다섯 개는 기능별 브랜치 대신 계획서 1/3의 `feat/core-pipeline` 한 브랜치로 만들었다(PR #2, 2026-12-21 병합). LangGraph 흐름 연결과 실행 명령(`python -m agents.run`) 포함
   - 금지 표현 검사의 회귀 수정은 `fix/banned-negation`(PR #3, 2026-12-21 병합). 남은 한계: `docs/process/2026-12-21-banned-expression-limits.md`
   - 2026-12-21 데스크톱의 실제 모델과 실제 상품 8,000개로 돌려 봤다. 여기서 나온 문제는 2026-12-22에 고쳤다(`docs/process/2026-12-22-condition-search-and-exam.md`)
+- [x] 검사기 정확도: 함정 문장 38개 (2026-12-22 밤, `docs/process/2026-12-23-checker-accuracy.md`). 돌려 말한 단정 표현을 놓치는 것을 어떻게 할지는 정해야 한다
 - [ ] `feat/metrics`: 지표 계산 (F1 두 가지, 위반률, 틀린 설명률, 근거 연결률, 보류율, 치우침, 집중도)
 - [ ] `feat/baseline-aihub`: 기준선 B (AI Hub 파인튜닝 모델) 설치와 평가
 - [ ] `feat/ui`: 상담 화면과 고객 승인 단계 (Gradio)

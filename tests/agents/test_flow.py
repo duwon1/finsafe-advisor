@@ -88,3 +88,20 @@ def test_unreadable_recommender_output_ends_with_error(customer_by_id, products)
     last = result.log["entries"][-1]
     assert (last["step"], last["result"]) == ("추천 선택", "오류")
     assert result.log["approval"] is None
+
+
+def test_conditions_and_recommendation_can_use_different_models(customer_by_id, products):
+    """파인튜닝한 모델은 상품은 잘 고르지만 조건 읽기는 조금 나빠졌다. 그래서 일을 나눈다."""
+    reader, chooser = FakeLLM([A_CONDITIONS]), FakeLLM([{"recommendations": [{"product_id": "F-001", "reasons": [
+        {"text": "여유 자금을 잠시 두기에 알맞습니다.", "quote": "총보수는 연 0.15%이며"}]}]}])
+    reader.model, chooser.model = "base", "tuned"
+    result = consult(customer_by_id["C-A"], A_QUESTION, products, reader, recommend_llm=chooser)
+    assert result.status == "추천" and len(reader.calls) == len(chooser.calls) == 1
+    used = [step["detail"]["model"] for step in result.log["entries"] if "model" in step["detail"]]
+    assert used == ["base", "tuned"]
+
+
+def test_one_model_does_both_when_no_other_is_given(customer_by_id, products):
+    llm = FakeLLM([A_CONDITIONS, {"recommendations": []}])
+    consult(customer_by_id["C-A"], A_QUESTION, products, llm)
+    assert len(llm.calls) == 2

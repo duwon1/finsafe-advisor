@@ -1,3 +1,5 @@
+import pytest
+
 from agents.flow import DIAGNOSIS_MESSAGE
 from agents.run import format_result, main
 from core.models import ConsultResult, Exclusion, Reason, Recommendation, RemovedSentence
@@ -46,3 +48,24 @@ def test_main_catalog_uses_open_retriever_products_and_retriever(tmp_path, monke
     assert main(["--customer", "C-A", "--question", "추천해 주세요", "--catalog"]) == 0
     assert seen["candidates"] == products[:3]
     assert seen["retriever"] is retriever
+
+
+@pytest.mark.parametrize("env,models", [
+    ({"OLLAMA_MODEL": "base"}, ("base", "base")),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned"}, ("base", "tuned")),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": ""}, ("base", "base"))])
+def test_main_reads_both_model_names(tmp_path, monkeypatch, env, models):
+    monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
+    monkeypatch.delenv("RECOMMEND_MODEL", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    seen = []
+
+    def fake_consult(customer, question, candidates, llm, retriever=None, recommend_llm=None):
+        seen.append((llm.model, (recommend_llm or llm).model))
+        return ConsultResult(status="추천", customer_id=customer.customer_id, question=question,
+                             log={"customer_id": customer.customer_id, "question": question})
+
+    monkeypatch.setattr("agents.run.consult", fake_consult)
+    assert main(["--customer", "C-A", "--question", "q"]) == 0
+    assert seen == [models]

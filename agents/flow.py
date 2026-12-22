@@ -67,7 +67,16 @@ def _end(state: FlowState) -> str:
     return END if "status" in state else "next"
 
 
-def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K):
+def _model_name(llm: LLM) -> dict:
+    """판단 기록에 남길 모델 이름. 테스트용 가짜 LLM에는 이름이 없다."""
+    name = getattr(llm, "model", None)
+    return {"model": name} if name else {}
+
+
+def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K,
+                recommend_llm: LLM | None = None):
+    recommend_llm = recommend_llm or llm
+
     def check_risk(state: FlowState) -> dict:
         risk_type = state["customer"].risk_type
         if risk_type is None:
@@ -84,7 +93,7 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
             return {"status": "오류", "message": ERROR_MESSAGE}
         dumped = conditions.model_dump()
         count = sum(v is not None for v in dumped.values())
-        state["log"].add(STEP_EXTRACT, f"조건 {count}개", detail={"conditions": dumped})
+        state["log"].add(STEP_EXTRACT, f"조건 {count}개", detail={"conditions": dumped, **_model_name(llm)})
         if needs_more_info(conditions):
             return {"conditions": conditions, "status": "추가 질문", "message": FOLLOW_UP_MESSAGE}
         return {"conditions": conditions}
@@ -155,12 +164,12 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
     def select(state: FlowState) -> dict:
         try:
             selected = recommend(state["customer"], state["question"], state["conditions"],
-                                 state.get("shortlist", state["allowed"]), llm)
+                                 state.get("shortlist", state["allowed"]), recommend_llm)
         except LLMOutputError:
             state["log"].add(STEP_RECOMMEND, "오류")
             return {"status": "오류", "message": ERROR_MESSAGE}
         state["log"].add(STEP_RECOMMEND, f"추천 {len(selected)}건",
-                         detail={"recommended": [r.product_id for r in selected]})
+                         detail={"recommended": [r.product_id for r in selected], **_model_name(recommend_llm)})
         return {"selected": selected}
 
     def verify(state: FlowState) -> dict:
@@ -207,9 +216,11 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
 
 
 def consult(customer: Customer, question: str, candidates: list[Product], llm: LLM,
-            retriever: Retriever | None = None, top_k: int = TOP_K) -> ConsultResult:
+            retriever: Retriever | None = None, top_k: int = TOP_K,
+            recommend_llm: LLM | None = None) -> ConsultResult:
+    """llm은 조건을 읽고, recommend_llm은 상품을 고른다. 뒤의 것이 없으면 llm이 둘 다 한다."""
     log = DecisionLog(customer_id=customer.customer_id, question=question)
-    state = build_graph(llm, retriever, top_k).invoke(
+    state = build_graph(llm, retriever, top_k, recommend_llm).invoke(
         {"customer": customer, "question": question, "candidates": candidates, "log": log})
     return ConsultResult(
         status=state["status"],
