@@ -643,15 +643,20 @@ def top_up(name: str, rounds: int, workers: int, make_llm: Callable[..., LLM],
     jobs = [data.job(item) for item in data.items if item.item_id in raw and not raw[item.item_id].failed]
     code = _code_fingerprint()
     failures = _Failures()
+    not_judged = 0
 
     def short_products() -> list[tuple[Job, list[str], dict[str, list[Reason]]]]:
+        nonlocal not_judged
         accepted = [(job, _accept_batches(job, raw[job.item.item_id], extra.get(job.item.item_id, []), data.by_id)[0])
                     for job in jobs]
         asked = [(job, batch) for job, batches in accepted for batch in batches]
         judge_.ask(asked, workers, _Progress("심판", len(asked), 0))
-        found = []
+        found, not_judged = [], 0
         for job, batches in accepted:
-            kept = judge_.keep(job, batches, Counter())[0]
+            kept, why = judge_.keep(job, batches, Counter())
+            if why == "만들지 못함":   # 심판이 못 본 이유가 있다. 모자란지는 다음에 심판이 답한 뒤에 안다
+                not_judged += 1
+                continue
             short = [pid for pid in job.golds if len(_distinct(kept[pid])) < WANTED_REASONS]
             if short:
                 found.append((job, short, kept))
@@ -685,7 +690,8 @@ def top_up(name: str, rounds: int, workers: int, make_llm: Callable[..., LLM],
                     format_errors += call.format_error
                 progress.step()
         short = short_products()
-    return {"set": name, "n": len(jobs), "asked": asked, "format_errors": format_errors, "failed": failures.count,
+    return {"set": name, "n": len(jobs), "asked": asked, "format_errors": format_errors,
+            "failed": failures.count + judge_.failures.count, "not_judged": not_judged,
             "short_before": before, "short_after": sum(len(pids) for _, pids, _ in short),
             "model": data.model, "exam": data.exam, "code": code, "workers": workers}
 
@@ -759,7 +765,8 @@ def finalize(name: str, use_judge: bool, min_reasons: int, workers: int, make_ll
             dropped[why] += 1
         else:
             checked.append((job, batches))
-            progress.total += len(batches) - 1   # 심판은 묶음마다 센다
+            if judge_:
+                progress.total += len(batches) - 1   # 심판은 묶음마다 센다
         if why is not None or judge_ is None:
             progress.step()
     if judge_:

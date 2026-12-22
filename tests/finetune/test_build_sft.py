@@ -1122,6 +1122,24 @@ def test_top_up_format_errors_and_server_failures_do_not_stop_it(env, capsys):
     assert [row["item_id"] for row in extras(env)] == ["비밀id-1", "비밀id-2"]
 
 
+def test_top_up_does_not_ask_again_for_reasons_the_judge_could_not_look_at(env, capsys):
+    generated(env, capsys)
+
+    def script(temperature, system, user):
+        if system == JUDGE_SYSTEM_PROMPT and "안전한 상품" in user:
+            raise ConnectionError("끊김")
+        return filling(temperature, system, user)
+
+    llm = Ollama(script)
+    assert run("top-up", "--set", "train", llm=llm) == 1   # 심판이 못 본 문항이 남았다
+    out = output(capsys)
+    assert [shown_ids(user) for _, _, user in topups(llm)] == [["P2"]]
+    assert out["asked"] == 1 and out["failed"] >= 1 and out["not_judged"] == 1
+    assert run("top-up", "--set", "train", llm=Ollama(filling)) == 0
+    out = output(capsys)
+    assert out["asked"] == 1 and out["not_judged"] == 0 and out["short_after"] == 0
+
+
 @pytest.mark.parametrize("update", [{"exam": "다름"}, {"model": "다른모델"}, {"item_id": "모르는id"}])
 @pytest.mark.parametrize("command", [("top-up",), ("finalize",)])
 def test_extra_rows_made_from_other_inputs_are_refused(env, capsys, update, command):
