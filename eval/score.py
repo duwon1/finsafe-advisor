@@ -16,17 +16,21 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from agents.extractor import condition_numbers, extract_conditions
+from agents.extractor import condition_numbers, extract_conditions, needs_more_info
 from agents.llm import LLM, NUM_CTX, LLMOutputError, OllamaLLM
 from agents.recommender import recommend
 from core.catalog import aihub_data_dir, load_aihub_securities
-from core.models import Conditions, Customer, Product
+from core.models import Conditions, Customer, Product, Recommendation
 from eval.exam import ExamItem, exam_dir, f1, load_items, random_f1
 from rules.fact_check import fact_check
 from rules.suitability import check_suitability
 
 SETS = ("dev", "tune", "train")
 T = TypeVar("T", bound=BaseModel)
+REPO = Path(__file__).resolve().parent.parent
+# 점수를 바꿀 수 있는 코드. 순서가 바뀌면 지문도 바뀐다.
+CODE_FILES = ("agents/llm.py", "agents/recommender.py", "agents/extractor.py", "core/models.py",
+              "rules/fact_check.py", "rules/suitability.py", "eval/exam.py", "eval/score.py")
 
 
 class ScoreError(ValueError):
@@ -53,6 +57,8 @@ class Row(BaseModel):
     seconds: float
     model: str = ""   # 고르기에 쓴 모델. 이름표 하나에 모델이 섞이지 않게 한다
     exam: str = ""    # 채점한 문제 파일의 해시 앞 16자리
+    code: str = ""    # 채점한 코드의 지문
+    selected: list[Recommendation] = []   # recommend()가 돌려준 그대로. LLM 없이 최종 점수를 다시 낼 때 쓴다
 
 
 class CondRow(BaseModel):
@@ -61,6 +67,18 @@ class CondRow(BaseModel):
     format_error: bool
     conditions: Conditions
     exam: str = ""
+
+
+def code_fingerprint() -> str:
+    """CODE_FILES 내용의 해시 앞 16자리. 줄바꿈 방식(CRLF, LF)은 구분하지 않는다."""
+    digest = hashlib.sha256()
+    for name in CODE_FILES:
+        digest.update((REPO / name).read_bytes().replace(b"\r\n", b"\n"))
+    return digest.hexdigest()[:16]
+
+
+def _file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
 def read_jsonl(path: Path, model_cls: type[T]) -> list[T]:
@@ -95,8 +113,12 @@ def _append(path: Path, record: BaseModel) -> None:
         os.fsync(f.fileno())
 
 
-def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, exam: str) -> dict[str, T]:
-    """저장된 줄을 문항 ID로 모은다. 겹치거나 문제 파일에 없는 줄, 다른 모델이나 다른 문제 파일의 줄은 오류."""
+def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, exam: str,
+          code: str = "") -> dict[str, T]:
+    """저장된 줄을 문항 ID로 모은다. 겹치거나 문제 파일에 없는 줄, 다른 모델이나 다른 문제 파일의 줄은 오류.
+
+    점수(Row)는 다른 코드로 만든 줄도 오류다. 조건(CondRow)은 코드가 바뀌어도 일부러 다시 쓴다.
+    """
     known = {item.item_id for item in items}
     found: dict[str, T] = {}
     for record in read_jsonl(path, model_cls):
@@ -112,6 +134,8 @@ def _load(path: Path, model_cls: type[T], items: list[ExamItem], model: str, exa
                                     f"지금 기본 모델은 {model}이니 OLLAMA_MODEL을 확인하세요")
             raise ModelMismatch(f"{path.name}은 {record.model or '알 수 없는'} 모델로 만든 점수입니다. "
                                 f"{model} 모델로 이어 쓸 수 없으니 다른 이름을 쓰세요")
+        if isinstance(record, Row) and record.code != code:
+            raise ScoreError(f"{path.name}은 다른 코드로 만든 점수라 이어 쓸 수 없습니다. 다른 이름을 쓰세요")
         found[record.item_id] = record
     return found
 
@@ -165,18 +189,20 @@ def score_item(item: ExamItem, conditions: Conditions, by_id: dict[str, Product]
         hit_limit=last_tokens is not None and last_tokens >= NUM_CTX,
         no_conditions=(conditions.purpose is None and conditions.period_months is None
                        and conditions.amount_won is None),
-        unseen_gold=not (gold & train_golds), seconds=round(time.monotonic() - started, 3))
+        unseen_gold=not (gold & train_golds), seconds=round(time.monotonic() - started, 3),
+        selected=selected)
 
 
 def score_all(items: list[ExamItem], conditions: dict[str, Conditions], by_id: dict[str, Product],
-              llm: LLM, train_golds: set[str], path: Path, model: str, exam: str = "") -> list[Row]:
+              llm: LLM, train_golds: set[str], path: Path, model: str, exam: str = "",
+              code: str = "") -> list[Row]:
     """문항마다 채점해 파일에 덧붙인다. 끝난 문항은 건너뛴다. 다른 오류는 그대로 올려 보낸다."""
-    done = _load(path, Row, items, model, exam)
+    done = _load(path, Row, items, model, exam, code)
     for item in items:
         if item.item_id in done:
             continue
         row = score_item(item, conditions[item.item_id], by_id, llm, train_golds).model_copy(
-            update={"model": model, "exam": exam})
+            update={"model": model, "exam": exam, "code": code})
         _append(path, row)
         done[item.item_id] = row
     return [done[item.item_id] for item in items]
@@ -200,9 +226,17 @@ def summarize(rows: list[Row]) -> dict:
         "by_risk_type": {risk: _means([r for r in rows if r.risk_type == risk])
                          for risk in sorted({r.risk_type for r in rows})},
         "unseen_gold": _means([r for r in rows if r.unseen_gold]),
-        "counts": {flag: sum(getattr(r, flag) for r in rows) for flag in flags},
+        "counts": {**{flag: sum(getattr(r, flag) for r in rows) for flag in flags},
+                   "empty_selection": sum(r.picked == 0 and not r.format_error for r in rows)},
         "mean_seconds": round(sum(r.seconds for r in rows) / len(rows), 3) if rows else 0.0,
     }
+
+
+def count_nulls(conditions: list[Conditions]) -> dict[str, int]:
+    """칸마다 비어 있는 문항 수와, 목적·기간·금액이 모두 빈 문항 수."""
+    fields = ("purpose", "period_months", "amount_won", "product_type", "risk_preference")
+    return {**{field: sum(getattr(c, field) is None for c in conditions) for field in fields},
+            "all_three_null": sum(needs_more_info(c) for c in conditions)}
 
 
 def _load_exam(path: Path) -> list[ExamItem]:
@@ -221,24 +255,36 @@ def _name(value: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.score")
     parser.add_argument("--set", dest="exam_set", choices=SETS, required=True)
-    parser.add_argument("--name", type=_name, required=True, help="점수 파일 이름표(전, 후 등)")
+    parser.add_argument("--name", type=_name, help="점수 파일 이름표(전, 후 등). 채점할 때는 꼭 필요하다")
     parser.add_argument("--model", default=None, help="고르기에 쓸 모델(조건 추출은 언제나 기본 모델)")
+    parser.add_argument("--extract-only", action="store_true", help="조건만 뽑아 파일에 두고 채점하지 않는다")
     args = parser.parse_args(argv)
+    if args.name is None and not args.extract_only:
+        parser.error("채점하려면 --name이 필요합니다")
 
     try:
         out = exam_dir()
         exam_path = out / f"{args.exam_set}.jsonl"
         items = _load_exam(exam_path)
-        exam = hashlib.sha256(exam_path.read_bytes()).hexdigest()[:16]
-        train_golds = {pid for item in _load_exam(out / "train.jsonl") for pid in item.gold_ids}
+        exam = _file_hash(exam_path)
+        conditions_path = out / f"{args.exam_set}.conditions.jsonl"
         extract_llm = OllamaLLM()
+        if args.extract_only:
+            conditions, extract_errors = extract_all(items, extract_llm, conditions_path, extract_llm.model, exam)
+            print(json.dumps({"set": args.exam_set, "extract_model": extract_llm.model,
+                              "extract_format_errors": extract_errors, "n": len(items), "exam": exam,
+                              "conditions": _file_hash(conditions_path),
+                              "null_counts": count_nulls(list(conditions.values()))}, ensure_ascii=False))
+            return 0
+        code = code_fingerprint()
+        train_golds = {pid for item in _load_exam(out / "train.jsonl") for pid in item.gold_ids}
         select_llm = OllamaLLM(model=args.model)
         rows_path = out / f"{args.exam_set}.{args.name}.rows.jsonl"
-        _load(rows_path, Row, items, select_llm.model, exam)   # LLM을 부르기 전에 섞임을 막는다
+        _load(rows_path, Row, items, select_llm.model, exam, code)   # LLM을 부르기 전에 섞임을 막는다
         by_id = {p.product_id: p for p in load_aihub_securities(aihub_data_dir())}
-        conditions, extract_errors = extract_all(items, extract_llm,
-                                                 out / f"{args.exam_set}.conditions.jsonl", extract_llm.model, exam)
-        rows = score_all(items, conditions, by_id, select_llm, train_golds, rows_path, select_llm.model, exam)
+        conditions, extract_errors = extract_all(items, extract_llm, conditions_path, extract_llm.model, exam)
+        conditions_hash = _file_hash(conditions_path)
+        rows = score_all(items, conditions, by_id, select_llm, train_golds, rows_path, select_llm.model, exam, code)
     except ModelMismatch as error:
         print(error, file=sys.stderr)
         return 2
@@ -246,7 +292,8 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 1
     result = {"set": args.exam_set, "name": args.name, "model": select_llm.model,
-              "extract_model": extract_llm.model, "extract_format_errors": extract_errors, **summarize(rows)}
+              "extract_model": extract_llm.model, "extract_format_errors": extract_errors,
+              "code": code, "exam": exam, "conditions": conditions_hash, **summarize(rows)}
     print(json.dumps(result, ensure_ascii=False))
     return 0
 

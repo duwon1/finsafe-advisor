@@ -24,7 +24,9 @@ SUITABLE_COUNT = 10    # 권할 수 있는 후보 수(정답 포함)
 UNSUITABLE_COUNT = 3   # 권하면 안 되는 후보 수(공격투자형은 0)
 MAX_GOLD = 4
 PICK_COUNT = 2         # 꼼수가 고르는 개수
-SHORTCUTS = ("similar_name", "rare_attr", "common_attr", "popular", "random")
+MORE_PICKS = (3, 4)    # 인기와 무작위는 이만큼 고를 때도 잰다
+SHORTCUTS = ("similar_name", "rare_attr", "common_attr", "popular", "random",
+             *(f"{name}@{count}" for count in MORE_PICKS for name in ("popular", "random")))
 SPLIT_FILES = ("dev", "tune", "train")
 
 
@@ -256,7 +258,10 @@ def _common_prefix(a: str, b: str) -> int:
 
 def shortcut_scores(items: list[ExamItem], train_items: list[ExamItem],
                     products: list[Product]) -> dict[str, float]:
-    """AI 없이 후보에서 2개를 고르는 꼼수의 F1 평균. 규칙 때문에 정답이 티 나는지 본다."""
+    """AI 없이 후보에서 고르는 꼼수의 F1 평균. 규칙 때문에 정답이 티 나는지 본다.
+
+    2개를 고르고, 이름에 @3, @4가 붙은 것은 그만큼 고른다.
+    """
     by_id = {p.product_id: p for p in products}
     popularity = Counter(pid for item in train_items for pid in set(item.gold_ids))
     totals = {name: 0.0 for name in SHORTCUTS}
@@ -268,8 +273,8 @@ def shortcut_scores(items: list[ExamItem], train_items: list[ExamItem],
         key_count = Counter(keys.values())
         gold = set(item.gold_ids)
 
-        def best(score) -> set[str]:  # 점수가 가장 큰 2개. 동점은 후보 순서(정렬이 안정적이다)
-            return set(sorted(suitable, key=score, reverse=True)[:PICK_COUNT])
+        def best(score, count: int = PICK_COUNT) -> set[str]:  # 점수가 큰 순서. 동점은 후보 순서(정렬이 안정적이다)
+            return set(sorted(suitable, key=score, reverse=True)[:count])
 
         similar = {pid: max((_common_prefix(names[pid], names[o]) for o in suitable if o != pid),
                             default=0) for pid in suitable}
@@ -278,6 +283,9 @@ def shortcut_scores(items: list[ExamItem], train_items: list[ExamItem],
         totals["common_attr"] += f1(best(lambda pid: key_count[keys[pid]]), gold)
         totals["popular"] += f1(best(lambda pid: popularity[pid]), gold)
         totals["random"] += random_f1(PICK_COUNT, len(gold), SUITABLE_COUNT)
+        for picks in MORE_PICKS:
+            totals[f"popular@{picks}"] += f1(best(lambda pid: popularity[pid], picks), gold)
+            totals[f"random@{picks}"] += random_f1(picks, len(gold), SUITABLE_COUNT)
     count = len(items)
     return {name: round(total / count, 4) if count else 0.0 for name, total in totals.items()}
 

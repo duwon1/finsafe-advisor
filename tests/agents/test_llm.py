@@ -91,3 +91,9 @@ def test_default_model(monkeypatch):
     assert OllamaLLM(client=StubClient([])).model == "qwen3.5:9b"
     monkeypatch.setenv("OLLAMA_MODEL", "other")
     assert OllamaLLM(client=StubClient([])).model == "other"
+
+
+def test_ollama_llm_caps_the_answer_length():
+    stub = StubClient(['{"name": "a", "n": 1}'])
+    OllamaLLM(model="m", client=stub).chat_json("s", "u", Demo)
+    assert stub.calls[0]["options"]["num_predict"] == 4096

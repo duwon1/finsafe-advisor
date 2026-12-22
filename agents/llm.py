@@ -8,6 +8,7 @@ T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODEL = "qwen3.5:9b"
 NUM_CTX = 16384   # Ollama 기본 4096은 상품 10개 프롬프트를 자른다
+NUM_PREDICT = 4096   # 같은 말을 되풀이하는 답이 밤새 도는 채점을 멈추지 않게 한다
 
 
 class LLMOutputError(Exception):
@@ -59,7 +60,7 @@ class OllamaLLM:
                           {"role": "user", "content": user}],
                 format=schema.model_json_schema(),
                 think=False,
-                options={"temperature": self.temperature, "num_ctx": NUM_CTX},
+                options={"temperature": self.temperature, "num_ctx": NUM_CTX, "num_predict": NUM_PREDICT},
             )
             prompt_tokens = getattr(response, "prompt_eval_count", None)
             output_tokens = getattr(response, "eval_count", None)

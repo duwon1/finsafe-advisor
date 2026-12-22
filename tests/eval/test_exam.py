@@ -160,7 +160,26 @@ def test_popular_shortcut_matches_hand_count():
     # 인기 순으로 P3, P2를 고르고 정답은 P2: 정밀도 0.5, 재현율 1 -> 2/3
     assert scores["popular"] == pytest.approx(0.6667, abs=1e-4)
     assert scores["random"] == pytest.approx(random_f1(2, 1, 10), abs=1e-4)
-    assert set(scores) == {"similar_name", "rare_attr", "common_attr", "popular", "random"}
+    assert set(scores) == {"similar_name", "rare_attr", "common_attr", "popular", "random",
+                           "popular@3", "popular@4", "random@3", "random@4"}
+
+
+def test_popular_and_random_shortcuts_with_three_and_four_picks():
+    ids = ["P1", "P2", "P3", "P4", "P5"]
+    products = [Product(product_id=i, category="증권", product_type="주식형", product_name=f"{i}{i}",
+                        company="", risk_grade=3, description="") for i in ids]
+    # 인기 순서는 P5(4번), P4(3번), P3(2번), P2(1번), P1(0번)
+    golds = ["P5"] * 4 + ["P4"] * 3 + ["P3"] * 2 + ["P2"]
+    train = [ExamItem(item_id=f"t{n}", question="q", risk_type="적극투자형", gold_ids=[g],
+                      candidate_ids=ids, unsuitable_ids=[]) for n, g in enumerate(golds)]
+    item = ExamItem(item_id="d", question="q", risk_type="적극투자형", gold_ids=["P2", "P3"],
+                    candidate_ids=ids, unsuitable_ids=[])
+    scores = shortcut_scores([item], train, products)
+    assert scores["popular"] == 0.0                                    # P5, P4
+    assert scores["popular@3"] == pytest.approx(0.4)                   # + P3: 정밀도 1/3, 재현율 1/2
+    assert scores["popular@4"] == pytest.approx(0.6667, abs=1e-4)      # + P2: 정밀도 1/2, 재현율 1
+    assert scores["random@3"] == pytest.approx(random_f1(3, 2, 10), abs=1e-4)
+    assert scores["random@4"] == pytest.approx(random_f1(4, 2, 10), abs=1e-4)
 
 
 def test_name_and_attribute_shortcuts_match_hand_count():

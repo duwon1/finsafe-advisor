@@ -1,4 +1,6 @@
+import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -142,7 +144,7 @@ def test_summarize_matches_hand_count_and_names_no_item():
     assert out["by_risk_type"]["적극투자형"]["n"] == 1
     assert out["unseen_gold"] == {"n": 2, "f1_select": 0.5, "f1_final": 0.25, "f1_random": 0.35}
     assert out["counts"] == {"no_recommendation": 1, "format_error": 1, "hit_limit": 1,
-                             "no_conditions": 1, "unseen_gold": 2}
+                             "no_conditions": 1, "unseen_gold": 2, "empty_selection": 0}
     assert out["mean_seconds"] == pytest.approx(4.0)
     assert "item_id" not in json.dumps(out) and "secret" not in json.dumps(out)
 
@@ -384,3 +386,98 @@ def test_main_corrupt_exam_file_reports_no_record_content(exam_env, capsys):
     assert score.main(["--set", "dev", "--name", "before"]) == 1
     err = capsys.readouterr().err
     assert "dev.jsonl" in err and "비밀질문" not in err
+
+
+# ---- 나중에 다시 계산할 수 있게 남기는 것 ----
+
+def test_row_keeps_exactly_what_was_selected():
+    bad = "원문에 전혀 없는 인용구입니다 아무리 봐도"
+    row = run(FakeLLM([answer(rec("P1"), rec("Z-9", bad))]))
+    assert [r.model_dump() for r in row.selected] == [rec("P1"), rec("Z-9", bad)]   # 검증 전 그대로
+    assert run(FakeLLM(["깨진 답"])).selected == []
+
+
+def test_code_fingerprint_covers_the_listed_files_in_order():
+    root = Path(score.__file__).parent.parent
+    names = ["agents/llm.py", "agents/recommender.py", "agents/extractor.py", "core/models.py",
+             "rules/fact_check.py", "rules/suitability.py", "eval/exam.py", "eval/score.py"]
+    joined = b"".join((root / name).read_bytes().replace(b"\r\n", b"\n") for name in names)
+    assert score.code_fingerprint() == hashlib.sha256(joined).hexdigest()[:16]
+
+
+def test_code_fingerprint_ignores_line_endings_but_not_content(tmp_path, monkeypatch):
+    monkeypatch.setattr(score, "REPO", tmp_path)
+    monkeypatch.setattr(score, "CODE_FILES", ("a.py", "b.py"))
+    (tmp_path / "a.py").write_bytes(b"x = 1\n")
+    (tmp_path / "b.py").write_bytes(b"y = 2\n")
+    first = score.code_fingerprint()
+    (tmp_path / "a.py").write_bytes(b"x = 1\r\n")
+    assert score.code_fingerprint() == first
+    (tmp_path / "b.py").write_bytes(b"y = 3\n")
+    assert score.code_fingerprint() != first
+
+
+def test_main_refuses_rows_from_other_code_but_reuses_conditions(exam_env, capsys, monkeypatch):
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    monkeypatch.setattr(score, "code_fingerprint", lambda: "code-one")
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 0
+    assert json.loads(capsys.readouterr().out)["code"] == "code-one"
+    saved = [json.loads(line) for line in (exam_env / "dev.before.rows.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [row["code"] for row in saved] == ["code-one"] * 2 and saved[0]["selected"] == [rec("P1")]
+    monkeypatch.setattr(score, "code_fingerprint", lambda: "code-two")
+    FakeOllama.made = []
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "코드" in captured.err
+    assert all(llm.calls == [] for llm in FakeOllama.made)
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    assert score.main(["--set", "dev", "--name", "after", "--model", "m1"]) == 0
+    assert FakeOllama.made[0].calls == []   # 조건은 코드가 바뀌어도 다시 쓴다
+
+
+def file_hash(path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def test_main_summary_names_the_inputs_and_hides_the_selection(exam_env, capsys):
+    plan([answer(rec("P1")), answer(rec("P3"))])
+    assert score.main(["--set", "dev", "--name", "before", "--model", "m1"]) == 0
+    printed = capsys.readouterr().out
+    out = json.loads(printed)
+    assert out["code"] == score.code_fingerprint()
+    assert out["exam"] == file_hash(exam_env / "dev.jsonl")
+    assert out["conditions"] == file_hash(exam_env / "dev.conditions.jsonl")
+    assert "selected" not in printed and QUOTE["P1"] not in printed
+
+
+def test_extract_only_writes_conditions_and_prints_one_line(exam_env, capsys):
+    plan([])
+    FakeOllama.extract = [{"period_months": 6, "product_type": "채권형"}, "깨진 답"]
+    (exam_env / "train.jsonl").unlink()   # 채점하지 않으니 학습용 문제는 읽지 않는다
+    assert score.main(["--set", "dev", "--extract-only"]) == 0
+    printed = capsys.readouterr().out
+    assert len(printed.strip().splitlines()) == 1
+    assert json.loads(printed) == {
+        "set": "dev", "extract_model": "base", "extract_format_errors": 1, "n": 2,
+        "exam": file_hash(exam_env / "dev.jsonl"), "conditions": file_hash(exam_env / "dev.conditions.jsonl"),
+        "null_counts": {"purpose": 2, "period_months": 1, "amount_won": 2, "product_type": 1,
+                        "risk_preference": 2, "all_three_null": 1}}
+    assert len(FakeOllama.made) == 1
+    assert list(exam_env.glob("*.rows.jsonl")) == []
+
+
+def test_extract_only_reports_a_broken_exam_file(exam_env, capsys):
+    (exam_env / "dev.jsonl").write_text("깨진 줄\n", encoding="utf-8")
+    assert score.main(["--set", "dev", "--extract-only"]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_name_is_required_only_when_scoring(exam_env, capsys):
+    with pytest.raises(SystemExit):
+        score.main(["--set", "dev"])
+    assert "--name" in capsys.readouterr().err
+
+
+def test_empty_selection_counts_rows_that_picked_nothing_without_a_format_error():
+    rows = [make_row("a", picked=0), make_row("b", picked=0, format_error=True), make_row("c")]
+    assert summarize(rows)["counts"]["empty_selection"] == 1
