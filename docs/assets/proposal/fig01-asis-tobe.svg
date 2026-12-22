@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>같은 질문에 AI만 쓰면 세 가지가 틀린다</title>
+<desc>같은 고객 질문에 AI만 쓰면 부적합 추천, 틀린 설명, 근거 없음이 생기고 이 시스템은 적합성 검사, 사실 검증, 판단 기록과 승인으로 셋을 각각 막는다.</desc>
+<g id="f01-lines" fill="none" stroke="#5b6470" stroke-width="1.25">
+<path d="M360 84 V292" stroke="#d5d9e0" stroke-dasharray="4 3"/>
+<path d="M180 54 V70"/>
+<path d="M540 54 V70"/>
+</g>
+<g id="f01-heads" fill="#5b6470">
+<path d="M176 69 H184 L180 76 z"/>
+<path d="M536 69 H544 L540 76 z"/>
+</g>
+<g id="f01-question">
+<rect x="140" y="2" width="440" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="360" y="21" text-anchor="middle" font-size="12" fill="#5b6470">가상 고객 A · 60대 · 은퇴 · 안정형</text>
+<text x="360" y="42" text-anchor="middle" font-size="14" font-weight="600" fill="#16181d">"퇴직금 중 3천만 원을 3년 정도 안전하게 굴리고 싶어요."</text>
+</g>
+<g id="f01-left">
+<rect x="8" y="76" width="344" height="28" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="180" y="95" text-anchor="middle" font-size="14" font-weight="600" fill="#b42318">AI만 쓸 때</text>
+<rect x="8" y="112" width="344" height="52" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="20" y="133" font-size="13" fill="#16181d">"○○ 주식형 펀드를 추천합니다.</text>
+<text x="20" y="152" font-size="13" fill="#16181d">원금이 보장되어 안전합니다."</text>
+<rect x="20" y="178" width="8" height="8" fill="#b42318"/>
+<text x="36" y="187" font-size="13" font-weight="600" fill="#16181d">R1 부적합 추천</text>
+<text x="36" y="204" font-size="12" fill="#5b6470">위험 2등급, 안정형은 6등급만</text>
+<rect x="20" y="218" width="8" height="8" fill="#b42318"/>
+<text x="36" y="227" font-size="13" font-weight="600" fill="#16181d">R2 틀린 설명</text>
+<text x="36" y="244" font-size="12" fill="#5b6470">"원금 보장"은 금지 표현</text>
+<rect x="20" y="258" width="8" height="8" fill="#b42318"/>
+<text x="36" y="267" font-size="13" font-weight="600" fill="#16181d">R3 근거 없음</text>
+<text x="36" y="284" font-size="12" fill="#5b6470">판단 기록이 남지 않는다</text>
+</g>
+<g id="f01-right">
+<rect x="368" y="76" width="344" height="28" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="540" y="95" text-anchor="middle" font-size="14" font-weight="600" fill="#3a2cc0">이 시스템을 쓸 때</text>
+<rect x="368" y="112" width="344" height="52" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="380" y="133" font-size="13" fill="#16181d">△△ 채권형 펀드, □□ MMF 추천</text>
+<text x="380" y="152" font-size="13" fill="#16181d">근거: "총보수는 연 0.15%이며 환매수수료는 없다"</text>
+<rect x="380" y="178" width="8" height="8" fill="#0a8f7a"/>
+<text x="396" y="187" font-size="13" font-weight="600" fill="#16181d">S3 적합성 검사</text>
+<text x="396" y="204" font-size="12" fill="#5b6470">가상 상품 12개 중 9개 제외</text>
+<rect x="380" y="218" width="8" height="8" fill="#0a8f7a"/>
+<text x="396" y="227" font-size="13" font-weight="600" fill="#16181d">S6 사실 검증</text>
+<text x="396" y="244" font-size="12" fill="#5b6470">이유를 상품 설명 원문과 대조</text>
+<rect x="380" y="258" width="8" height="8" fill="#b45309"/>
+<text x="396" y="267" font-size="13" font-weight="600" fill="#16181d">S7 판단 기록, S8 확인과 승인</text>
+<text x="396" y="284" font-size="12" fill="#5b6470">직원 확인, 고객 승인</text>
+</g>
+<text x="8" y="312" font-size="12" fill="#5b6470">왼쪽 답은 설명용으로 지은 예시</text>
+<g id="f01-legend" font-size="12" fill="#16181d">
+<rect x="523" y="302" width="12" height="12" fill="#e2f5f1" stroke="#0a8f7a"/><text x="541" y="312">코드</text>
+<rect x="581" y="302" width="12" height="12" fill="#fdf0e1" stroke="#b45309"/><text x="599" y="312">사람</text>
+<rect x="639" y="302" width="12" height="12" fill="#fdecea" stroke="#b42318"/><text x="657" y="312">차단·오류</text>
+</g>
+</svg>

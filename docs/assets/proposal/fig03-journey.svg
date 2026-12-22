@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 288" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>직원이 입력하고 확인한 뒤 고객이 승인한다</title>
+<desc>정상 추천 장면에서 직원이 고객의 말을 입력하고 시스템이 검사와 추천을 한 뒤 직원이 근거를 최종 확인하고 고객이 직원 화면에서 승인하는 네 단계를 고객, 직원, 화면 세 줄로 나눠 보여 준다.</desc>
+<text x="2" y="14" font-size="12" fill="#5b6470">장면 가. 정상 추천 · 가상 고객 A(60대, 은퇴, 안정형)</text>
+<g id="f03-steps" font-size="14" font-weight="600" fill="#3a2cc0" text-anchor="middle">
+<text x="135.5" y="41">1 입력</text>
+<text x="302.5" y="41">2 검사와 추천</text>
+<text x="469.5" y="41">3 근거 확인</text>
+<text x="636.5" y="41">4 승인</text>
+</g>
+<g id="f03-arrows" fill="none" stroke="#5b6470" stroke-width="1.25">
+<path d="M207 36 H225"/><path d="M374 36 H392"/><path d="M541 36 H559"/>
+</g>
+<g id="f03-heads" fill="#5b6470">
+<path d="M224 32 V40 L231 36 z"/><path d="M391 32 V40 L398 36 z"/><path d="M558 32 V40 L565 36 z"/>
+</g>
+<g id="f03-rules" stroke="#d5d9e0" stroke-width="1">
+<path d="M2 128 H718"/><path d="M2 188 H718"/>
+</g>
+<g id="f03-rowheads" stroke-width="1.25">
+<rect x="2" y="52" width="48" height="72" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="2" y="132" width="48" height="52" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="2" y="192" width="48" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0"/>
+</g>
+<g font-size="14" font-weight="600" text-anchor="middle">
+<text x="26" y="93" fill="#b45309">고객</text>
+<text x="26" y="163" fill="#b45309">직원</text>
+<text x="26" y="223" fill="#16181d">화면</text>
+</g>
+<g id="f03-cells" stroke-width="1.25">
+<rect x="54" y="52" width="163" height="72" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="388" y="52" width="163" height="72" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="555" y="52" width="163" height="72" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="54" y="132" width="163" height="52" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="388" y="132" width="163" height="52" rx="6" fill="#fdf0e1" stroke="#b45309"/>
+<rect x="54" y="192" width="163" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0"/>
+<rect x="221" y="192" width="163" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0"/>
+<rect x="388" y="192" width="163" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0"/>
+<rect x="555" y="192" width="163" height="52" rx="6" fill="#f5f6f9" stroke="#d5d9e0"/>
+</g>
+<g id="f03-text" font-size="13" fill="#16181d" text-anchor="middle">
+<text x="135.5" y="75">"퇴직금 중 3천만 원을</text>
+<text x="135.5" y="93">3년 정도 안전하게</text>
+<text x="135.5" y="111">굴리고 싶어요."</text>
+<text x="469.5" y="93">근거를 함께 읽는다</text>
+<text x="636.5" y="84">직원 화면에서</text>
+<text x="636.5" y="102" font-weight="600">[고객 승인]</text>
+<text x="135.5" y="163">고객의 말을 입력</text>
+<text x="469.5" y="154">판단 기록과 근거를</text>
+<text x="469.5" y="172">최종 확인</text>
+<text x="135.5" y="214">조건: 은퇴자금 운용,</text>
+<text x="135.5" y="232">3년, 3천만 원</text>
+<text x="302.5" y="214">12개 중 9개 제외</text>
+<text x="302.5" y="232">2개 추천, 원문 인용</text>
+<text x="469.5" y="214">단계별 판단 기록</text>
+<text x="469.5" y="232">지운 문장과 사유</text>
+<text x="636.5" y="214">다음 단계로</text>
+<text x="636.5" y="232">넘어간다</text>
+</g>
+<rect x="2" y="256" width="716" height="28" rx="6" fill="#f5f6f9"/>
+<text x="360" y="274" text-anchor="middle" font-size="12" fill="#5b6470">다른 장면: 나 적합성 차단 · 다 틀린 설명 제거 · 라 정보 부족(되묻기, 진단 요청)</text>
+</svg>

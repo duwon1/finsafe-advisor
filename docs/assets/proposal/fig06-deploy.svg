@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 256" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>AI Hub 데이터와 모델은 공개 저장소에 올리지 않는다</title>
+<desc>노트북에서 공개 저장소로, 다시 데스크톱과 학원 GPU 서버로 가는 길을 그려 AI Hub 데이터가 있는 곳의 경계를 보인다.</desc>
+<defs><marker id="f06_arrow" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0.6 L8 4 L0 7.4 z" fill="#5b6470"/></marker></defs>
+<rect x="202" y="62" width="516" height="186" rx="8" fill="#f5f6f9" stroke="#3a2cc0" stroke-width="1.5" stroke-dasharray="6 4" class="f06_zone"/>
+<text x="214" y="83" font-size="12" fill="#3a2cc0" text-anchor="start" font-weight="700">AI Hub 데이터가 있는 곳 (공개하지 않는다)</text>
+<rect x="2" y="8" width="164" height="88" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="84.0" y="32" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">노트북</text>
+<text x="84.0" y="52" font-size="12" fill="#16181d" text-anchor="middle">개발, 자동 테스트</text>
+<text x="84.0" y="69" font-size="12" fill="#16181d" text-anchor="middle">가상 고객 4명,</text>
+<text x="84.0" y="86" font-size="12" fill="#16181d" text-anchor="middle">가상 상품 12개</text>
+<rect x="2" y="122" width="164" height="68" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="84.0" y="146" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">공개 저장소(GitHub)</text>
+<text x="84.0" y="166" font-size="12" fill="#16181d" text-anchor="middle">코드, 가상 데이터,</text>
+<text x="84.0" y="183" font-size="12" fill="#16181d" text-anchor="middle">집계 숫자만</text>
+<rect x="214" y="98" width="198" height="116" rx="6" fill="#ffffff" stroke="#3a2cc0" stroke-width="1.25"/>
+<text x="313.0" y="122" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">데스크톱 · RTX 3070 8GB</text>
+<text x="313.0" y="146" font-size="12" fill="#16181d" text-anchor="middle">AI Hub 데이터 원본 보관</text>
+<text x="313.0" y="164" font-size="12" fill="#16181d" text-anchor="middle">LLM Qwen3.5-9B(4비트) 실행</text>
+<text x="313.0" y="182" font-size="12" fill="#16181d" text-anchor="middle">임베딩 bge-m3</text>
+<rect x="518" y="98" width="188" height="116" rx="6" fill="#ffffff" stroke="#3a2cc0" stroke-width="1.25"/>
+<text x="612.0" y="122" font-size="14" fill="#16181d" text-anchor="middle" font-weight="700">학원 GPU 서버 · L40S</text>
+<text x="612.0" y="146" font-size="12" fill="#16181d" text-anchor="middle">학습 자료, 학습, 변환, 채점</text>
+<text x="612.0" y="164" font-size="12" fill="#16181d" text-anchor="middle">개발용·설정용·학습용 문제와</text>
+<text x="612.0" y="182" font-size="12" fill="#16181d" text-anchor="middle">그 상품 설명</text>
+<text x="612.0" y="200" font-size="12" fill="#16181d" text-anchor="middle">끝나면 지운다</text>
+<path d="M84.0 96 V121" fill="none" stroke="#5b6470" stroke-width="1.25" marker-end="url(#f06_arrow)"/>
+<text x="92.0" y="114" font-size="12" fill="#5b6470" text-anchor="start">push</text>
+<path d="M166 156 H213" fill="none" stroke="#5b6470" stroke-width="1.25" marker-end="url(#f06_arrow)"/>
+<text x="184.0" y="148" font-size="12" fill="#5b6470" text-anchor="middle">pull</text>
+<path d="M412 136 H517" fill="none" stroke="#5b6470" stroke-width="1.25" marker-end="url(#f06_arrow)"/>
+<text x="465.0" y="128" font-size="12" fill="#5b6470" text-anchor="middle">문제와 상품 설명</text>
+<path d="M412 164 H517" fill="none" stroke="#5b6470" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#f06_arrow)"/>
+<text x="465.0" y="182" font-size="12" fill="#5b6470" text-anchor="middle">시험용 문제는</text>
+<text x="465.0" y="198" font-size="12" fill="#5b6470" text-anchor="middle">질문 해시만</text>
+<text x="465.0" y="235" font-size="12" fill="#5b6470" text-anchor="middle">검증 폴더는 옮기지 않는다</text>
+<rect x="562" y="8" width="156" height="26" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="574" y="25.5" font-size="12" fill="#5b6470" text-anchor="start">해외 API</text>
+<line x1="571" y1="21.5" x2="624" y2="21.5" stroke="#b42318" stroke-width="1.25"/>
+<text x="706" y="25.5" font-size="12" fill="#b42318" text-anchor="end" font-weight="700">쓰지 않는다</text>
+</svg>

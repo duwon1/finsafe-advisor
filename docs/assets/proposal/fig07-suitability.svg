@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>투자성향이 안정적일수록 허용되는 위험등급이 줄어든다</title>
+<desc>허용 칸이 오른쪽 아래로 계단처럼 줄어든다. 이 표가 S3 적합성 검사의 기준이다.</desc>
+<rect width="720" height="250" fill="#ffffff"/>
+<text x="136" y="20" font-size="12" fill="#5b6470">← 위험 높음</text>
+<text x="696" y="20" font-size="12" fill="#5b6470" text-anchor="end">위험 낮음 →</text>
+<text x="181" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">1등급</text>
+<text x="275" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">2등급</text>
+<text x="369" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">3등급</text>
+<text x="463" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">4등급</text>
+<text x="557" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">5등급</text>
+<text x="651" y="46" font-size="13" fill="#16181d" font-weight="600" text-anchor="middle">6등급</text>
+<text x="24" y="76.5" font-size="13" fill="#16181d" font-weight="600">공격투자형</text>
+<rect x="136" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="181" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="230" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="275" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="324" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="369" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="418" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="463" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="512" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="557" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="606" y="58" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="651" y="76.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<text x="24" y="108.5" font-size="13" fill="#16181d" font-weight="600">적극투자형</text>
+<rect x="136" y="90" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="181" y="108.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="230" y="90" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="275" y="108.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="324" y="90" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="369" y="108.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="418" y="90" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="463" y="108.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="512" y="90" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="557" y="108.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="606" y="90" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="651" y="108.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<text x="24" y="140.5" font-size="13" fill="#16181d" font-weight="600">위험중립형</text>
+<rect x="136" y="122" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="181" y="140.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="230" y="122" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="275" y="140.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="324" y="122" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="369" y="140.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="418" y="122" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="463" y="140.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="512" y="122" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="557" y="140.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="606" y="122" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="651" y="140.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<text x="24" y="172.5" font-size="13" fill="#16181d" font-weight="600">안정추구형</text>
+<rect x="136" y="154" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="181" y="172.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="230" y="154" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="275" y="172.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="324" y="154" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="369" y="172.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="418" y="154" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="463" y="172.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="512" y="154" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="557" y="172.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<rect x="606" y="154" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="651" y="172.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<text x="24" y="204.5" font-size="13" fill="#16181d" font-weight="600">안정형</text>
+<rect x="136" y="186" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="181" y="204.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="230" y="186" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="275" y="204.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="324" y="186" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="369" y="204.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="418" y="186" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="463" y="204.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="512" y="186" width="90" height="28" class="f07-no" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="557" y="204.3" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle" class="f07-not">차단</text>
+<rect x="606" y="186" width="90" height="28" class="f07-ok" rx="6" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="651" y="204.3" font-size="12" fill="#0a8f7a" font-weight="600" text-anchor="middle" class="f07-okt">허용</text>
+<text x="24" y="244" font-size="12" fill="#5b6470">적극투자형 기준은 회사마다 다르다(예: 하나은행 3~6등급)</text>
+<rect x="594" y="233.5" width="12" height="12" class="f07-lg" rx="2" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="612" y="244" font-size="12" fill="#16181d" class="f07-lgt">허용</text>
+<rect x="654" y="233.5" width="12" height="12" class="f07-lg" rx="2" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<text x="672" y="244" font-size="12" fill="#16181d" class="f07-lgt">차단</text>
+</svg>

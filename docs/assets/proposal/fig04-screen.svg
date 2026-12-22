@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 408" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>상담 화면은 판단 기록과 추천 근거를 함께 보여 준다</title>
+<desc>상담 화면 초안으로, 왼쪽 패널에 고객 정보와 단계별 판단 기록이, 오른쪽 패널에 고객의 말, 제외 알림, 추천 카드 두 개와 근거 확인, 고객 승인, 다시 추천 버튼이 있다.</desc>
+<g id="f04-frame">
+<rect x="4" y="4" width="712" height="380" rx="6" fill="#ffffff"/>
+<path d="M4 40 V10 a6 6 0 0 1 6 -6 H710 a6 6 0 0 1 6 6 V40 z" fill="#f5f6f9"/>
+<path d="M4 40 H234 V384 H10 a6 6 0 0 1 -6 -6 z" fill="#f5f6f9"/>
+<path d="M4 40 H716 M234 40 V384 M234 332 H716" fill="none" stroke="#d5d9e0" stroke-width="1"/>
+<rect x="4" y="4" width="712" height="380" rx="6" fill="none" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="20" y="27" font-size="14" font-weight="600" fill="#3a2cc0">FinSafe Advisor 상담</text>
+<text x="700" y="26" text-anchor="end" font-size="12" fill="#5b6470">직원: 김 주임</text>
+</g>
+<g id="f04-left">
+<rect x="16" y="52" width="206" height="98" rx="6" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="28" y="75" font-size="14" font-weight="600" fill="#16181d">고객 정보</text>
+<g font-size="13" fill="#16181d">
+<text x="28" y="98">가상 고객 A · 60대 · 은퇴</text>
+<text x="28" y="117">투자성향: 안정형</text>
+<text x="28" y="136">허용 위험등급: 6등급</text>
+</g>
+<rect x="16" y="162" width="206" height="210" rx="6" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="28" y="185" font-size="14" font-weight="600" fill="#16181d">판단 기록</text>
+<path d="M28 196 H210 M28 230 H210 M28 264 H210 M28 298 H210 M28 332 H210" fill="none" stroke="#d5d9e0" stroke-width="1"/>
+<g font-size="13" fill="#16181d">
+<text x="28" y="218">S2 조건 추출</text>
+<text x="28" y="252">S3 적합성 검사</text>
+<text x="28" y="286">S5 추천</text>
+<text x="28" y="320">S6 사실 검증</text>
+<text x="28" y="354">S8 확인과 승인</text>
+</g>
+<g font-size="12" text-anchor="end">
+<text x="210" y="218" fill="#5b6470">3년, 3천만 원</text>
+<text x="210" y="252" fill="#b42318" font-weight="600">9개 제외</text>
+<text x="210" y="286" fill="#5b6470">2개</text>
+<text x="210" y="320" fill="#b42318" font-weight="600">1문장 지움</text>
+<text x="210" y="354" fill="#b45309" font-weight="600">대기</text>
+</g>
+</g>
+<g id="f04-right">
+<rect x="250" y="52" width="450" height="32" rx="6" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="262" y="73" font-size="13" fill="#16181d">고객: "퇴직금 중 3천만 원을 3년 정도 안전하게 굴리고 싶어요."</text>
+<rect x="250" y="96" width="450" height="72" rx="6" fill="#fdecea" stroke="#b42318" stroke-width="1.25"/>
+<g font-size="13" fill="#16181d">
+<text x="262" y="118" font-weight="600">제외 9개 · 예: ○○ 주식형 펀드</text>
+<text x="262" y="137">상품 위험 2등급, 고객 허용 범위 밖</text>
+<text x="262" y="156">근거: 금융소비자보호법 제17조 제3항</text>
+</g>
+<rect x="250" y="180" width="450" height="76" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="262" y="202" font-size="13" font-weight="600" fill="#16181d">□□ MMF · 위험 6등급</text>
+<text x="262" y="221" font-size="13" fill="#16181d">근거: "총보수는 연 0.15%이며 환매수수료는 없다"</text>
+<text x="262" y="242" font-size="13" fill="#5b6470" textLength="152" lengthAdjust="spacing">원금이 보장되어 안전합니다</text>
+<line x1="262" y1="237.5" x2="414" y2="237.5" stroke="#5b6470" stroke-width="1"/>
+<text x="428" y="242" font-size="12" fill="#b42318">지움(금지 표현: 원금 보장)</text>
+<rect x="250" y="268" width="450" height="54" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="262" y="290" font-size="13" font-weight="600" fill="#16181d">△△ 채권형 펀드 · 위험 6등급</text>
+<text x="262" y="309" font-size="13" fill="#16181d">근거: 상품 설명 원문 인용</text>
+</g>
+<g id="f04-buttons" font-size="13" font-weight="600" text-anchor="middle">
+<rect x="432" y="344" width="84" height="28" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="1.25"/>
+<text x="474" y="363" fill="#b45309">근거 확인</text>
+<rect x="524" y="344" width="84" height="28" rx="6" fill="#3a2cc0" stroke="#3a2cc0" stroke-width="1.25"/>
+<text x="566" y="363" fill="#ffffff">고객 승인</text>
+<rect x="616" y="344" width="84" height="28" rx="6" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="658" y="363" fill="#16181d">다시 추천</text>
+</g>
+<text x="716" y="402" text-anchor="end" font-size="12" fill="#5b6470">여러 장면을 한 화면에 모은 초안</text>
+</svg>

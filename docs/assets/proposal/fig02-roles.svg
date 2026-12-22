@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 242" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>LLM은 읽고 쓰고, 코드는 판정하고, 사람은 승인한다</title>
+<desc>S1부터 S8까지를 LLM, 코드, 사람 세 칸에 나눠 놓아 판정이 코드 칸에만 있음을 보인다.</desc>
+<defs><marker id="f02_arrow" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0.6 L8 4 L0 7.4 z" fill="#5b6470"/></marker></defs>
+<rect x="4" y="8" width="170" height="168" rx="8" fill="#efedff" stroke="#6a5cff" stroke-width="1.25" class="f02_col"/>
+<text x="89.0" y="34" font-size="15" fill="#6a5cff" text-anchor="middle" font-weight="700">LLM</text>
+<text x="89.0" y="53" font-size="13" fill="#16181d" text-anchor="middle">읽고 쓴다</text>
+<rect x="14" y="68" width="150" height="26" rx="6" fill="#ffffff" stroke="#6a5cff" stroke-width="1.25"/>
+<text x="26" y="85.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S2</tspan> 조건 추출</text>
+<rect x="14" y="100" width="150" height="26" rx="6" fill="#ffffff" stroke="#6a5cff" stroke-width="1.25"/>
+<text x="26" y="117.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S5</tspan> 추천과 이유 쓰기</text>
+<text x="89.0" y="144" font-size="12" fill="#5b6470" text-anchor="middle">적합성과 사실을</text>
+<text x="89.0" y="160" font-size="12" fill="#5b6470" text-anchor="middle">판정하지 않는다</text>
+<rect x="275" y="8" width="170" height="226" rx="8" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25" class="f02_col"/>
+<text x="360.0" y="34" font-size="15" fill="#0a8f7a" text-anchor="middle" font-weight="700">코드</text>
+<text x="360.0" y="53" font-size="13" fill="#16181d" text-anchor="middle">판정한다</text>
+<rect x="285" y="68" width="150" height="26" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="297" y="85.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S1</tspan> 투자성향 확인</text>
+<rect x="285" y="100" width="150" height="26" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="297" y="117.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S3</tspan> 적합성 검사</text>
+<rect x="285" y="132" width="150" height="26" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="297" y="149.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S4</tspan> 후보 검색</text>
+<rect x="285" y="164" width="150" height="26" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="297" y="181.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S6</tspan> 사실 검증</text>
+<rect x="285" y="196" width="150" height="26" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="297" y="213.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S7</tspan> 판단 기록</text>
+<rect x="546" y="8" width="170" height="130" rx="8" fill="#fdf0e1" stroke="#b45309" stroke-width="1.25" class="f02_col"/>
+<text x="631.0" y="34" font-size="15" fill="#b45309" text-anchor="middle" font-weight="700">사람</text>
+<text x="631.0" y="53" font-size="13" fill="#16181d" text-anchor="middle">확인하고 승인한다</text>
+<rect x="556" y="68" width="150" height="26" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="1.25"/>
+<text x="568" y="85.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S8</tspan> 직원: 근거 확인</text>
+<rect x="556" y="100" width="150" height="26" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="1.25"/>
+<text x="568" y="117.5" font-size="13" fill="#16181d" text-anchor="start"><tspan font-weight="700">S8</tspan> 고객: 승인</text>
+<path d="M174 38 H274" fill="none" stroke="#5b6470" stroke-width="1.25" marker-end="url(#f02_arrow)"/>
+<text x="224.5" y="60" font-size="12" fill="#5b6470" text-anchor="middle">쓴 문장은</text>
+<text x="224.5" y="76" font-size="12" fill="#5b6470" text-anchor="middle">검사를 거친다</text>
+<path d="M445 38 H545" fill="none" stroke="#5b6470" stroke-width="1.25" marker-end="url(#f02_arrow)"/>
+<text x="495.5" y="60" font-size="12" fill="#5b6470" text-anchor="middle">통과한 추천과</text>
+<text x="495.5" y="76" font-size="12" fill="#5b6470" text-anchor="middle">판단 기록</text>
+</svg>

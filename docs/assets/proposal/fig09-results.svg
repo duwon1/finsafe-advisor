@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 316" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>고르는 단계 F1은 무작위보다 높지만 안정추구형은 비슷하다</title>
+<desc>전체로는 고르는 단계 F1이 무작위보다 뚜렷이 높지만, 안정추구형 묶음에서는 두 막대가 거의 같다. 파인튜닝 뒤 자리는 비어 있다.</desc>
+<rect width="720" height="316" fill="#ffffff"/>
+<rect x="551" y="46" width="80" height="240" class="f09-band" rx="4" fill="#fdecea"/>
+<line x1="36" y1="180" x2="268" y2="180" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="30" y="184.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.2</text>
+<line x1="304" y1="180" x2="714" y2="180" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="298" y="184.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.2</text>
+<line x1="36" y1="118" x2="268" y2="118" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="30" y="122.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.4</text>
+<line x1="304" y1="118" x2="714" y2="118" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="298" y="122.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.4</text>
+<line x1="36" y1="56" x2="268" y2="56" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="30" y="60.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.6</text>
+<line x1="304" y1="56" x2="714" y2="56" stroke="#d5d9e0" stroke-width="1" class="f09-grid"/>
+<text x="298" y="60.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0.6</text>
+<text x="30" y="246.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0</text>
+<text x="298" y="246.2" font-size="12" fill="#5b6470" text-anchor="end" class="f09-tick">0</text>
+<text x="6" y="40" font-size="12" fill="#5b6470">추천 F1</text>
+<text x="36" y="20" font-size="13" fill="#16181d" font-weight="600">전체 · 개발용 문제 200개</text>
+<text x="304" y="20" font-size="13" fill="#16181d" font-weight="600">투자성향별 · 고르는 단계 F1과 무작위</text>
+<rect x="46" y="163.26" width="38" height="78.74" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="65" y="158.26" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.254</text>
+<text x="65" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">무작위</text>
+<rect x="104" y="91.34" width="38" height="150.66" class="f09-bar-sel" fill="#3a2cc0"/>
+<text x="123" y="86.34" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.486</text>
+<text x="123" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">고르는 단계</text>
+<rect x="162.62" y="95.06" width="36.75" height="146.31" class="f09-bar-fin" fill="#ffffff" stroke="#3a2cc0" stroke-width="1.25"/>
+<text x="181" y="89.44" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.476</text>
+<text x="181" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">최종</text>
+<rect x="220" y="56" width="38" height="186" class="f09-slot" rx="3" fill="none" stroke="#5b6470" stroke-width="0.9" stroke-dasharray="2 3.5"/>
+<text x="239" y="146" font-size="12" fill="#5b6470" text-anchor="middle">12/24</text>
+<text x="239" y="162" font-size="12" fill="#5b6470" text-anchor="middle">판정</text>
+<text x="239" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">파인튜닝 뒤</text>
+<rect x="310.5" y="100.02" width="32" height="141.98" class="f09-bar-sel" fill="#3a2cc0"/>
+<rect x="347.5" y="160.16" width="32" height="81.84" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="326.5" y="95.02" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.458</text>
+<text x="363.5" y="155.16" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.264</text>
+<text x="345" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">공격투자형</text>
+<text x="345" y="276" font-size="12" fill="#5b6470" text-anchor="middle" class="f09-cnt">23문제</text>
+<rect x="392.5" y="64.99" width="32" height="177.01" class="f09-bar-sel" fill="#3a2cc0"/>
+<rect x="429.5" y="163.26" width="32" height="78.74" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="408.5" y="59.99" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">0.571</text>
+<text x="445.5" y="158.26" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.254</text>
+<text x="427" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">적극투자형</text>
+<text x="427" y="276" font-size="12" fill="#5b6470" text-anchor="middle" class="f09-cnt">98문제</text>
+<rect x="474.5" y="106.84" width="32" height="135.16" class="f09-bar-sel" fill="#3a2cc0"/>
+<rect x="511.5" y="165.12" width="32" height="76.88" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="490.5" y="101.84" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.436</text>
+<text x="527.5" y="160.12" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.248</text>
+<text x="509" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">위험중립형</text>
+<text x="509" y="276" font-size="12" fill="#5b6470" text-anchor="middle" class="f09-cnt">45문제</text>
+<rect x="556.5" y="157.37" width="32" height="84.63" class="f09-bar-sel" fill="#3a2cc0"/>
+<rect x="593.5" y="165.12" width="32" height="76.88" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="572.5" y="152.37" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.273</text>
+<text x="609.5" y="160.12" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.248</text>
+<text x="591" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">안정추구형</text>
+<text x="591" y="276" font-size="12" fill="#5b6470" text-anchor="middle" class="f09-cnt">23문제</text>
+<rect x="638.5" y="106.84" width="32" height="135.16" class="f09-bar-sel" fill="#3a2cc0"/>
+<rect x="675.5" y="159.23" width="32" height="82.77" class="f09-bar-rand" fill="#d5d9e0"/>
+<text x="654.5" y="101.84" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.436</text>
+<text x="691.5" y="154.23" font-size="12" fill="#16181d" font-weight="500" text-anchor="middle" class="f09-val">0.267</text>
+<text x="673" y="260" font-size="12" fill="#16181d" text-anchor="middle" class="f09-cat">안정형</text>
+<text x="673" y="276" font-size="12" fill="#5b6470" text-anchor="middle" class="f09-cnt">11문제</text>
+<text x="591" y="132.37" font-size="12" fill="#b42318" font-weight="600" text-anchor="middle">무작위와 비슷</text>
+<line x1="36" y1="242" x2="268" y2="242" stroke="#5b6470" stroke-width="1" class="f09-base"/>
+<line x1="304" y1="242" x2="714" y2="242" stroke="#5b6470" stroke-width="1" class="f09-base"/>
+<rect x="293.6" y="293.5" width="12" height="12" class="f09-lg" fill="#d5d9e0"/>
+<text x="311.6" y="304" font-size="12" fill="#16181d" class="f09-lgt">무작위</text>
+<rect x="364.16" y="293.5" width="12" height="12" class="f09-lg" fill="#3a2cc0"/>
+<text x="382.16" y="304" font-size="12" fill="#16181d" class="f09-lgt">고르는 단계 F1</text>
+<rect x="479.5" y="294.12" width="10.75" height="10.75" class="f09-lg" fill="#ffffff" stroke="#3a2cc0" stroke-width="1.25"/>
+<text x="496.88" y="304" font-size="12" fill="#16181d" class="f09-lgt">최종 F1</text>
+<rect x="555.94" y="294" width="11" height="11" class="f09-lg" rx="2" fill="none" stroke="#5b6470" stroke-width="0.9" stroke-dasharray="2 3.5"/>
+<text x="573.44" y="304" font-size="12" fill="#16181d" class="f09-lgt">파인튜닝 뒤(12/24 판정)</text>
+</svg>
