@@ -36,6 +36,8 @@ SLOW_TOKENS_PER_SECOND = 1000   # 이보다 느리면 한 바퀴만 돈다
 FINISH_HOURS = 0.25             # 마지막 저장, 모으기, 5문항 답 쓰기에 남겨 두는 시간
 ABORT_WINDOW = 20
 
+RERUN = "run.sh를 같은 명령으로 켜면 이어 돈다. 끝나는 시각은 처음 정한 그대로다"
+
 CHECKPOINT_MARKER = "COMPLETE.json"
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 
@@ -45,7 +47,12 @@ MAX_ANSWER_TOKENS = 4096        # 채점할 때의 num_predict와 같다
 LOGIT_CHUNK = 512               # 답 512토큰씩 계산한다. 낱말이 24만 개라 한꺼번에 하면 수 GB가 든다
 
 PROBE_STEPS, RESUME_STEPS = 5, 2
-KERNEL_TOLERANCE = 0.05
+KERNEL_LIMIT = 0.05             # 빠른 도구와 기준 함수의 차이. 연습에서 잰 값을 보고 낮출 수 있다
+KERNEL_LENGTHS = (1024, 1000)   # 이 도구는 64걸음씩 계산한다. 나누어떨어지는 길이와 아닌 길이
+KERNEL_BLOCK = 64
+FIRST_LOSS_LIMIT = 3.0          # 배우기 전 오차가 이보다 크면 모델을 잘못 불러온 것이다. 연습에서 확인한다
+TOO_LONG_LIMIT = 0.05           # 길이 때문에 빠지는 학습 문항의 비율
+GB = 10**9
 CHECKS = {
     "gpu_memory": "빈 GPU 메모리",
     "fast_kernels": "빠른 계산 도구",
@@ -58,7 +65,8 @@ CHECKS = {
     "plan": "걸음 수",
 }
 
-EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 3
+# 메모리가 모자랄 때만 run.sh가 기다렸다가 다시 켠다
+EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED, EXIT_MEMORY = 0, 1, 3, 4
 
 
 # ---- 토큰 ----
@@ -310,6 +318,46 @@ def resume_mismatch(expected: list[float], resumed: list[float]) -> str | None:
     return None
 
 
+def relative_error(value, exact) -> float:
+    """차이의 크기 / 기준의 크기."""
+    size = float((exact**2).sum())
+    difference = float(((value - exact)**2).sum())
+    if size == 0:
+        return 0.0 if difference == 0 else math.inf
+    return math.sqrt(difference / size)
+
+
+def largest_block_error(value, exact) -> float:
+    """64걸음씩 끊어 본 차이 중 가장 큰 것. 한 토막만 틀리면 전체 크기에 묻힌다."""
+    return max(relative_error(value[:, i:i + KERNEL_BLOCK], exact[:, i:i + KERNEL_BLOCK])
+               for i in range(0, exact.shape[1], KERNEL_BLOCK))
+
+
+def function_name(function) -> str:
+    return f"{function.__module__}.{function.__qualname__}"
+
+
+def kernel_change(before: dict, after: dict) -> str | None:
+    """검사한 함수와 모델을 불러온 뒤에 쓰이는 함수가 같은지."""
+    changed = [f"{function_name(before[name])} -> {function_name(after[name])}"
+               for name in before if before[name] is not after[name]]
+    return f"모델을 불러온 뒤 계산 함수가 바뀌었다: {', '.join(changed)}" if changed else None
+
+
+def first_loss_problem(first: float, evaluation: dict) -> str | None:
+    if not first <= FIRST_LOSS_LIMIT:
+        return f"배우기 전 오차가 {first:.4f}다. {FIRST_LOSS_LIMIT} 이하여야 한다"
+    if not all(math.isfinite(evaluation[key]) for key in ("loss", "id_loss")):
+        return "오차 재기의 결과가 숫자가 아니다"
+    return None
+
+
+def too_long_problem(too_long: int, n_items: int) -> str | None:
+    if too_long > TOO_LONG_LIMIT * n_items:
+        return f"학습 문항 {n_items}개 중 {too_long}개가 {SETTINGS['max_tokens']}토큰을 넘는다. {TOO_LONG_LIMIT:.0%}까지만 된다"
+    return None
+
+
 def lora_problems(trainable: list[str], layer_types: list[str]) -> list[str]:
     """학습되는 변수가 모든 언어 층의 정한 자리에만, 빠짐없이 있는지."""
     expected = set()
@@ -330,7 +378,11 @@ def lora_problems(trainable: list[str], layer_types: list[str]) -> list[str]:
 
 
 class CheckFailed(Exception):
-    """사전 시험 하나가 떨어졌다."""
+    """사전 시험 하나가 떨어졌다. check를 안 적으면 아직 통과하지 못한 첫 시험이 떨어진 것이다."""
+
+    def __init__(self, detail: str, check: str | None = None):
+        super().__init__(detail)
+        self.check = check
 
 
 def import_unsloth(model_name: str):
@@ -346,7 +398,7 @@ def import_unsloth(model_name: str):
 
 def free_gpu_gb() -> float:
     import torch
-    return torch.cuda.mem_get_info()[0] / 2**30
+    return torch.cuda.mem_get_info()[0] / GB
 
 
 def load_items(model_name: str, rows: dict[str, list[dict]], smoke: bool) -> tuple:
@@ -354,6 +406,9 @@ def load_items(model_name: str, rows: dict[str, list[dict]], smoke: bool) -> tup
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     train, train_long = build_items(tokenizer, rows[TRAIN_FILE])
     tune, tune_long = build_items(tokenizer, rows[TUNE_FILE])
+    problem = too_long_problem(train_long, len(rows[TRAIN_FILE]))
+    if problem:
+        raise CheckFailed(problem)
     if smoke:
         train, tune = smoke_items(train, tune)
     return tokenizer, train, tune, {"train_too_long": train_long, "tune_too_long": tune_long}
@@ -517,6 +572,12 @@ def implementation_of(function):
     return function
 
 
+def kernel_functions() -> dict:
+    from transformers.models.qwen3_5 import modeling_qwen3_5 as modeling
+    return {name: implementation_of(getattr(modeling, name))
+            for name in ("torch_chunk_gated_delta_rule", "causal_conv1d_fn")}
+
+
 def check_fast_kernels(heads: int) -> dict:
     """빠른 도구가 켜졌고, 느린 기준 함수와 값과 기울기가 같은지 본다.
 
@@ -528,33 +589,35 @@ def check_fast_kernels(heads: int) -> dict:
     import fla  # noqa: F401
     import torch
     from transformers.models.qwen3_5 import modeling_qwen3_5 as modeling
-    used = {name: implementation_of(getattr(modeling, name)).__module__
-            for name in ("torch_chunk_gated_delta_rule", "causal_conv1d_fn")}
-    slow = [name for name, module in used.items() if module.startswith("transformers.")]
+    slow = [name for name, function in kernel_functions().items() if function.__module__.startswith("transformers.")]
     if slow:
         raise CheckFailed(f"느린 함수를 쓰고 있다: {', '.join(slow)}")
-
     generator = torch.Generator("cuda").manual_seed(SETTINGS["seed"])
 
-    def noise(*shape):
-        return torch.randn(1, 1024, heads, *shape, device="cuda", generator=generator)
+    def errors_at(length: int) -> dict:
+        def noise(*shape):
+            return torch.randn(1, length, heads, *shape, device="cuda", generator=generator)
 
-    q, k, v = (noise(128).bfloat16() for _ in range(3))
-    g, beta = -torch.nn.functional.softplus(noise()), noise().sigmoid().bfloat16()
-    weight = noise(128)
+        q, k, v = (noise(128).bfloat16() for _ in range(3))
+        g, beta = -torch.nn.functional.softplus(noise()), noise().sigmoid().bfloat16()
+        weight = noise(128)
 
-    def run(function):
-        inputs = [x.detach().requires_grad_() for x in (q, k, v, g, beta)]
-        output = function(*inputs[:3], g=inputs[3], beta=inputs[4], use_qk_l2norm_in_kernel=True)[0]
-        return [output.detach(), *torch.autograd.grad((output.float() * weight).sum(), inputs)]
+        def run(function):
+            inputs = [x.detach().requires_grad_() for x in (q, k, v, g, beta)]
+            output = function(*inputs[:3], g=inputs[3], beta=inputs[4], use_qk_l2norm_in_kernel=True)[0]
+            grads = torch.autograd.grad((output.float() * weight).sum(), inputs)
+            return [x.detach().float() for x in (output, *grads)]
 
-    fast = run(modeling.torch_chunk_gated_delta_rule)
-    exact = run(inspect.unwrap(modeling.torch_chunk_gated_delta_rule))
-    errors = {name: ((a.float() - b.float()).norm() / b.float().norm()).item()
-              for name, a, b in zip(("output", "q", "k", "v", "g", "beta"), fast, exact)}
-    if not all(error <= KERNEL_TOLERANCE for error in errors.values()):
-        raise CheckFailed(f"빠른 도구의 값이 기준과 다르다: {errors}")
-    return {"used": used, "relative_errors": errors}
+        fast = run(modeling.torch_chunk_gated_delta_rule)
+        exact = run(inspect.unwrap(modeling.torch_chunk_gated_delta_rule))
+        return {name: {"whole": relative_error(x, y), "largest_block": largest_block_error(x, y)}
+                for name, x, y in zip(("output", "q", "k", "v", "g", "beta"), fast, exact)}
+
+    errors = {str(length): errors_at(length) for length in KERNEL_LENGTHS}
+    if not all(error <= KERNEL_LIMIT for by_name in errors.values() for pair in by_name.values()
+               for error in pair.values()):
+        raise CheckFailed(f"빠른 도구의 값이 기준과 다르다(한도 {KERNEL_LIMIT}): {errors}")
+    return {"limit": KERNEL_LIMIT, "relative_errors": errors}
 
 
 def never() -> bool:
@@ -588,29 +651,44 @@ def probe(args, checks: dict, note) -> None:
     note("gpu_memory", free_gb=round(free, 1))
 
     config = AutoConfig.from_pretrained(args.model).text_config
-    note("fast_kernels", **check_fast_kernels(config.linear_num_value_heads))
+    kernels = check_fast_kernels(config.linear_num_value_heads)
+    before = kernel_functions()
+    kernels["before_load"] = {name: function_name(function) for name, function in before.items()}
+    note("fast_kernels", **kernels)
 
     _, train, tune, excluded = load_items(args.model, rows, args.smoke)
     note("length", train=len(train), tune=len(tune), train_tokens=token_count(train),
          tune_tokens=token_count(tune), longest=max(len(i["input_ids"]) for i in train + tune), **excluded)
 
     model = load_model(args.model)
+    after = kernel_functions()
+    changed = kernel_change(before, after)
+    if changed:
+        raise CheckFailed(changed, check="fast_kernels")
+    kernels["after_load"] = {name: function_name(function) for name, function in after.items()}
+    note("fast_kernels", **kernels)
     note("lora_layers", layers=len(config.layer_types), parameters=sum(p.numel() for p in trainable_parameters(model)))
 
     longest = max(train + tune, key=lambda item: len(item["input_ids"]))
     optimizer = make_optimizer(model)
     torch.cuda.reset_peak_memory_stats()
+    losses = []
     for step in range(1, 4):
-        loss = accumulate(model, [longest], never)
-        reason = should_abort([loss, update(model, optimizer, learning_rate(step, 100))])
+        losses.append(accumulate(model, [longest], never))
+        reason = should_abort([*losses, update(model, optimizer, learning_rate(step, 100))])
         if reason:
             raise CheckFailed(reason)
     evaluate(model, [longest], never)   # 첫 번째는 준비 시간이 섞인다
     torch.cuda.synchronize()
     started = time.monotonic()
-    evaluate(model, [longest], never)
-    note("longest_item", tokens=len(longest["input_ids"]), peak_gb=round(torch.cuda.max_memory_reserved() / 2**30, 1),
-         eval_tokens_per_second=round(len(longest["input_ids"]) / (time.monotonic() - started), 1))
+    evaluation = evaluate(model, [longest], never)
+    eval_seconds = time.monotonic() - started
+    problem = first_loss_problem(losses[0], evaluation)
+    if problem:
+        raise CheckFailed(problem)
+    note("longest_item", tokens=len(longest["input_ids"]), losses=losses, evaluation=evaluation,
+         peak_gb=round(torch.cuda.max_memory_reserved() / GB, 1),
+         eval_tokens_per_second=round(len(longest["input_ids"]) / eval_seconds, 1))
 
     optimizer = make_optimizer(model)
     total = PROBE_STEPS + RESUME_STEPS
@@ -660,7 +738,7 @@ def run_probe(args) -> int:
     try:
         {"probe": probe, "probe-resume": probe_resume}[args.command](args, checks, note)
     except CheckFailed as problem:
-        write_json(path, {**checks, "failed": {"detail": str(problem)}})
+        write_json(path, {**checks, "failed": {"detail": str(problem), "check": problem.check}})
         return EXIT_FAILED
     except Exception as error:
         if type(error).__name__ == "OutOfMemoryError":
@@ -711,8 +789,8 @@ def preflight(args) -> int:
         problem = found.pop("failed", {"detail": f"종료 코드 {code}"})
         checks.update(found)
         if code != EXIT_OK:
-            missing = [name for name in unfinished if name not in checks]
-            checks[missing[0] if missing else "resume"] = {"ok": False, **problem}
+            missing = [name for name in unfinished if name not in checks] or ["resume"]
+            checks[problem.get("check") or missing[0]] = {"ok": False, "detail": problem["detail"]}
             return finish(make_identity(hashes, args.model, args.smoke))
 
     plan = plan_run(checks, args.hours - (time.monotonic() - started) / 3600)
@@ -741,9 +819,8 @@ class StopRequest:
         return self.asked
 
 
-def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> None:
-    """가져갈 것만 final/에 모은다. 파일을 먼저 복사하고, 오래 걸리는 답 쓰기를 나중에 한다."""
-    import torch
+def collect_final(out: Path) -> int:
+    """가져갈 LoRA 두 벌을 final/에 모으고 가장 좋은 걸음을 돌려준다. GPU가 없어도 된다."""
     kept = complete_checkpoints(out)
     last = max(kept)
     best = best_step(read_evals(out / "eval.jsonl"), set(kept)) or last
@@ -756,9 +833,15 @@ def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> Non
             shutil.copy2(kept[chosen] / file, final / name / file)
     write_json(final / "summary.json", {"best_step": best, "last_step": last, "answers_step": best})
     print(f"final/에 모았다: 상품 번호 오차가 가장 낮은 {best}걸음, 마지막 {last}걸음", flush=True)
+    return best
 
+
+def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> None:
+    """파일을 먼저 모으고, 오래 걸리는 답 쓰기를 나중에 한다."""
+    import torch
+    best = collect_final(out)
     if best != step:
-        load_adapter(model, kept[best])
+        load_adapter(model, complete_checkpoints(out)[best])
     model.eval()
     end = tokenizer.convert_tokens_to_ids(ANSWER_END)
     for item in tune[:FINAL_ANSWERS]:
@@ -767,10 +850,29 @@ def write_final(model, tokenizer, out: Path, step: int, tune: list[dict]) -> Non
             output = model.generate(input_ids=prompt, attention_mask=torch.ones_like(prompt), do_sample=False,
                                     max_new_tokens=MAX_ANSWER_TOKENS, eos_token_id=end, pad_token_id=end)
         answer = tokenizer.decode(output[0, prompt.shape[1]:], skip_special_tokens=True)
-        append_line(final / "tune_answers.jsonl", {"item_id": item["item_id"], "step": best, "answer": answer})
+        append_line(out / "final" / "tune_answers.jsonl", {"item_id": item["item_id"], "step": best, "answer": answer})
+
+
+def collect(args) -> int:
+    """메모리가 끝내 나지 않을 때 run.sh가 부른다. 있는 저장본만 모으고 답은 쓰지 않는다."""
+    if not complete_checkpoints(args.out):
+        print("저장본이 하나도 없다")
+        return EXIT_FAILED
+    collect_final(args.out)
+    return EXIT_OK
 
 
 def train(args) -> int:
+    try:
+        return run_training(args)
+    except Exception as error:   # 걸음을 도는 동안이 아니라 모델을 불러오거나 답을 쓰다가 모자랄 때
+        if type(error).__name__ != "OutOfMemoryError":
+            raise
+        print("GPU 메모리가 모자라 멈춘다", flush=True)
+        return EXIT_MEMORY
+
+
+def run_training(args) -> int:
     started = time.monotonic()
 
     def hours_used() -> float:
@@ -792,7 +894,7 @@ def train(args) -> int:
     import torch
     if free_gpu_gb() < args.min_free_gb:
         print(f"시작하지 않는다: 빈 GPU 메모리가 {free_gpu_gb():.1f}GB다. {args.min_free_gb}GB가 필요하다")
-        return EXIT_FAILED
+        return EXIT_MEMORY
     tokenizer, items, tune, _ = load_items(args.model, rows, args.smoke)
     model = load_model(args.model)
     optimizer = make_optimizer(model)
@@ -851,21 +953,23 @@ def train(args) -> int:
             append_line(out / "log.jsonl", {
                 "step": step, "epoch": round(step / per_epoch, 3), "loss": loss, "lr": lr, "grad_norm": norm,
                 "tokens": tokens, "seconds": round(seconds, 1), "tokens_per_second": round(tokens / seconds, 1),
-                "peak_gb": round(torch.cuda.max_memory_reserved() / 2**30, 1)})
+                "peak_gb": round(torch.cuda.max_memory_reserved() / GB, 1)})
             print(f"{step}/{total_steps} 오차 {loss:.4f} ({tokens / seconds:.0f}토큰/초)", flush=True)
             if save_due(step, per_epoch, total_steps):
                 save()
                 measure()
     except torch.cuda.OutOfMemoryError:
-        ending, message = "memory", "GPU 메모리가 모자라 멈춘다. 다른 사람이 쓰고 있는지 보고 같은 명령으로 이어 돈다"
+        ending, message = "memory", "GPU 메모리가 모자라 멈춘다. " + RERUN
     if stop():
-        ending, message = "signal", "끄라는 신호를 받아 멈춘다. 같은 명령으로 이어 돈다"
+        ending, message = "signal", "끄라는 신호를 받아 멈춘다. " + RERUN
 
     print(message, flush=True)
     optimizer.zero_grad(set_to_none=True)   # 반쯤 쌓인 묶음은 버린다. 이어 돌 때 처음부터 다시 쌓는다
     if ending != "abort":
         save()   # 이상해진 학습은 저장하지 않는다. 앞의 저장본은 남아 있다
     append_line(out / "log.jsonl", {"event": ending, "step": step, "hours": round(hours_used(), 2)})
+    if ending == "memory":
+        return EXIT_MEMORY
     if ending in ("done", "time"):
         measure()
     if not complete_checkpoints(out):
@@ -878,16 +982,16 @@ def train(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="LoRA 학습. preflight를 통과한 뒤 train을 돌린다.")
-    parser.add_argument("command", choices=["preflight", "train", "probe", "probe-resume"],
-                        help="probe와 probe-resume은 preflight가 안에서 부른다")
+    parser.add_argument("command", choices=["preflight", "train", "collect", "probe", "probe-resume"],
+                        help="collect는 run.sh가, probe와 probe-resume은 preflight가 부른다")
     parser.add_argument("--data", type=Path, required=True, help="*.sft.jsonl과 manifest.json이 있는 폴더")
     parser.add_argument("--model", required=True, help="받아 둔 원본 모델 폴더")
     parser.add_argument("--out", type=Path, required=True, help="저장본과 기록을 쓸 폴더")
     parser.add_argument("--hours", type=float, default=6.0, help="이 명령이 쓸 수 있는 시간")
-    parser.add_argument("--min-free-gb", type=float, default=42.0, help="필요한 빈 GPU 메모리(GiB)")
+    parser.add_argument("--min-free-gb", type=float, default=42.0, help="필요한 빈 GPU 메모리(GB, 10억 바이트)")
     parser.add_argument("--smoke", action="store_true", help="문항 몇 개로 끝까지 연습한다")
     args = parser.parse_args(argv)
-    return {"preflight": preflight, "train": train}.get(args.command, run_probe)(args)
+    return {"preflight": preflight, "train": train, "collect": collect}.get(args.command, run_probe)(args)
 
 
 if __name__ == "__main__":

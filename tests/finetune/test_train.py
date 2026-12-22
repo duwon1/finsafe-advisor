@@ -1,23 +1,32 @@
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import finetune.train as train_module
 from finetune.train import (
     CHECKPOINT_MARKER,
     SETTINGS,
+    CheckFailed,
     answer_span,
     best_step,
     checkpoint_problem,
+    collect_final,
     encode,
     finish_checkpoint,
+    first_loss_problem,
     id_token_mask,
+    kernel_change,
+    largest_block_error,
     last_complete_checkpoint,
     learning_rate,
     lora_problems,
@@ -27,10 +36,12 @@ from finetune.train import (
     plan_steps,
     preflight_problem,
     read_data,
+    relative_error,
     resume_mismatch,
     save_due,
     should_abort,
     step_items,
+    too_long_problem,
 )
 
 TRAIN_PY = Path(__file__).parents[2] / "finetune" / "train.py"
@@ -469,6 +480,10 @@ def test_probe_results_become_one_report(tmp_path, monkeypatch):
 # ---- 본 학습의 흐름 (GPU 계산만 가짜로 바꾼다) ----
 
 
+class OutOfMemoryError(RuntimeError):
+    """torch의 것과 이름이 같은 가짜."""
+
+
 class FakeRun:
     """train의 GPU 계산 자리에 끼우는 가짜. 쓴 문항을 적어 두고, 정한 걸음에서 신호나 이상한 오차를 낸다."""
 
@@ -483,14 +498,15 @@ class FakeRun:
         self.stop = None
         self.now, self.step_seconds = 0.0, 36.0
         monkeypatch.setattr(train_module.time, "monotonic", lambda: self.now)
+        self.rates, self.free_gb, self.load_error = [], 45.0, None
         fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(
-            OutOfMemoryError=MemoryError, max_memory_reserved=lambda: 2**30))
+            OutOfMemoryError=OutOfMemoryError, max_memory_reserved=lambda: 30 * 10**9))
         monkeypatch.setitem(sys.modules, "torch", fake_torch)
         replace = {
-            "import_unsloth": lambda name: None, "free_gpu_gb": lambda: 45.0,
-            "load_items": lambda *a: (None, self.items, self.items[:2], {}), "load_model": lambda name: None,
+            "import_unsloth": lambda name: None, "free_gpu_gb": lambda: self.free_gb,
+            "load_items": lambda *a: (None, self.items, self.items[:2], {}), "load_model": self.load_model,
             "make_optimizer": lambda model: types.SimpleNamespace(zero_grad=lambda set_to_none: None),
-            "accumulate": self.accumulate, "update": lambda model, optimizer, lr: 1.0,
+            "accumulate": self.accumulate, "update": self.update,
             "evaluate": lambda model, items, stop: {"loss": 0.5, "id_loss": 0.5},
             "save_checkpoint": self.save, "load_checkpoint": self.load,
             "write_final": lambda model, tokenizer, out, step, tune: self.finals.append(step),
@@ -507,13 +523,21 @@ class FakeRun:
         self.stop = {"asked": False}
         return lambda: self.stop["asked"]
 
+    def load_model(self, name):
+        if self.load_error:
+            raise self.load_error
+
+    def update(self, model, optimizer, lr):
+        self.rates.append(lr)
+        return 1.0
+
     def accumulate(self, model, group, stop):
         step = len(self.used) + 1
         if step == self.stop_at:
             self.stop["asked"] = True
             return None
         if step == self.oom_at:
-            raise MemoryError
+            raise OutOfMemoryError
         self.used.append([item["item_id"] for item in group])
         self.now += self.step_seconds
         return float("nan") if step == self.bad_at else 0.3
@@ -580,11 +604,54 @@ def test_a_broken_loss_is_not_saved(fake):
     assert fake.finals == [6]
 
 
-def test_out_of_memory_saves_and_says_so(fake, capsys):
+def test_out_of_memory_saves_and_has_its_own_code(fake, capsys):
     fake.oom_at = 7
-    assert fake.train() == 1
+    assert fake.train() == 4
     assert fake.saved() == [3, 5, 6]
+    assert fake.finals == []
     assert "메모리가 모자라" in capsys.readouterr().out
+
+
+def test_out_of_memory_before_the_first_step_can_be_retried(fake):
+    fake.oom_at = 1
+    assert fake.train() == 4
+    fake.oom_at = None
+    fake.load_error = OutOfMemoryError()
+    assert fake.train() == 4
+    fake.load_error = None
+    fake.free_gb = 41.9   # 다른 사람이 아직 쓰고 있다
+    assert fake.train() == 4
+    fake.free_gb = 42.0
+    assert fake.train() == 0
+
+
+def test_another_error_is_not_taken_for_out_of_memory(fake):
+    fake.load_error = RuntimeError("다른 문제")
+    with pytest.raises(RuntimeError, match="다른 문제"):
+        fake.train()
+
+
+def test_resume_keeps_the_plan_and_the_learning_rates(fake):
+    fake.stop_at = 7
+    fake.train(hours=10.0)
+    fake.stop_at = None
+    assert fake.train(hours=1.0) == 0   # 새로 세우면 한 바퀴도 안 되는 시간이다
+    assert fake.rates == [learning_rate(step, 20) for step in range(1, 21)]
+
+
+def test_resume_stops_by_the_new_hours_left(fake):
+    fake.stop_at = 7
+    fake.train(hours=10.0)
+    fake.stop_at = None
+    begun = fake.now
+    assert fake.train(hours=0.35) == 0
+    assert fake.now - begun <= (0.35 - 0.25) * 3600
+    assert 6 < fake.saved()[-1] < 20
+
+
+def test_logged_memory_is_in_billions_of_bytes(fake):
+    fake.train()
+    assert fake.lines("log.jsonl")[0]["peak_gb"] == 30.0
 
 
 def test_time_limit_saves_measures_and_collects(fake):
@@ -607,3 +674,235 @@ def test_train_refuses_a_checkpoint_of_other_settings(fake, monkeypatch, capsys)
     assert fake.train() == 1
     assert len(fake.used) == used
     assert "settings" in capsys.readouterr().out
+
+
+# ---- 사전 시험의 기준 ----
+
+
+def test_block_error_finds_a_mistake_the_whole_norm_hides():
+    exact = np.ones((1, 1000, 4))
+    fast = exact.copy()
+    fast[:, 960:] += 0.2   # 64로 나누어떨어지지 않는 마지막 40걸음
+    assert relative_error(fast, exact) < 0.05
+    assert largest_block_error(fast, exact) == pytest.approx(0.2)
+    assert largest_block_error(exact, exact) == 0
+
+
+def test_error_against_zero_is_not_hidden():
+    zero = np.zeros((1, 64))
+    assert relative_error(zero, zero) == 0
+    assert relative_error(zero + 1, zero) == float("inf")
+
+
+def test_kernel_changed_while_loading_the_model_is_a_problem():
+    def fast(): ...
+
+    def other(): ...
+
+    assert kernel_change({"rule": fast}, {"rule": fast}) is None
+    assert "other" in kernel_change({"rule": fast}, {"rule": other})
+
+
+@pytest.mark.parametrize(("first", "loss", "id_loss", "ok"), [
+    (3.0, 0.4, 0.2, True), (3.01, 0.4, 0.2, False), (float("nan"), 0.4, 0.2, False),
+    (0.4, float("nan"), 0.2, False), (0.4, 0.4, float("inf"), False)])
+def test_first_loss_and_evaluation_must_look_right(first, loss, id_loss, ok):
+    assert (first_loss_problem(first, {"loss": loss, "id_loss": id_loss}) is None) is ok
+
+
+def test_too_many_long_items_is_a_problem():
+    assert too_long_problem(5, 100) is None
+    assert too_long_problem(6, 100)
+
+
+def test_failed_probe_names_the_check_that_failed(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    (out / "preflight").mkdir(parents=True)
+
+    def bad_probe(args, checks, note):
+        note("gpu_memory")
+        note("fast_kernels")
+        raise CheckFailed("바뀌었다", check="fast_kernels")
+
+    monkeypatch.setattr(train_module, "probe", bad_probe)
+    data = tmp_path / "data"
+    data.mkdir()
+    write_data(data)
+
+    def run_here(command, **kwargs):
+        return subprocess.CompletedProcess(command, main(command[2:]))
+
+    monkeypatch.setattr(train_module.subprocess, "run", run_here)
+    assert main(["preflight", "--data", str(data), "--model", "모델", "--out", str(out)]) == 1
+    checks = json.loads((out / "preflight.json").read_text(encoding="utf-8"))["checks"]
+    assert checks["gpu_memory"]["ok"] is True
+    assert checks["fast_kernels"] == {"ok": False, "detail": "바뀌었다"}
+    assert checks["length"]["ok"] is False
+
+
+# ---- 모으기 ----
+
+
+def test_collect_copies_the_best_and_the_last_without_a_model(tmp_path):
+    for step in (5, 10, 15):
+        folder = tmp_path / "checkpoints" / f"step-{step:06d}"
+        folder.mkdir(parents=True)
+        for name in ("adapter_config.json", "adapter_model.safetensors", "state.pt"):
+            (folder / name).write_text(str(step), encoding="utf-8")
+        finish_checkpoint(folder, {"step": step, "identity": {}})
+    evals = [{"step": 5, "loss": 1.0, "id_loss": 0.3}, {"step": 10, "loss": 1.0, "id_loss": 0.1}]
+    (tmp_path / "eval.jsonl").write_text("\n".join(map(json.dumps, evals)) + '\n{"step": 1', encoding="utf-8")
+    assert main(["collect", "--data", "-", "--model", "-", "--out", str(tmp_path)]) == 0
+    final = tmp_path / "final"
+    assert (final / "best" / "adapter_model.safetensors").read_text() == "10"
+    assert (final / "last" / "adapter_model.safetensors").read_text() == "15"
+    assert not (final / "best" / "state.pt").exists()
+    assert collect_final(tmp_path) == 10
+
+
+def test_collect_without_a_checkpoint_fails(tmp_path):
+    assert main(["collect", "--data", "-", "--model", "-", "--out", str(tmp_path)]) == 1
+
+
+# ---- run.sh ----
+
+
+def find_bash():
+    """윈도우에서는 WSL의 bash가 아니라 Git의 bash를 쓴다."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    found = [folder / "bin" / "bash.exe" for folder in Path(git).parents] if git else []
+    return next((str(path) for path in found if path.exists()), None)
+
+
+BASH = find_bash()
+
+# train.py 대신 불린다. 명령을 적고, codes 파일의 다음 줄을 종료 코드로 쓴다
+FAKE_PYTHON = """#!/usr/bin/env bash
+shift
+echo "$*" >> "$FAKE/calls"
+[ "$1" = preflight ] && { echo '{"passed": true}' > "$FAKE/out/preflight.json"; exit 0; }
+[ "$1" = collect ] && exit 0
+code=$(head -n 1 "$FAKE/codes"); sed -i 1d "$FAKE/codes"
+exit "${code:-0}"
+"""
+FAKE_TMUX = """#!/usr/bin/env bash
+[ "$1" = has-session ] && exit 1
+eval "${@: -1}"
+echo "$?" > "$FAKE/exit"
+"""
+FAKE_SLEEP = """#!/usr/bin/env bash
+echo "sleep $1" >> "$FAKE/calls"
+[ -z "${SLEEP_EATS:-}" ] || echo $(($(date +%s) + 60)) > "$FAKE/out/deadline"
+"""
+
+
+class Server:
+    def __init__(self, folder: Path):
+        self.folder, self.out = folder, folder / "out"
+        for name in ("data", "model", "tools", "env/bin", "out"):
+            (folder / name).mkdir(parents=True)
+        for name, text in (("tools/tmux", FAKE_TMUX), ("tools/sleep", FAKE_SLEEP), ("env/bin/python", FAKE_PYTHON)):
+            (folder / name).write_text(text, encoding="utf-8", newline="\n")
+            (folder / name).chmod(0o755)
+
+    def run(self, hours="2", codes=(), **env):
+        (self.folder / "codes").write_text("".join(f"{code}\n" for code in codes), encoding="utf-8", newline="\n")
+        (self.folder / "calls").write_text("", encoding="utf-8")
+        script = TRAIN_PY.parent / "server" / "run.sh"
+        command = 'export PATH="$(cd "$FAKE/tools" && pwd):$PATH"; exec bash "$@"'
+        done = subprocess.run(
+            [BASH, "-c", command, "run", script.as_posix(), *(f"{self.folder.as_posix()}/{n}" for n in
+                                                             ("data", "model", "out")), hours, "--smoke"],
+            capture_output=True, encoding="utf-8",
+            env={**os.environ, "FAKE": self.folder.as_posix(), "FT_ENV": f"{self.folder.as_posix()}/env", **env})
+        return done.returncode, done.stdout + done.stderr
+
+    def calls(self):
+        return [line.split()[0] for line in (self.folder / "calls").read_text(encoding="utf-8").splitlines()]
+
+    def hours(self, command):
+        for line in (self.folder / "calls").read_text(encoding="utf-8").splitlines():
+            words = line.split()
+            if words[0] == command:
+                return float(words[words.index("--hours") + 1])
+
+    def exit_code(self):
+        return int((self.folder / "exit").read_text())
+
+
+@pytest.fixture
+def server(tmp_path):
+    if BASH is None:
+        pytest.skip("bash가 없다")
+    return Server(tmp_path)
+
+
+def test_first_run_writes_the_end_of_the_slot(server):
+    code, text = server.run(hours="2")
+    assert code == 0, text
+    assert int((server.out / "deadline").read_text()) == pytest.approx(time.time() + 7200, abs=30)
+    assert server.calls() == ["preflight", "train"]
+    assert server.hours("preflight") == pytest.approx(2, abs=0.02)
+    assert server.hours("train") == pytest.approx(2, abs=0.02)
+    assert "끝나는 시각" in text
+
+
+def test_restart_keeps_the_end_and_ignores_the_new_hours(server):
+    server.run(hours="2")
+    end = int(time.time()) + 3600
+    (server.out / "deadline").write_text(f"{end}\n")
+    code, text = server.run(hours="7")
+    assert code == 0, text
+    assert int((server.out / "deadline").read_text()) == end
+    assert server.calls() == ["train"]
+    assert server.hours("train") == pytest.approx(1, abs=0.02)
+    assert "무시" in text and "deadline" in text
+
+
+def test_restart_near_the_end_is_refused(server):
+    (server.out / "deadline").write_text(f"{int(time.time()) + 1000}\n")   # 0.28시간
+    code, text = server.run()
+    assert code == 1
+    assert server.calls() == []
+    assert "deadline" in text
+
+
+@pytest.mark.parametrize("hours", ["0.2", "일곱", "-1", ""])
+def test_wrong_hours_do_not_leave_a_deadline(server, hours):
+    code, _ = server.run(hours=hours)
+    assert code != 0
+    assert not (server.out / "deadline").exists()
+
+
+def test_broken_deadline_is_refused(server):
+    (server.out / "deadline").write_text("")
+    code, _ = server.run()
+    assert code == 1
+    assert server.calls() == []
+
+
+def test_out_of_memory_is_retried_three_times_then_collected(server):
+    server.run(codes=[4, 4, 4, 4, 4])
+    assert server.calls() == ["preflight", "train", *["sleep", "train"] * 3, "collect"]
+    assert "sleep 300" in (server.folder / "calls").read_text(encoding="utf-8")
+    assert server.exit_code() == 4
+
+
+def test_retry_that_works_ends_well(server):
+    server.run(codes=[4, 0])
+    assert server.calls() == ["preflight", "train", "sleep", "train"]
+    assert server.exit_code() == 0
+
+
+@pytest.mark.parametrize("code", [1, 3])
+def test_other_endings_are_not_retried(server, code):
+    server.run(codes=[code])
+    assert server.calls() == ["preflight", "train"]
+    assert server.exit_code() == code
+
+
+def test_no_retry_when_the_time_is_over(server):
+    server.run(codes=[4, 4], SLEEP_EATS="1")   # 기다리는 사이 끝나는 시각이 가까워졌다
+    assert server.calls() == ["preflight", "train", "sleep", "collect"]
