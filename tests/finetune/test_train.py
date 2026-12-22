@@ -1208,3 +1208,14 @@ def test_a_module_read_twice_is_not_a_changed_kernel(tmp_path):
     assert kernel_change({"k": first}, {"k": again}) is None
     assert "바뀌었다" in kernel_change({"k": first}, {"k": load(source.replace("+ 1", "+ 2"), "lib.py")})
     assert "바뀌었다" in kernel_change({"k": first}, {"k": load(source, "other.py")})
+
+
+@pytest.mark.parametrize("file, same", [("site-packages/torch/_dynamo/eval_frame.py", True), ("other.py", False)])
+def test_only_torchs_own_disable_wrapper_is_looked_through(file, same):
+    def original(x):
+        return x
+
+    source = "def wrap(fn):\n    def _fn(*args):\n        return fn(*args)\n    return _fn\n"
+    scope = {}
+    exec(compile(source, file, "exec"), scope)
+    assert (train_module.implementation_of(scope["wrap"](original)) is original) is same

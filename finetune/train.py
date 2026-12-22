@@ -580,11 +580,20 @@ def load_checkpoint(model, optimizer, folder: Path) -> list[float]:
 
 
 def implementation_of(function):
-    """transformers가 정말로 부르는 함수. 빠른 도구를 못 찾으면 자기 느린 함수를 넣고 경고만 낸다."""
-    while "implementation" in getattr(getattr(function, "__code__", None), "co_freevars", ()):
-        cell = function.__closure__[function.__code__.co_freevars.index("implementation")]
-        function = cell.cell_contents
-    return function
+    """transformers가 정말로 부르는 함수. 빠른 도구를 못 찾으면 자기 느린 함수를 넣고 경고만 낸다.
+
+    torch.compiler.disable이 씌운 껍데기도 벗긴다. unsloth가 모델을 불러올 때 씌우며, 부르는 함수는 그대로다.
+    """
+    while True:
+        code = getattr(function, "__code__", None)
+        names = getattr(code, "co_freevars", ())
+        if "implementation" in names:
+            name = "implementation"
+        elif "fn" in names and code.co_filename.replace("\\", "/").endswith("torch/_dynamo/eval_frame.py"):
+            name = "fn"
+        else:
+            return function
+        function = function.__closure__[names.index(name)].cell_contents
 
 
 def kernel_functions() -> dict:
