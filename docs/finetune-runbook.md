@@ -1,0 +1,68 @@
+# 파인튜닝 실행 안내서
+
+설계와 판정 기준은 `docs/specs/2026-12-22-finetune-run-plan.md`에 있다. 여기에는 명령만 순서대로 적는다. 서버 주소와 계정은 적지 않는다.
+
+- **서버의 파일은 모두 폴더 하나(`$FINSAFE`)에 둔다.** 다른 사람 것과 섞이지 않고, 끝나면 이 폴더만 지우면 된다.
+- 비밀번호 입력과 로그인은 작성자가 직접 한다.
+- 데스크톱 명령은 저장소 폴더에서, `AIHUB_DATA_DIR`과 `EXAM_DIR`이 정해진 채로 돌린다.
+
+## 1. 학습 자료 만들기
+
+```bash
+python -m eval.score --set train --extract-only      # 조건 뽑기. tune도 한 번
+python -m finetune.build judge-check                 # 뜻 확인을 써도 되는지 먼저 잰다
+python -m finetune.build generate --set train --workers 8   # 이유 문장 쓰기. tune도 한 번
+python -m finetune.build finalize --set train --judge --workers 8
+python -m finetune.build audit                       # 데스크톱에서만. manifest.json이 여기서 생긴다
+```
+
+- 끊기면 같은 명령을 다시 돌린다. 한 문항은 이어서 만들어진다.
+- 켜져 있지 않은데 "이미 돌고 있다"고 하면 `EXAM_DIR/sft/build.lock`을 지운다.
+- 작성자가 `EXAM_DIR/sft/review10.md`의 10개를 읽는다. 학습용이 1,200개보다 적으면 멈추고 원인을 본다.
+
+## 2. 서버 준비 (GPU를 쓰지 않는다)
+
+```bash
+export WORK_DIR=$FINSAFE FT_ENV=$FINSAFE/env
+bash code/finetune/server/setup.sh
+cd models/Qwen3.5-9B && sha256sum -c ../../code/finetune/base-9b.sha256
+```
+
+`data/sft`에는 `train.sft.jsonl`, `tune.sft.jsonl`, `manifest.json` 세 개만 올린다.
+
+## 3. 사전 시험과 본 학습
+
+```bash
+nvidia-smi                       # 빈 메모리가 42GB 이상인지, 다른 사람이 쓰는지 본다
+export CUDA_VISIBLE_DEVICES=0
+bash code/finetune/server/run.sh data/sft models/Qwen3.5-9B out/run1 7   # 마지막 숫자는 쓸 수 있는 시간
+```
+
+- 자료를 만들 때 켠 우리 Ollama는 먼저 끈다. 안 끄면 빈 메모리 확인에 걸린다.
+- 사전 시험이 떨어지면 시작하지 않는다. `out/run1/preflight.json`에 이유가 있다. 고친 뒤에는 `out/run1/deadline`을 지우고 다시 켠다.
+- **사람이 볼 것:** 첫 오차가 1보다 크거나, 빠른 계산 도구의 오차(`fast_kernels`)가 2%를 넘으면 멈추고 본다. 프로그램은 이 정도로는 멈추지 않는다.
+- 진행: `tail -f out/run1/console.log`. 저장하고 멈추기: `kill -TERM -- -$(cat out/run1/run.pid)`. 이어 돌리기: 같은 명령.
+- 저장본(`checkpoints/step-*`)은 생기는 대로 데스크톱에 복사한다.
+
+## 4. 합치기와 변환 (데스크톱의 WSL, Ollama 모델을 내린 뒤)
+
+```bash
+python finetune/merge.py --base 원본폴더 --adapter final/best --out 합친폴더 --base-sha256 finetune/base-9b.sha256
+bash finetune/export.sh 합친폴더 ft-best-9b
+```
+
+`final/best`와 `final/last`의 걸음 수가 같으면(`final/summary.json`) 한 번만 한다.
+
+## 5. 채점과 판정 (데스크톱)
+
+```bash
+python -m eval.score --set dev  --name zero --model ft-zero-9b      # "전". 학습 전에 재 둔다
+python -m eval.score --set tune --name best --model ft-best-9b      # last도 한 번. 높은 쪽 하나를 고른다
+python -m eval.score --set dev  --name after --model 고른모델        # 딱 한 번
+```
+
+채점하는 동안 데스크톱 GPU에서 다른 것을 돌리지 않는다. 그래픽 메모리가 넘치면 멈추지는 않지만 수십 배 느려진다.
+
+## 6. 끝나면
+
+결과를 데스크톱에서 열어 확인한 뒤, 서버의 `$FINSAFE` 폴더를 지운다.
