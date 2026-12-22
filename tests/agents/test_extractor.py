@@ -44,3 +44,9 @@ def test_new_conditions_alone_do_not_skip_the_follow_up():
 def test_prompt_names_the_new_fields_and_all_product_types():
     for word in ["product_type", "risk_preference", "퇴직연금", "주식형", "재간접", "채권형", "단기금융", "파생형"]:
         assert word in EXTRACT_SYSTEM_PROMPT
+
+
+def test_prompt_tells_not_to_guess_risk_preference():
+    # 투자성향 이름, 상품 종류, 투자 기간에서 위험 선호를 짐작하던 실제 오답 3개를 막는 문장
+    assert "직접 말했을 때만" in EXTRACT_SYSTEM_PROMPT
+    assert "짐작하지 말고 null" in EXTRACT_SYSTEM_PROMPT
