@@ -256,3 +256,10 @@ def test_reasons_are_shown_tidy(make):
 @pytest.mark.parametrize("raw, tidy", [("3 년이라는 5 천만 원", "3년이라는 5천만 원"), ("1 인당 1 억 원", "1인당 1억 원"), ("0.22 %예요", "0.22%예요"), ("코스피 200 지수", "코스피 200 지수")])
 def test_tidy(raw, tidy):
     assert c.tidy(raw) == tidy
+
+
+def test_products_that_meet_the_need_come_first(make):
+    chat = make([turn("원하는 것"), FULL], [picks("F-001", "D-1")],
+                [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음"), checks("D-1", "맞음")])
+    chat.add_product(DEPOSIT)
+    assert [card.product_id for card in chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")[-1].cards] == ["D-1", "F-001"]

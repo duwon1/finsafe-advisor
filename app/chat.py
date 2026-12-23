@@ -220,6 +220,7 @@ class Chat:
         if result.status != "추천":
             return self._reply(result.message)
         cards = [self._card(rec.product_id, rec.reasons) for rec in result.recommendations]
+        cards.sort(key=lambda card: sum(need.answer != "맞음" for need in card.needs))   # 꼭 원하는 것을 채우는 상품부터
         missing = missing_needs(result)
         if missing:
             self.offered, self.phase = cards, "보여 줄까요"
