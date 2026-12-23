@@ -51,18 +51,20 @@ def test_main_catalog_uses_open_retriever_products_and_retriever(tmp_path, monke
 
 
 @pytest.mark.parametrize("env,models", [
-    ({"OLLAMA_MODEL": "base"}, ("base", "base")),
-    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned"}, ("base", "tuned")),
-    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": ""}, ("base", "base"))])
-def test_main_reads_both_model_names(tmp_path, monkeypatch, env, models):
+    ({"OLLAMA_MODEL": "base"}, ("base", "base", None)),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned"}, ("base", "tuned", None)),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "", "JUDGE_MODEL": ""}, ("base", "base", None)),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned", "JUDGE_MODEL": "judge"}, ("base", "tuned", "judge"))])
+def test_main_reads_every_model_name(tmp_path, monkeypatch, env, models):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
     monkeypatch.delenv("RECOMMEND_MODEL", raising=False)
+    monkeypatch.delenv("JUDGE_MODEL", raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     seen = []
 
-    def fake_consult(customer, question, candidates, llm, retriever=None, recommend_llm=None):
-        seen.append((llm.model, (recommend_llm or llm).model))
+    def fake_consult(customer, question, candidates, llm, retriever=None, recommend_llm=None, judge_llm=None):
+        seen.append((llm.model, (recommend_llm or llm).model, judge_llm and judge_llm.model))
         return ConsultResult(status="추천", customer_id=customer.customer_id, question=question,
                              log={"customer_id": customer.customer_id, "question": question})
 

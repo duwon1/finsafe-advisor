@@ -309,3 +309,39 @@ def test_main_run_prints_only_aggregates_and_fails_when_items_are_missing(setup,
     assert service.main(["run", "--set", "dev", "--name", "u", "--model", "rec-model"]) == 1   # 문항이 빠졌다
     out = capsys.readouterr()
     assert SECRET_Q not in out.out + out.err and out.out == ""
+
+
+# ---- 스스로 검사를 켠 측정 ----
+
+def judge_answers():
+    ok = {"checks": [{"quote": QUOTE["S-1"], "difference": "없음", "verdict": "맞음"}]}
+    lie = {"checks": [{"quote": "손실이 날 수 있습니다", "difference": "다름", "verdict": "틀림"}]}
+    return [{"needs": []}, ok, {"needs": []}, lie]
+
+
+def run_judged(setup, path, judge):
+    items, exam, conds, retriever, tmp = setup
+    shorts = {r.item_id: r for r in service.make_shortlists(items, conds, PRODUCTS, retriever, tmp / "s.jsonl", exam)}
+    llm = FakeLLM([ok_answer(), ok_answer()])
+    llm.model = "m"
+    return service.run_all(items, conds, shorts, PRODUCTS, llm, path, exam, "s", "c", lambda _: None, judge_llm=judge)
+
+
+def test_run_with_a_judge_counts_what_was_shown(setup):
+    judge = FakeLLM(judge_answers())
+    judge.model = "j"
+    rows = run_judged(setup, setup[4] / "judged.jsonl", judge)
+    assert [r.shown for r in rows] == [{"그대로": 1}, {"원문": 1}, {}] and {r.judge for r in rows} == {"j"}
+    assert service.summarize(rows)["shown"] == {"그대로": 1, "원문": 1}
+
+
+def test_run_refuses_rows_judged_by_another_model(setup):
+    judge = FakeLLM(judge_answers())
+    judge.model = "j"
+    run_judged(setup, setup[4] / "judged.jsonl", judge)
+    with pytest.raises(ScoreError):
+        run_judged(setup, setup[4] / "judged.jsonl", None)
+
+
+def test_fingerprint_covers_the_checks():
+    assert {"rules/fact_check.py", "agents/self_check.py", "agents/needs.py"} <= set(service.CODE_FILES)

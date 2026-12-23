@@ -12,6 +12,7 @@ import hashlib
 import json
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,7 +32,7 @@ from search.build import open_retriever
 from search.index import Retriever
 from search.shortlist import build_shortlist, match_count
 
-CODE_FILES = ("eval/service.py", "agents/flow.py")
+CODE_FILES = ("eval/service.py", "agents/flow.py", "agents/self_check.py", "agents/needs.py", "rules/fact_check.py")
 _sleep = time.sleep   # 테스트에서 바꿔 끼운다
 HELD = ("추가 질문", "진단 요청")   # 고객에게 되묻거나 진단을 부탁하는 상태. 추천을 시도하지 않았다
 
@@ -60,6 +61,8 @@ class ServiceRow(BaseModel):
     exam: str
     shortlist: str            # 후보 파일의 해시
     code: str
+    judge: str = ""           # 스스로 검사를 맡은 모델. 비어 있으면 규칙으로만 검사했다
+    shown: dict[str, int] = {}   # 스스로 검사가 이유를 그대로 둔 수, 원문으로 바꾼 수, 지운 수
 
 
 def code_fingerprint() -> str:
@@ -146,9 +149,10 @@ class _SavedRetriever:
 
 
 def consult_saved(item: ExamItem, saved: CondRow, product_ids: list[str], products: list[Product],
-                  recommend_llm: LLM) -> ConsultResult:
+                  recommend_llm: LLM, judge_llm: LLM | None = None) -> ConsultResult:
     result = consult(_customer(item), item.question, products, _SavedConditionsLLM(saved),
-                     retriever=_SavedRetriever(product_ids), recommend_llm=recommend_llm)  # type: ignore[arg-type]
+                     retriever=_SavedRetriever(product_ids), recommend_llm=recommend_llm,  # type: ignore[arg-type]
+                     judge_llm=judge_llm)
     shown = [e["detail"]["shortlist"] for e in result.log["entries"] if e["step"] == "후보 검색"
              and "shortlist" in e.get("detail", {})]
     if shown and shown[0] != product_ids:   # 상품 목록이 후보를 만들 때와 달라졌다
@@ -168,7 +172,8 @@ def grade(item: ExamItem, result: ConsultResult, conditions: Conditions, by_id: 
                    for r, p in zip(recs, found))
     return {"status": result.status, "picked": len(recs), "suitable": suitable, "stated": stated,
             "matched": matched, "grounded": grounded, "reasons": sum(len(r.reasons) for r in recs),
-            "removed_sentences": len(result.removed_sentences), "dropped": len(result.dropped)}
+            "removed_sentences": len(result.removed_sentences), "dropped": len(result.dropped),
+            "shown": dict(sorted(Counter(c.shown for c in result.self_checks).items()))}
 
 
 def is_success(row: ServiceRow) -> bool:
@@ -177,21 +182,25 @@ def is_success(row: ServiceRow) -> bool:
 
 def run_all(items: list[ExamItem], conditions: dict[str, CondRow], shortlists: dict[str, ShortlistRow],
             products: list[Product], recommend_llm: LLM, path: Path, exam: str, shortlist: str,
-            code: str, sleep: Callable[[float], None] = time.sleep) -> list[ServiceRow]:
+            code: str, sleep: Callable[[float], None] = time.sleep, judge_llm: LLM | None = None) -> list[ServiceRow]:
     """문항마다 상담을 돌려 파일에 덧붙인다. 끝난 문항은 건너뛴다. 서버 오류는 다시 불러 보고, 5문항 잇달아 실패하면 멈춘다."""
     _check_conditions(items, conditions)
     model = recommend_llm.model   # type: ignore[attr-defined]
+    judge = judge_llm.model if judge_llm else ""   # type: ignore[attr-defined]
     done = _load(path, ServiceRow, items, model, exam)
     for row in done.values():
         if row.shortlist != shortlist:
             raise ScoreError(f"{path.name}은 다른 후보 파일로 만든 것이라 이어 쓸 수 없습니다. 다른 이름을 쓰세요")
         if row.code != code:
             raise ScoreError(f"{path.name}은 다른 코드로 만든 것이라 이어 쓸 수 없습니다. 다른 이름을 쓰세요")
+        if row.judge != judge:
+            raise ScoreError(f"{path.name}은 다른 판단 모델로 만든 것이라 이어 쓸 수 없습니다. 다른 이름을 쓰세요")
     missing = [item.item_id for item in items if item.item_id not in shortlists or shortlists[item.item_id].exam != exam]
     if missing:
         raise ScoreError(f"이 문제 파일의 후보가 없는 문항이 {len(missing)}개 있습니다. shortlist를 다시 돌리세요")
     by_id = {p.product_id: p for p in products}
     patient = _PatientLLM(recommend_llm, sleep)  # type: ignore[arg-type]
+    patient_judge = _PatientLLM(judge_llm, sleep) if judge_llm else None  # type: ignore[arg-type]
     failures = _Failures()
     for item in items:
         if item.item_id in done:
@@ -199,13 +208,13 @@ def run_all(items: list[ExamItem], conditions: dict[str, CondRow], shortlists: d
         saved = conditions[item.item_id]
         started = time.monotonic()
         try:
-            result = consult_saved(item, saved, shortlists[item.item_id].product_ids, products, patient)
+            result = consult_saved(item, saved, shortlists[item.item_id].product_ids, products, patient, patient_judge)
         except SERVER_ERRORS as error:
             failures.add(RuntimeError(type(error).__name__))   # 오류 글에 질문이 섞이지 않게 종류만 남긴다
             continue
         failures.success()
         row = ServiceRow(item_id=item.item_id, risk_type=item.risk_type, seconds=round(time.monotonic() - started, 3),
-                         model=model, exam=exam, shortlist=shortlist, code=code,
+                         model=model, exam=exam, shortlist=shortlist, code=code, judge=judge,
                          **grade(item, result, saved.conditions, by_id))
         _append(path, row)
         done[item.item_id] = row
@@ -225,9 +234,11 @@ def summarize(rows: list[ServiceRow]) -> dict:
     picked = sum(r.picked for r in rows)
     by_status: dict[str, int] = {}
     stated: dict[str, int] = {}
+    shown: Counter[str] = Counter()
     for r in rows:
         by_status[r.status] = by_status.get(r.status, 0) + 1
         stated[str(r.stated)] = stated.get(str(r.stated), 0) + 1
+        shown.update(r.shown)
     return {
         "n": n, "success": success, "success_rate": _rate(success, n),
         "held": held, "success_rate_without_held": _rate(success, n - held),
@@ -240,6 +251,7 @@ def summarize(rows: list[ServiceRow]) -> dict:
         "mean_picked": round(picked / n, 4) if n else 0.0,
         "reasons_per_product": round(sum(r.reasons for r in rows) / picked, 4) if picked else 0.0,
         "removed_sentences": sum(r.removed_sentences for r in rows),
+        "shown": dict(sorted(shown.items())),
         "mean_seconds": round(sum(r.seconds for r in rows) / n, 3) if n else 0.0,
         "by_risk_type": {risk: {"n": sum(r.risk_type == risk for r in rows),
                                 "success": sum(is_success(r) for r in rows if r.risk_type == risk)}
@@ -271,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--set", dest="exam_set", choices=SETS, required=True)
     run.add_argument("--name", type=_name, required=True, help="점수 파일 이름표")
     run.add_argument("--model", default=None, help="상품을 고를 모델")
+    run.add_argument("--judge-model", default=None, help="추천 이유를 스스로 검사할 모델. 없으면 규칙으로만 검사한다")
     args = parser.parse_args(argv)
 
     try:
@@ -295,7 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         llm = _make_llm(args.model)
         products = load_aihub_securities(aihub_data_dir())
         rows = run_all(items, conditions, shortlists, products, llm,
-                       out / f"{args.exam_set}.service.{args.name}.jsonl", exam, shortlist, code, _sleep)
+                       out / f"{args.exam_set}.service.{args.name}.jsonl", exam, shortlist, code, _sleep,
+                       _make_llm(args.judge_model) if args.judge_model else None)
         if len(rows) < len(items):   # 일부만 낸 집계는 성공률을 부풀리므로 찍지 않는다
             raise ScoreError(f"서버 오류로 {len(items) - len(rows)}개 문항을 못 돌렸습니다. 같은 명령으로 이어 돌리세요")
     except ModelMismatch as error:

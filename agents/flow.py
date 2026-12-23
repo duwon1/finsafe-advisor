@@ -1,20 +1,30 @@
-"""위험 성향 확인 → 조건 추출 → 적합성 검사 → 추천 → 사실 검증 → 판단 기록을 잇는 LangGraph 흐름."""
+"""위험 성향 확인 → 조건 추출 → 적합성 검사 → 추천 → 사실 검증 → 판단 기록을 잇는 LangGraph 흐름.
 
+판단 모델(judge_llm)을 넘기면 사실 검증 대신 스스로 검사(agents/self_check.py)를 쓴다.
+"""
+
+from collections import Counter
+from collections.abc import Callable
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
 from agents.extractor import FOLLOW_UP_MESSAGE, condition_numbers, extract_conditions, needs_more_info
 from agents.llm import LLM, LLMOutputError
+from agents.needs import extract_needs
 from agents.recommender import recommend
+from agents.self_check import customer_context, self_check
 from app.decision_log import (
     STEP_EXTRACT,
     STEP_FACT,
+    STEP_NEEDS,
     STEP_RECOMMEND,
     STEP_RETRIEVE,
     STEP_RISK,
+    STEP_SELF_CHECK,
     STEP_SUITABILITY,
     DecisionLog,
+    LogEntry,
 )
 from core.models import (
     Conditions,
@@ -22,12 +32,14 @@ from core.models import (
     Customer,
     DroppedRecommendation,
     Exclusion,
+    NeedCheck,
     Product,
     Recommendation,
     RemovedSentence,
+    SelfCheck,
     Status,
 )
-from rules.fact_check import FACT_CHECK_BASIS, extract_numbers, fact_check
+from rules.fact_check import FACT_CHECK_BASIS, FactCheckResult, extract_numbers, fact_check
 from rules.suitability import SUITABILITY_BASIS, check_suitability
 from search.embedder import SearchError
 from search.index import Retriever
@@ -49,6 +61,7 @@ class FlowState(TypedDict, total=False):
     log: DecisionLog
     status: Status
     message: str | None
+    given_conditions: Conditions | None   # 대화가 이미 읽은 조건. 있으면 다시 읽지 않고 되묻지도 않는다
     conditions: Conditions
     allowed: list[Product]
     shortlist: list[Product]
@@ -57,6 +70,9 @@ class FlowState(TypedDict, total=False):
     kept: list[Recommendation]
     removed_sentences: list[RemovedSentence]
     dropped: list[DroppedRecommendation]
+    needs: list[str]
+    self_checks: list[SelfCheck]
+    need_checks: list[NeedCheck]
 
 
 def _dump(items) -> list[dict]:
@@ -74,7 +90,7 @@ def _model_name(llm: LLM) -> dict:
 
 
 def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K,
-                recommend_llm: LLM | None = None):
+                recommend_llm: LLM | None = None, judge_llm: LLM | None = None):
     recommend_llm = recommend_llm or llm
 
     def check_risk(state: FlowState) -> dict:
@@ -86,15 +102,16 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
         return {}
 
     def extract(state: FlowState) -> dict:
+        given = state.get("given_conditions")
         try:
-            conditions = extract_conditions(state["question"], llm)
+            conditions = given or extract_conditions(state["question"], llm)
         except LLMOutputError:
             state["log"].add(STEP_EXTRACT, "오류")
             return {"status": "오류", "message": ERROR_MESSAGE}
         dumped = conditions.model_dump()
         count = sum(v is not None for v in dumped.values())
         state["log"].add(STEP_EXTRACT, f"조건 {count}개", detail={"conditions": dumped, **_model_name(llm)})
-        if needs_more_info(conditions):
+        if given is None and needs_more_info(conditions):
             return {"conditions": conditions, "status": "추가 질문", "message": FOLLOW_UP_MESSAGE}
         return {"conditions": conditions}
 
@@ -172,11 +189,47 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
                          detail={"recommended": [r.product_id for r in selected], **_model_name(recommend_llm)})
         return {"selected": selected}
 
+    def judge(state: FlowState, products: list[Product], numbers: set[str]) -> tuple[FactCheckResult, dict]:
+        """판단 모델이 추천한 상품마다 정보를 다시 읽고 이유를 판단한다."""
+        log, question = state["log"], state["question"]
+        needs = extract_needs(question, judge_llm)
+        log.add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **_model_name(judge_llm)})
+        by_id = {p.product_id: p for p in products}
+        context = customer_context(state["customer"], question, state["conditions"])
+        result = FactCheckResult(kept=[], removed_sentences=[], dropped=[])
+        self_checks: list[SelfCheck] = []
+        need_checks: list[NeedCheck] = []
+        for rec in state["selected"]:
+            product = by_id.get(rec.product_id)
+            if product is None:
+                result.dropped.append(DroppedRecommendation(product_id=rec.product_id, reason="후보에 없는 상품"))
+                continue
+            reasons, checks, answers = self_check(product, rec.reasons, context, numbers, by_id, needs, judge_llm)
+            shown = Counter(check.shown for check in checks)
+            log.add(STEP_SELF_CHECK, ", ".join(f"{name} {shown[name]}건" for name in ("그대로", "원문", "지움")),
+                    detail={"product_id": rec.product_id, "checks": _dump(checks), "needs": _dump(answers),
+                            **_model_name(judge_llm)})
+            self_checks += checks
+            need_checks += answers
+            result.removed_sentences += [
+                RemovedSentence(product_id=c.product_id, text=c.before, reason=c.why or "")
+                for c in checks if c.shown == "지움"]
+            if reasons:
+                result.kept.append(Recommendation(product_id=rec.product_id, reasons=reasons))
+            else:
+                result.dropped.append(DroppedRecommendation(product_id=rec.product_id, reason="남은 근거 문장 없음"))
+        return result, {"needs": needs, "self_checks": self_checks, "need_checks": need_checks}
+
     def verify(state: FlowState) -> dict:
         # 고객 나이("60대")도 흐름이 추천 프롬프트에 넣은 값이라 틀린 숫자가 아니다
         numbers = (condition_numbers(state["question"], state["conditions"])
                    | set(extract_numbers(state["customer"].age)))
-        result = fact_check(state["selected"], state.get("shortlist", state["allowed"]), numbers)
+        products = state.get("shortlist", state["allowed"])
+        extra: dict = {}
+        if judge_llm is None:
+            result = fact_check(state["selected"], products, numbers)
+        else:
+            result, extra = judge(state, products, numbers)
         state["log"].add(
             STEP_FACT,
             f"통과 {len(result.kept)}건, 지운 문장 {len(result.removed_sentences)}건, "
@@ -187,7 +240,7 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
                     "dropped": _dump(result.dropped)},
         )
         update = {"kept": result.kept, "removed_sentences": result.removed_sentences,
-                  "dropped": result.dropped}
+                  "dropped": result.dropped, **extra}
         if result.kept:
             state["log"].approval = "대기"
             update.update(status="추천", message=None)
@@ -217,11 +270,19 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
 
 def consult(customer: Customer, question: str, candidates: list[Product], llm: LLM,
             retriever: Retriever | None = None, top_k: int = TOP_K,
-            recommend_llm: LLM | None = None) -> ConsultResult:
-    """llm은 조건을 읽고, recommend_llm은 상품을 고른다. 뒤의 것이 없으면 llm이 둘 다 한다."""
+            recommend_llm: LLM | None = None, judge_llm: LLM | None = None,
+            conditions: Conditions | None = None,
+            on_step: Callable[[LogEntry], None] | None = None) -> ConsultResult:
+    """llm은 조건을 읽고, recommend_llm은 상품을 고른다. 뒤의 것이 없으면 llm이 둘 다 한다.
+
+    judge_llm을 넘기면 추천 이유를 스스로 검사하고, 없으면 예전처럼 규칙으로만 검사한다.
+    conditions를 넘기면 조건을 다시 읽지 않고 되묻지 않는다. on_step은 단계가 끝날 때마다 불린다.
+    """
     log = DecisionLog(customer_id=customer.customer_id, question=question)
-    state = build_graph(llm, retriever, top_k, recommend_llm).invoke(
-        {"customer": customer, "question": question, "candidates": candidates, "log": log})
+    log._on_step = on_step
+    state = build_graph(llm, retriever, top_k, recommend_llm, judge_llm).invoke(
+        {"customer": customer, "question": question, "candidates": candidates, "log": log,
+         "given_conditions": conditions})
     return ConsultResult(
         status=state["status"],
         customer_id=customer.customer_id,
@@ -231,6 +292,9 @@ def consult(customer: Customer, question: str, candidates: list[Product], llm: L
         recommendations=state.get("kept", []),
         removed_sentences=state.get("removed_sentences", []),
         dropped=state.get("dropped", []),
+        needs=state.get("needs", []),
+        self_checks=state.get("self_checks", []),
+        need_checks=state.get("need_checks", []),
         message=state.get("message"),
         log=log.model_dump(),
     )

@@ -2,7 +2,7 @@
 
 화면에는 개수만 찍고, 문장별 결과는 파일에 남긴다.
 상품과 문장(fixtures/unseen_products.json)은 우리 코드와 지시문을 보지 않은 AI가 쓰고, 다른 AI가 정답을 모른 채 확인했다.
-dev는 지시문을 고칠 때 쓰고, test는 지시문을 정한 뒤 한 번만 잰다(설계 6장).
+dev와 old는 지시문을 고칠 때 쓴다. test는 첫 시험(불합격), final은 고친 뒤의 마지막 시험이다. 시험은 한 번씩만 잰다(설계 6장, 11장).
 """
 import argparse
 import json
@@ -36,7 +36,7 @@ class Claim(BaseModel):
     kind: str
 
 
-def load_unseen(part: Literal["dev", "test", "old"]) -> tuple[list[Product], list[Claim]]:
+def load_unseen(part: Literal["dev", "old", "test", "final"]) -> tuple[list[Product], list[Claim]]:
     """old는 예전 함정 문장이다. 규칙을 고칠 때 이미 본 것이라 연습용으로만 쓴다."""
     if part == "old":
         products, data = load_trap_data()
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="python -m eval.self_check")
-    parser.add_argument("--part", choices=("dev", "test", "old"), required=True)
+    parser.add_argument("--part", choices=("dev", "old", "test", "final"), required=True)
     parser.add_argument("--model", default=None)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)

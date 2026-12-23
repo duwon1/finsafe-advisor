@@ -83,7 +83,7 @@ class SelfCheck(BaseModel):
     why: str | None = None            # 그대로 나가지 못한 까닭
     quote: str | None = None          # after의 근거
     basis: str | None = None          # 약속하는 말을 통과시킨 근거
-    shown: Literal["그대로", "고침", "원문", "지움"]
+    shown: Literal["그대로", "원문", "지움"]   # 원문: AI 문장 대신 상품 설명의 문장을 보여 줬다
 
 
 class NeedCheck(BaseModel):

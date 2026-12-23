@@ -24,6 +24,9 @@ def format_result(result: ConsultResult, products: list[Product]) -> str:
         for reason in rec.reasons:
             lines.append(f"  - {reason.text}")
             lines.append(f'    근거: "{" ".join(reason.quote.split())}"')
+    for c in result.self_checks:
+        if c.shown == "원문":
+            lines.append(f"✎ 스스로 바꿈: {c.before} → {' '.join(c.after.split())} ({c.why})")
     for s in result.removed_sentences:
         lines.append(f"✂ 지운 문장: {s.text} ({s.reason})")
     for d in result.dropped:
@@ -50,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     llm = OllamaLLM()
     name = os.environ.get("RECOMMEND_MODEL")
     recommend_llm = OllamaLLM(model=name) if name else None
+    judge = os.environ.get("JUDGE_MODEL")   # 있으면 추천 이유를 스스로 검사한다
+    judge_llm = OllamaLLM(model=judge) if judge else None
     if args.demo:
         asks = [(d.scenario, d.question) for d in customer.demo_questions]
     else:
@@ -57,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     for scenario, question in asks:
         if scenario:
             print(f"=== {scenario}: {question}")
-        result = consult(customer, question, products, llm, retriever=retriever, recommend_llm=recommend_llm)
+        result = consult(customer, question, products, llm, retriever=retriever, recommend_llm=recommend_llm,
+                         judge_llm=judge_llm)
         print(format_result(result, products))
         DecisionLog.model_validate(result.log).save()
     return 0
