@@ -26,7 +26,7 @@ def picks(*ids):
 
 
 def checks(pid, *needs):
-    ok = {"checks": [{"quote": QUOTES[pid], "difference": "없음", "verdict": "맞음"}]}
+    ok = {"checks": [{"sentence": "s", "quote": QUOTES[pid], "difference": "없음", "verdict": "맞음"}]}
     return {**ok, "needs": [{"quote": QUOTES[pid], "answer": a} for a in needs]} if needs else ok
 
 
@@ -167,7 +167,7 @@ def test_steps_are_told_as_they_happen(make):
 
 
 def test_only_checked_sentences_reach_the_customer(make):
-    lie = {"checks": [{"quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
+    lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
     chat = make([turn("원하는 것"), FULL], [picks("F-001")], [{"needs": []}, lie])
     card = chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0]
     assert "F-001 이유예요." not in card.model_dump_json() and LOSS in card.reasons[0].text

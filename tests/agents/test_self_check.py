@@ -16,7 +16,7 @@ FAKE = "설명에 없는 지어낸 구절이다"
 
 
 def answer(verdict="맞음", quote=BOND, difference="없음"):
-    return {"quote": quote, "difference": difference, "verdict": verdict}
+    return {"sentence": "검사한 문장", "quote": quote, "difference": difference, "verdict": verdict}
 
 
 WRONG = answer("틀림", LOSS, "손실이 날 수 있다는 내용과 다름")
@@ -90,6 +90,14 @@ def test_unreadable_answer_falls_back_to_the_original_text():
     assert [r.text for r in kept] == [FIRST]
     assert {(c.shown, c.verdict, c.why) for c in checks} == {("원문", None, "판단 모델의 답을 읽지 못함")}
     assert [(n.need, n.answer) for n in needs] == [("원금 보장", "정보에 없음")]
+
+
+def test_judge_copies_the_sentence_before_judging_it():
+    """세 문장을 한 번에 물으니 답이 서로 바뀌었다. 무엇을 판단하는지 먼저 쓰게 한다."""
+    llm = FakeLLM([{"checks": [answer()]}])
+    self_check(FUND, [GOOD], "", set(), [], [], llm)
+    [schema] = [d for name, d in llm.calls[0]["schema"].model_json_schema()["$defs"].items() if "Reason" in name]
+    assert list(schema["properties"]) == ["sentence", "quote", "difference", "verdict"]
 
 
 def test_wrong_number_of_answers_is_unreadable():

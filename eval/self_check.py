@@ -74,8 +74,8 @@ def measure_code(products: list[Product], claims: list[Claim]) -> dict:
     return summarize(claims, passed)
 
 
-def groups(claims: list[Claim]) -> list[list[int]]:
-    """같은 상품의 문장을 정해진 순서로 섞어 세 개씩 묶는다."""
+def groups(claims: list[Claim], size: int = GROUP) -> list[list[int]]:
+    """같은 상품의 문장을 정해진 순서로 섞어 size개씩 묶는다."""
     by_product: dict[str, list[int]] = {}
     for i, claim in enumerate(claims):
         by_product.setdefault(claim.product_id, []).append(i)
@@ -83,14 +83,14 @@ def groups(claims: list[Claim]) -> list[list[int]]:
     made = []
     for ids in by_product.values():
         rng.shuffle(ids)
-        made += [ids[start:start + GROUP] for start in range(0, len(ids), GROUP)]
+        made += [ids[start:start + size] for start in range(0, len(ids), size)]
     return made
 
 
-def measure_ai(products: list[Product], claims: list[Claim], llm: LLM) -> tuple[dict, list[dict]]:
+def measure_ai(products: list[Product], claims: list[Claim], llm: LLM, size: int = GROUP) -> tuple[dict, list[dict]]:
     by_id = {p.product_id: p for p in products}
     checks = {}
-    for ids in groups(claims):
+    for ids in groups(claims, size):
         product = by_id[claims[ids[0]].product_id]
         reasons = [Reason(text=claims[i].text, quote=claims[i].quote) for i in ids]
         checks.update(zip(ids, self_check(product, reasons, CONTEXT, set(), [], [], llm)[1]))
@@ -108,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.self_check")
     parser.add_argument("--part", choices=("dev", "old", "test", "final"), required=True)
     parser.add_argument("--model", default=None)
+    parser.add_argument("--group", type=int, default=GROUP, help="한 번에 묻는 문장 수")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.out.exists():
@@ -116,9 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     products, claims = load_unseen(args.part)
     llm = OllamaLLM(model=args.model)
     started = time.monotonic()
-    summary, rows = measure_ai(products, claims, llm)
+    summary, rows = measure_ai(products, claims, llm, args.group)
     args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"part": args.part, "model": llm.model, "code_only": measure_code(products, claims),
+    print(json.dumps({"part": args.part, "model": llm.model, "group": args.group, "code_only": measure_code(products, claims),
                       "ai": summary, "seconds": round(time.monotonic() - started, 1)}, ensure_ascii=False))
     return 0
 

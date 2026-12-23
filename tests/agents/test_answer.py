@@ -7,7 +7,7 @@ LOSS = "투자원금의 손실이 발생할 수 있다"
 
 
 def ask(product, draft, *checked):
-    llm, judge = FakeLLM([draft]), FakeLLM([{"checks": [c]} for c in checked])
+    llm, judge = FakeLLM([draft]), FakeLLM([{"checks": [{"sentence": "s", **c}]} for c in checked])
     return answer_question("중간에 빼면 수수료 있나요?", product, "", llm, judge), llm, judge
 
 

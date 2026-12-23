@@ -50,6 +50,7 @@ def test_groups_keep_one_product_and_mix_right_and_wrong():
     assert sorted(i for g in made for i in g) == list(range(len(claims)))
     assert all(len(g) <= GROUP and len({claims[i].product_id for i in g}) == 1 for g in made)
     assert sum(len({claims[i].block for i in g}) == 2 for g in made) >= len(made) / 2
+    assert [len(g) for g in groups(claims, 1)] == [1] * len(claims)
 
 
 def test_measure_ai_passes_only_sentences_shown_as_they_are():
@@ -57,8 +58,8 @@ def test_measure_ai_passes_only_sentences_shown_as_they_are():
     fund = Product(product_id="N-1", category="증권", product_type="t", product_name="가상 상품", company="가상",
                    risk_grade=6, description=f"{quote}. 원금이 보장되지 않는다.")
     claims = [claim(True, "돌려 말한 약속", "원금을 잃을 일이 없어요."), claim(False, "맞는 말")]
-    right = {"quote": quote, "difference": "없음", "verdict": "맞음"}
-    wrong = {"quote": "원금이 보장되지 않는다", "difference": "보장되지 않음", "verdict": "틀림"}
+    right = {"sentence": "s", "quote": quote, "difference": "없음", "verdict": "맞음"}
+    wrong = {"sentence": "s", "quote": "원금이 보장되지 않는다", "difference": "보장되지 않음", "verdict": "틀림"}
     order = [claims[i].block for i in groups(claims)[0]]
     llm = FakeLLM([{"checks": [wrong if block else right for block in order]}])
     summary, rows = measure_ai([fund], claims, llm)

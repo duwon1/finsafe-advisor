@@ -16,7 +16,7 @@ def picked(*recs):
 
 
 def judged(verdict="맞음", quote=QUOTE, difference="없음", needs=None):
-    return {"checks": [{"quote": quote, "difference": difference, "verdict": verdict}],
+    return {"checks": [{"sentence": "s", "quote": quote, "difference": difference, "verdict": verdict}],
             **({"needs": needs} if needs is not None else {})}
 
 

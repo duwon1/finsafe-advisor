@@ -314,8 +314,8 @@ def test_main_run_prints_only_aggregates_and_fails_when_items_are_missing(setup,
 # ---- 스스로 검사를 켠 측정 ----
 
 def judge_answers():
-    ok = {"checks": [{"quote": QUOTE["S-1"], "difference": "없음", "verdict": "맞음"}]}
-    lie = {"checks": [{"quote": "손실이 날 수 있습니다", "difference": "다름", "verdict": "틀림"}]}
+    ok = {"checks": [{"sentence": "s", "quote": QUOTE["S-1"], "difference": "없음", "verdict": "맞음"}]}
+    lie = {"checks": [{"sentence": "s", "quote": "손실이 날 수 있습니다", "difference": "다름", "verdict": "틀림"}]}
     return [{"needs": []}, ok, {"needs": []}, lie]
 
 

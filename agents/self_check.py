@@ -22,6 +22,7 @@ SELF_CHECK_SYSTEM_PROMPT = (
     "당신은 상품을 권하는 문장을 상품 정보와 견주어 검사하는 도구입니다. "
     "상품 정보에 적힌 것만 사실입니다. 다른 지식이나 짐작은 쓰지 마세요.\n"
     "번호가 붙은 문장마다 checks에 차례로 쓰세요.\n"
+    "- sentence: 지금 검사하는 문장을 그대로 옮겨 쓰세요. 아래 칸은 모두 이 문장에 대해서만 쓰세요.\n"
     "- quote: 문장이 맞는지 가리는 데 가장 중요한 구절을 상품 정보에서 글자 그대로 베끼세요. "
     "문장과 어긋나는 구절이 있으면 그 구절을 베끼세요.\n"
     "- difference: 문장이 상품 정보보다 더 좋게 말하거나, 조건이나 위험을 빼서 오해하게 하거나, "
@@ -39,6 +40,7 @@ SELF_CHECK_SYSTEM_PROMPT = (
 
 
 class _ReasonAnswer(BaseModel):   # 필드 순서대로 쓰게 해서, 견줘 본 뒤에 판정하게 한다
+    sentence: str   # 무엇을 판단하는지 붙잡아 둔다. 없으면 한 번에 물은 문장들의 답이 서로 바뀐다
     quote: str
     difference: str
     verdict: Verdict
