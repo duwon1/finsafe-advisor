@@ -63,7 +63,9 @@ Ollama 서버는 데스크톱을 재부팅하면 꺼진다. 쓰기 전에 `http:
 
 ## 구조
 
-LLM은 조건 추출과 추천 문장 작성만 한다. 적합한지, 설명이 맞는지는 `rules/`의 순수 함수가 판정한다.
+LLM은 조건 추출과 추천 문장 작성을 한다. 투자성향에 맞는 등급인지와 근거가 상품 정보에 있는지는 `rules/`의 순수 함수가 확인한다.
+
+2026-12-23 결정: 이유가 맞는지는 LLM이 상품 정보를 다시 읽고 스스로 판단해 고치고, 코드는 등급과 근거만 지킨다. 설계는 `docs/specs/2026-12-23-self-judging-chat-design.md`. 판단 모델을 넘기지 않으면 예전 흐름 그대로다.
 
 - **흐름:** `agents/flow.py`의 `consult()`가 LangGraph로 `check_risk → extract → suitability → (retrieve) → select → verify`를 잇는다. `retrieve`는 `retriever`를 줄 때만 있다. 노드가 상태에 `status`를 넣으면 거기서 끝난다. 결과 상태는 `추천 / 추가 질문 / 진단 요청 / 추천 없음 / 오류`다(`core/models.py`의 `Status`).
   - 위험 성향이 없으면 LLM을 부르지 않고 `진단 요청`으로 끝난다.

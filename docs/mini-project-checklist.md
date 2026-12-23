@@ -142,10 +142,14 @@
   - 위 다섯 개는 기능별 브랜치 대신 계획서 1/3의 `feat/core-pipeline` 한 브랜치로 만들었다(PR #2, 2026-12-21 병합). LangGraph 흐름 연결과 실행 명령(`python -m agents.run`) 포함
   - 금지 표현 검사의 회귀 수정은 `fix/banned-negation`(PR #3, 2026-12-21 병합). 남은 한계: `docs/process/2026-12-21-banned-expression-limits.md`
   - 2026-12-21 데스크톱의 실제 모델과 실제 상품 8,000개로 돌려 봤다. 여기서 나온 문제는 2026-12-22에 고쳤다(`docs/process/2026-12-22-condition-search-and-exam.md`)
-- [x] 검사기 정확도: 함정 문장 38개 (2026-12-22 밤, `docs/process/2026-12-23-checker-accuracy.md`). 돌려 말한 단정 표현을 놓치는 것을 어떻게 할지는 정해야 한다
+- [x] 검사기 정확도: 함정 문장 38개 (2026-12-22 밤, `docs/process/2026-12-23-checker-accuracy.md`). 돌려 말한 단정 표현을 놓치는 것은 `feat/self-judge`에서 다룬다
 - [ ] `feat/metrics`: 지표 계산 (F1 두 가지, 위반률, 틀린 설명률, 근거 연결률, 보류율, 치우침, 집중도)
 - [ ] `feat/baseline-aihub`: 기준선 B (AI Hub 파인튜닝 모델) 설치와 평가
-- [ ] `feat/ui`: 상담 화면과 고객 승인 단계 (Gradio)
+- [ ] `feat/self-judge`: AI가 상품 정보를 다시 읽고 자기 말을 판단하고 고친다. 코드는 등급과 근거만 지킨다 (작성자 결정 2026-12-23, `docs/specs/2026-12-23-self-judging-chat-design.md`)
+  - [ ] 처음 보는 상품 시험 문장 고정 (다른 AI가 쓰고 또 다른 AI가 정답 확인)
+  - [ ] 스스로 검사 만들기, 시험 48문장으로 합격 판정
+  - [ ] 전체 서비스에서 끈 것과 켠 것 비교
+- [ ] `feat/ui`: 고객 대화 화면, 검사 과정, 직원 확인, 새 상품 넣기 (Gradio)
 - [ ] [추가] 작업별 리뷰 기록을 지워지기 전에 `docs/process/`로 옮겨 커밋
   - 금지 표현 검사의 알려진 한계만 옮겼다. 계획서 1/3의 작업별 리뷰 요약은 아직 안 옮겼다
 - [ ] [추가] 실제 데이터로 테스트 세트 최종 평가 (작성자가 PC에서 직접, 12/27)
