@@ -1,0 +1,190 @@
+"""고객과 주고받는 상담 대화의 상태와 규칙(설계 5장). 화면(app/ui.py)은 이것을 그리기만 한다.
+
+AI가 만든 말은 스스로 검사를 거친 것만 Message에 담는다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
+"""
+from collections.abc import Callable
+from typing import Literal
+
+from pydantic import BaseModel
+
+from agents.answer import answer_question
+from agents.extractor import extract_conditions
+from agents.flow import consult
+from agents.llm import LLM, LLMOutputError
+from agents.needs import missing_needs
+from agents.self_check import customer_context
+from agents.turn import read_turn
+from app.decision_log import DecisionLog, LogEntry
+from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
+
+STEP_CHOICE = "고객 선택"
+STEP_ANSWER = "질문에 답하기"
+STEP_STAFF = "직원 확인"
+
+MAX_QUESTIONS = 2
+QUESTIONS = {   # 물을 차례대로. 키는 Conditions의 칸
+    "period_months": "얼마 동안 넣어 두실 생각이세요?",
+    "amount_won": "얼마 정도를 넣으실 생각이세요?",
+    "purpose": "어디에 쓰실 돈인지 알려 주시겠어요?",
+}
+GREETING = "안녕하세요. 어떤 금융상품을 찾으세요? 기간이나 금액, 바라는 점을 편하게 말씀해 주세요."
+RECOMMEND = "이 상품을 권해 드려요. 이유와 근거를 확인해 보세요."
+GUIDE = "저는 금융상품 상담만 도와드릴 수 있어요. 찾는 상품이나 추천받은 상품에 대해 말씀해 주세요."
+TRY_AGAIN = "말씀을 제대로 이해하지 못했어요. 조금 다르게 말씀해 주시겠어요?"
+NOTHING_SHOWN = "아직 추천해 드린 상품이 없어요. 어떤 상품을 찾으시는지 먼저 말씀해 주세요."
+WHICH_PRODUCT = "추천해 드린 상품 가운데 몇 번째 상품을 말씀하시는 건가요?"
+NO_THANKS = "알겠습니다. 바라는 점을 다르게 말씀해 주시면 다시 찾아볼게요."
+WAITING = "직원이 확인하고 있어요. 잠시만 기다려 주세요."
+DONE = "직원이 확인했어요. 상담은 여기까지예요. 실제 가입은 이 시연에 들어 있지 않아요."
+
+
+class Card(BaseModel):
+    """추천한 상품 하나. 고객에게 보이는 것만 담는다."""
+    product_id: str
+    name: str
+    grade: str
+    reasons: list[Reason]
+    needs: list[NeedCheck] = []
+
+
+class Message(BaseModel):
+    role: Literal["고객", "AI", "직원"]
+    text: str
+    quote: str | None = None
+    cards: list[Card] = []
+
+
+class Chat:
+    def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM):
+        self.customer = customer
+        self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
+        self.llm, self.recommend_llm, self.judge_llm = llm, recommend_llm, judge_llm
+        self.messages: list[Message] = [Message(role="AI", text=GREETING)]
+        self.phase: Literal["대화", "보여 줄까요", "직원 확인", "끝"] = "대화"
+        self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
+        self.asked: list[str] = []         # 이미 물은 칸
+        self.shown: list[Card] = []        # 고객에게 보여 준 추천
+        self.offered: list[Card] = []      # 요구에 맞지 않아, 보여 줄지 먼저 물은 추천
+        self.result: ConsultResult | None = None
+        self.log: DecisionLog | None = None
+
+    def add_product(self, product: Product) -> None:
+        if any(p.product_id == product.product_id for p in self.products):
+            raise ValueError(f"이미 있는 상품 번호입니다: {product.product_id}")
+        self.products.append(product)
+
+    def say(self, text: str, on_step: Callable[[LogEntry], None] | None = None) -> list[Message]:
+        """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다."""
+        last = self.messages[-1].text
+        self.messages.append(Message(role="고객", text=text))
+        if self.phase == "끝":
+            return self._reply(DONE)
+        if self.phase == "직원 확인":
+            return self._reply(WAITING)
+        if self.customer.risk_type is None:
+            return self._recommend(text, Conditions(), on_step)
+        turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
+        if self.phase == "보여 줄까요" and turn.kind in ("좋아요", "그냥 추천"):
+            return self._show(self.offered)
+        if turn.kind == "싫어요":
+            self.phase, self.offered = "대화", []
+            return self._reply(NO_THANKS)
+        if turn.kind == "그 밖" or turn.kind == "좋아요":
+            return self._reply(GUIDE)
+        if turn.kind in ("상품 질문", "고름"):
+            if not self.shown:
+                return self._reply(NOTHING_SHOWN)
+            number = turn.product_number or (1 if len(self.shown) == 1 else None)
+            if number is None:
+                return self._reply(WHICH_PRODUCT)
+            card = self.shown[number - 1]
+            return self.choose(card.product_id) if turn.kind == "고름" else self._answer(text, card, on_step)
+        return self._wish(text, turn.kind == "그냥 추천", on_step)
+
+    def choose(self, product_id: str) -> list[Message]:
+        card = next((card for card in self.shown if card.product_id == product_id), None)
+        if card is None or self.phase in ("직원 확인", "끝"):
+            raise ValueError("지금 고를 수 있는 상품이 아닙니다")
+        self.log.add(STEP_CHOICE, card.name, detail={"product_id": product_id})
+        self.log.record_approval(True)
+        self.phase = "직원 확인"
+        return self._reply(f"{card.name}을(를) 고르셨어요. 직원 확인을 기다립니다.")
+
+    def staff(self, approve: bool, reason: str = "") -> list[Message]:
+        if self.phase != "직원 확인":
+            raise ValueError("직원이 확인할 선택이 없습니다")
+        self.log.add(STEP_STAFF, "확인" if approve else "돌려보냄", detail={"reason": reason})
+        self.log.save()
+        self.phase = "끝" if approve else "대화"
+        if approve:
+            return self._reply(DONE)
+        why = f" 까닭: {reason}" if reason else ""
+        return self._reply(f"직원이 돌려보냈어요.{why} 바라는 점을 다시 말씀해 주시면 다른 상품을 찾아볼게요.", role="직원")
+
+    # ---- 안에서 쓰는 것 ----
+
+    def _reply(self, text: str, role: Literal["AI", "직원"] = "AI", **extra) -> list[Message]:
+        self.messages.append(Message(role=role, text=text, **extra))
+        return self.messages[-1:]
+
+    def _wish(self, text: str, hurry: bool, on_step) -> list[Message]:
+        self.wishes.append(text)
+        question = "\n".join(self.wishes)
+        try:
+            conditions = extract_conditions(question, self.llm)
+        except LLMOutputError:
+            self.wishes.pop()
+            return self._reply(TRY_AGAIN)
+        if not hurry and len(self.asked) < MAX_QUESTIONS:
+            field = next((f for f in QUESTIONS if f not in self.asked and getattr(conditions, f) is None), None)
+            if field:
+                self.asked.append(field)
+                return self._reply(QUESTIONS[field])
+        return self._recommend(question, conditions, on_step)
+
+    def _recommend(self, question: str, conditions: Conditions, on_step) -> list[Message]:
+        result = consult(self.customer, question, self.products, self.llm, recommend_llm=self.recommend_llm,
+                         judge_llm=self.judge_llm, conditions=conditions, on_step=on_step)
+        self.result, self.log = result, DecisionLog.model_validate(result.log)
+        self.shown, self.offered, self.phase = [], [], "대화"
+        if result.status != "추천":
+            return self._reply(result.message)
+        cards = [self._card(rec.product_id, rec.reasons) for rec in result.recommendations]
+        missing = missing_needs(result)
+        if missing:
+            self.offered, self.phase = cards, "보여 줄까요"
+            names = ", ".join(f"'{need}'" for need in missing)
+            return self._reply(f"말씀하신 {names}에 맞는 상품은 지금 권할 수 있는 상품 중에 없어요. "
+                               "꼭 필요하시면 다른 상품은 맞지 않을 수 있어요. 그래도 보여 드릴까요?")
+        return self._show(cards)
+
+    def _show(self, cards: list[Card]) -> list[Message]:
+        self.shown, self.offered, self.phase = cards, [], "대화"
+        return self._reply(self._refused_kind() + RECOMMEND, cards=cards)
+
+    def _refused_kind(self) -> str:
+        """고객이 말한 종류가 투자성향 때문에 모두 빠졌으면 그렇다고 먼저 말한다."""
+        kind = self.result.conditions.product_type if self.result.conditions else None
+        ids = {p.product_id for p in self.products if p.product_type == kind}
+        excluded = {e.product_id for e in self.result.exclusions}
+        if not ids or not ids <= excluded:
+            return ""
+        return (f"말씀하신 {kind} 상품은 고객님의 투자성향({self.customer.risk_type})보다 위험해서 권해 드릴 수 없어요. "
+                "대신 성향에 맞는 상품을 찾았어요. ")
+
+    def _card(self, product_id: str, reasons: list[Reason]) -> Card:
+        product = next(p for p in self.products if p.product_id == product_id)
+        grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
+        return Card(product_id=product_id, name=product.product_name, grade=grade, reasons=reasons,
+                    needs=[n for n in self.result.need_checks if n.product_id == product_id])
+
+    def _answer(self, text: str, card: Card, on_step) -> list[Message]:
+        product = next(p for p in self.products if p.product_id == card.product_id)
+        context = customer_context(self.customer, "\n".join(self.wishes), self.result.conditions)
+        answer = answer_question(text, product, context, self.llm, self.judge_llm)
+        self.log._on_step = on_step
+        self.log.add(STEP_ANSWER, answer.check.shown if answer.check else "정보에 없음",
+                     detail={"product_id": card.product_id, "question": text,
+                             "checks": [answer.check.model_dump()] if answer.check else []})
+        self.log._on_step = None
+        return self._reply(answer.text, quote=answer.quote)
