@@ -3,6 +3,7 @@
 AI가 만든 말은 스스로 검사를 거친 것만 Message에 담는다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
 import os
+import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -45,6 +46,14 @@ NOTHING_SHOWN = "아직 추천해 드린 상품이 없어요. 어떤 상품을 �
 WHICH_PRODUCT = "추천해 드린 상품 가운데 몇 번째 상품을 말씀하시는 건가요?"
 NO_THANKS = "알겠습니다. 바라는 점을 다르게 말씀해 주시면 다시 찾아볼게요."
 CHOSEN = "선택을 기록했어요. 이 서비스는 추천까지만 하고, 실제 가입은 하지 않아요."
+
+
+_UNIT_GAP_RE = re.compile(r"(?<=\d) (?=(?:년|개월|주|일|인당|명|등급|천만|만|억|천|원|배|회|%))")
+
+
+def tidy(text: str) -> str:
+    """모델은 "3 년"처럼 숫자와 단위를 띄어 쓴다. 붙여서 보여 준다."""
+    return _UNIT_GAP_RE.sub("", text)
 
 
 class Card(BaseModel):
@@ -128,6 +137,8 @@ class Chat:
         turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
         if self.phase == "보여 줄까요" and turn.kind in ("좋아요", "그냥 추천"):
             return self._show(self.offered)
+        if turn.kind == "싫어요" and self._new_wish(text):   # "아니요, 1년만 할게요"처럼 거절하면서 새로 바라는 것을 말한다
+            turn.kind = "원하는 것"
         if turn.kind == "싫어요":
             self.phase, self.offered = "대화", []
             return self._reply(NO_THANKS)
@@ -141,7 +152,7 @@ class Chat:
                 return self._reply(WHICH_PRODUCT)
             card = self.shown[number - 1]
             return self.choose(card.product_id) if turn.kind == "고름" else self._answer(text, card, on_step)
-        return self._wish(text, turn.kind == "그냥 추천", on_step)
+        return self._wish(text, turn.kind == "그냥 추천" and bool(self.asked), on_step)   # 묻기도 전에 "하나 추천해 줘"라고 한 것은 그냥 추천이 아니다
 
     def choose(self, product_id: str) -> list[Message]:
         card = next((card for card in self.shown if card.product_id == product_id), None)
@@ -173,6 +184,18 @@ class Chat:
         self.messages.append(Message(role="AI", text=text, **extra))
         return self.messages[-1:]
 
+    def _new_wish(self, text: str) -> bool:
+        try:
+            return any(value is not None for value in extract_conditions(text, self.llm).model_dump().values())
+        except LLMOutputError:
+            return False
+
+    def _candidates(self, question: str) -> list[Product]:
+        """등급도 원금 보장도 없는 보험은 아플 때를 위한 상품이지 돈을 맡겨 불리는 상품이 아니다. 보험을 말한 고객에게만 권한다."""
+        if "보험" in question:
+            return self.products
+        return [p for p in self.products if p.category != "보험" or p.risk_grade is not None or p.principal_protected]
+
     def _wish(self, text: str, hurry: bool, on_step) -> list[Message]:
         self.wishes.append(text)
         question = "\n".join(self.wishes)
@@ -189,7 +212,7 @@ class Chat:
         return self._recommend(question, conditions, on_step)
 
     def _recommend(self, question: str, conditions: Conditions, on_step) -> list[Message]:
-        result = consult(self.customer, question, self.products, self.llm, recommend_llm=self.recommend_llm,
+        result = consult(self.customer, question, self._candidates(question), self.llm, recommend_llm=self.recommend_llm,
                          judge_llm=self.judge_llm, conditions=conditions, on_step=on_step)
         self.result, self.log = result, DecisionLog.model_validate(result.log)
         self.log.save()
@@ -222,7 +245,8 @@ class Chat:
     def _card(self, product_id: str, reasons: list[Reason]) -> Card:
         product = next(p for p in self.products if p.product_id == product_id)
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
-        return Card(product_id=product_id, name=product.product_name, grade=grade, reasons=reasons,
+        return Card(product_id=product_id, name=product.product_name, grade=grade,
+                    reasons=[Reason(text=tidy(r.text), quote=r.quote) for r in reasons],
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
     def _answer(self, text: str, card: Card, on_step) -> list[Message]:
@@ -235,4 +259,4 @@ class Chat:
                              "checks": [answer.check.model_dump()] if answer.check else []})
         self.log._on_step = None
         self.log.save()
-        return self._reply(answer.text, quote=answer.quote)
+        return self._reply(tidy(answer.text), quote=answer.quote)

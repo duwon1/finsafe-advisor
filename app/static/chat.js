@@ -19,7 +19,15 @@ const down = () => { scroll.scrollTop = scroll.scrollHeight; };
 const notice = (words, problem) => { const n = el('p', 'notice' + (problem ? ' problem' : ''), words); if (problem) n.setAttribute('role', 'alert'); log.append(n); down(); return n; };
 
 // ---- 그리기 ----
-const source = words => el('q', 'source', words);
+const LONG = 130;   // 이보다 긴 원문은 몇 줄만 보여 준다
+function source(words) {
+  const q = el('q', 'source', words);
+  if (words.length <= LONG) return q;
+  const more = el('button', 'more', '모두 보기');
+  more.type = 'button'; q.classList.add('cut');
+  more.onclick = () => { q.classList.remove('cut'); more.remove(); };
+  return el('div', '', q, more);
+}
 function reasons(card) {
   return el('ul', 'reasons', ...card.reasons.map(r => r.text.includes(r.quote)   // AI의 말이 아니라 상품 설명의 문장이다
     ? el('li', '', el('small', '', '상품 설명에 적힌 말'), source(r.text)) : el('li', '', r.text, source(r.quote))));
@@ -154,4 +162,4 @@ $('name').textContent = me.label;
 $('risk').textContent = `투자성향: ${me.risk_type}`;
 await load();
 text.focus();
-if (log.classList.contains('first')) import('/static/stage.js').then(({ stage }) => stage($('stage'), 'chat', true));
+if (log.classList.contains('first') && innerWidth > 820) import('/static/stage.js').then(({ stage }) => stage($('stage'), 'chat', true));

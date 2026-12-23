@@ -4,12 +4,12 @@ import { glass } from './glass.js';
 // 유리의 각도, 자리, 빛. light는 [옮김x, 옮김y, 뒤쪽 빛, 위옆 빛]. shade는 글자가 놓이는 쪽을 어둡게 한다
 const POSES = {
   hero: { rot: [-.62, .5, .32], pos: [2.7, 1.5, .9], zoom: 1.5, light: [.35, 0, 1, 1], exp: 2.1, shade: 0 },
-  ask: { rot: [-.25, .75, .62], pos: [3.0, 2.2, .9], zoom: 1.5, light: [.1, .1, 1.1, 1.1], exp: 2.0, shade: 0 },
+  ask: { rot: [-.5, .3, .1], pos: [2.9, 1.3, 1.1], zoom: 1.5, light: [.1, 0, 1, 1], exp: 1.9, shade: 0 },
   out: { rot: [.55, -.75, -.38], pos: [2.8, .55, 1.4], zoom: 1.4, light: [-1.5, .2, .5, .12], exp: 1.5, shade: 1 },
   lit: { rot: [.55, -.75, -.38], pos: [2.8, .55, 1.4], zoom: 1.4, light: [.3, .4, 1.5, 1.2], exp: 2.1, shade: 1 },
   how: { rot: [-.3, .9, .7], pos: [2.4, 2.2, .4], zoom: 1.5, light: [.2, 0, .7, .8], exp: 1.3, shade: 1 },
   gate: { rot: [.55, -.75, -.38], pos: [2.5, .3, 1.2], zoom: 1.4, light: [-.4, .2, 1, 1.2], exp: 2.0, shade: 1 },
-  chat: { rot: [-.62, .5, .32], pos: [2.6, 2.3, .8], zoom: 1.5, light: [.3, 0, 1, 1], exp: 1.5, shade: 0 },
+  chat: { rot: [-.62, .5, .32], pos: [2.7, 1.7, .9], zoom: 1.5, light: [.3, 0, 1, 1], exp: 1.5, shade: 0 },
 };
 const SHADES = ['radial-gradient(95% 95% at 0% 100%,#000 34%,#0000 74%)', 'linear-gradient(90deg,#000 26%,#0000 74%)'];
 const mix = (a, b, k) => Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * k) : a + (b - a) * k;

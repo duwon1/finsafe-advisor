@@ -85,7 +85,7 @@ def test_tells_first_when_no_product_meets_a_need(make):
 
 
 def test_no_thanks_after_a_missing_need(make):
-    chat = make([turn("원하는 것"), FULL, turn("싫어요")], [picks("F-001")], [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음")])
+    chat = make([turn("원하는 것"), FULL, turn("싫어요"), conditions()], [picks("F-001")], [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음")])
     chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")
     assert chat.say("그럼 됐어요")[-1].text == c.NO_THANKS and chat.shown == []
 
@@ -217,3 +217,42 @@ def test_suggested_replies_follow_the_talk(make):
 
 def test_nothing_is_suggested_without_a_diagnosis(make):
     assert make(customer="C-D").suggestions() == []
+
+
+# ---- 실제 모델과 대화해 보고 찾은 것 (2026-12-23) ----
+
+def test_refusal_that_names_a_new_wish_is_a_wish(make):
+    """모델이 "아니요 그거 말고 채권형으로"를 거절로 읽어도, 새로 바라는 것이 있으면 다시 찾는다."""
+    chat = recommended(make, [turn("싫어요"), conditions(kind="채권형"), conditions("노후 자금", 36, 30000000, "채권형")],
+                       [picks("F-002")], [{"needs": []}, checks("F-002")])
+    assert [card.product_id for card in chat.say("아니요 그거 말고 채권형으로 보여 주세요")[-1].cards] == ["F-002"]
+    assert chat.result.conditions.product_type == "채권형"
+
+
+def test_first_words_are_asked_back_even_if_read_as_just_recommend(make):
+    chat = make([turn("그냥 추천"), conditions()])
+    assert chat.say("괜찮은 펀드 하나 추천해 주세요")[-1].text == c.QUESTIONS["period_months"]
+
+
+def test_protection_insurance_is_not_offered_for_money_to_grow(make):
+    """건강보험은 돈을 맡겨 불리는 상품이 아니다. 고객이 보험을 말할 때만 후보에 넣는다."""
+    chat = make([turn("원하는 것"), FULL, turn("원하는 것"), FULL], [picks("F-001"), picks("F-001")],
+                [{"needs": []}, checks("F-001"), {"needs": []}, checks("F-001")])
+    chat.add_product(Product(product_id="S-1", category="보험", product_type="저축보험", product_name="가상 저축보험", company="",
+                             principal_protected=True, description="만기에 낸 보험료를 모두 돌려준다."))
+    chat.say("노후 자금 3천만 원 3년이요")
+    offered = chat.recommend_llm.calls[-1]["user"]
+    assert "가상 새봄 든든 건강보험" not in offered and "가상 저축보험" in offered
+    chat.say("건강 보험도 같이 볼게요")
+    assert "가상 새봄 든든 건강보험" in chat.recommend_llm.calls[-1]["user"]
+
+
+def test_reasons_are_shown_tidy(make):
+    chat = make([turn("원하는 것"), FULL], [{"recommendations": [{"product_id": "F-001", "reasons": [{"text": "환매수수료가 없고 6 등급이에요.", "quote": FEE}]}]}],
+                [{"needs": []}, checks("F-001")])
+    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "환매수수료가 없고 6등급이에요."
+
+
+@pytest.mark.parametrize("raw, tidy", [("3 년이라는 5 천만 원", "3년이라는 5천만 원"), ("1 인당 1 억 원", "1인당 1억 원"), ("0.22 %예요", "0.22%예요"), ("코스피 200 지수", "코스피 200 지수")])
+def test_tidy(raw, tidy):
+    assert c.tidy(raw) == tidy

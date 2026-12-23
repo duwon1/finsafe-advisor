@@ -126,3 +126,13 @@ def test_prompt_names_no_product_kind_or_promise():
     """예로 들면 처음 보는 상품을 스스로 판단하는지 잴 수 없다(설계 4장)."""
     for word in ("보장", "예금", "펀드", "채권", "보험", "손실", "이자", "수익"):
         assert word not in SELF_CHECK_SYSTEM_PROMPT
+
+
+def test_need_may_be_grounded_on_a_field_of_the_product_card():
+    """상품 정보의 "원금 보장 여부" 칸도 사실이다. 다만 칸 전체를 그대로 베낀 것만 믿는다."""
+    deposit = FUND.model_copy(update={"principal_protected": True})
+    given = lambda quote: {"checks": [WRONG], "needs": [{"quote": quote, "answer": "맞음"}]}  # noqa: E731
+    met = run([LIE], given("원금 보장 여부: 보장"), needs=["원금 보장"], product=deposit)[2][0]
+    assert (met.answer, met.quote) == ("맞음", "원금 보장 여부: 보장")
+    cut = run([LIE], given("원금 보장 여부: 보장"), needs=["원금 보장"])[2][0]   # 이 상품의 칸은 "보장 아님"이다
+    assert (cut.answer, cut.quote) == ("정보에 없음", None)

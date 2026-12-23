@@ -109,9 +109,9 @@ def _whole_sentence(source: str, description: str) -> str:
 def _check_needs(product: Product, needs: list[str], answers: list[_NeedAnswer] | None) -> list[NeedCheck]:
     if answers is None:
         return [NeedCheck(product_id=product.product_id, need=need, answer="정보에 없음") for need in needs]
-    result = []
+    result, fields = [], product_card(product).splitlines()
     for need, given in zip(needs, answers):
-        quote = _real_quote(given.quote, product)
+        quote = _real_quote(given.quote, product) or next((line for line in fields if line == given.quote.strip()), None)   # 정보의 칸 하나를 통째로 댄 것도 근거다
         answer = "정보에 없음" if given.answer == "맞음" and quote is None else given.answer   # 근거 없는 "맞음"은 믿지 않는다
         result.append(NeedCheck(product_id=product.product_id, need=need, answer=answer, quote=quote))
     return result

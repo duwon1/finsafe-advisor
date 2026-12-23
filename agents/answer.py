@@ -6,7 +6,7 @@ from agents.self_check import product_card, self_check
 from core.models import Product, Reason, SelfCheck
 from rules.fact_check import extract_numbers
 
-NOT_WRITTEN = "이 상품 정보에는 적혀 있지 않아요. 직원에게 물어봐 주세요."
+NOT_WRITTEN = "이 상품 정보에는 적혀 있지 않아요. 상담원에게 물어봐 주세요."
 SOURCE_PREFIX = "상품 설명에는 이렇게 적혀 있어요: "
 
 ANSWER_SYSTEM_PROMPT = (
