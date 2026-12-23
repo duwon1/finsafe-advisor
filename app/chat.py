@@ -1,9 +1,13 @@
-"""고객과 주고받는 상담 대화의 상태와 규칙(설계 5장). 화면(app/ui.py)은 이것을 그리기만 한다.
+"""고객과 주고받는 상담 대화의 상태와 규칙(설계 5장). 화면(app/static)은 이것을 그리기만 한다.
 
 AI가 만든 말은 스스로 검사를 거친 것만 Message에 담는다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
+import os
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel
 
@@ -14,12 +18,11 @@ from agents.llm import LLM, LLMOutputError
 from agents.needs import missing_needs
 from agents.self_check import customer_context
 from agents.turn import read_turn
-from app.decision_log import DecisionLog, LogEntry
+from app.decision_log import DEFAULT_LOG_DIR, DecisionLog, LogEntry
 from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
 
 STEP_CHOICE = "고객 선택"
 STEP_ANSWER = "질문에 답하기"
-STEP_STAFF = "직원 확인"
 
 MAX_QUESTIONS = 2
 QUESTIONS = {   # 물을 차례대로. 키는 Conditions의 칸
@@ -34,8 +37,7 @@ TRY_AGAIN = "말씀을 제대로 이해하지 못했어요. 조금 다르게 말
 NOTHING_SHOWN = "아직 추천해 드린 상품이 없어요. 어떤 상품을 찾으시는지 먼저 말씀해 주세요."
 WHICH_PRODUCT = "추천해 드린 상품 가운데 몇 번째 상품을 말씀하시는 건가요?"
 NO_THANKS = "알겠습니다. 바라는 점을 다르게 말씀해 주시면 다시 찾아볼게요."
-WAITING = "직원이 확인하고 있어요. 잠시만 기다려 주세요."
-DONE = "직원이 확인했어요. 상담은 여기까지예요. 실제 가입은 이 시연에 들어 있지 않아요."
+CHOSEN = "선택을 기록했어요. 이 서비스는 추천까지만 하고, 실제 가입은 하지 않아요."
 
 
 class Card(BaseModel):
@@ -48,19 +50,39 @@ class Card(BaseModel):
 
 
 class Message(BaseModel):
-    role: Literal["고객", "AI", "직원"]
+    role: Literal["고객", "AI"]
     text: str
     quote: str | None = None
     cards: list[Card] = []
+    receipt: Card | None = None   # 고객이 고른 상품
+
+
+class Talk(BaseModel):
+    """저장해 둔 대화 하나. 지난 상담에서 다시 읽는다."""
+    chat_id: str
+    customer_id: str
+    created_at: str
+    messages: list[Message]
+
+
+def _talks_dir() -> Path:
+    return Path(os.environ.get("DECISION_LOG_DIR", DEFAULT_LOG_DIR)) / "chats"
+
+
+def load_talks(customer_id: str) -> list[Talk]:
+    """그 고객의 지난 대화. 최근 것이 먼저다."""
+    talks = [Talk.model_validate_json(path.read_text(encoding="utf-8")) for path in _talks_dir().glob("*.json")]
+    return sorted((t for t in talks if t.customer_id == customer_id), key=lambda t: t.created_at, reverse=True)
 
 
 class Chat:
     def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM):
+        self.chat_id, self.created_at = uuid4().hex, datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
         self.llm, self.recommend_llm, self.judge_llm = llm, recommend_llm, judge_llm
         self.messages: list[Message] = [Message(role="AI", text=GREETING)]
-        self.phase: Literal["대화", "보여 줄까요", "직원 확인", "끝"] = "대화"
+        self.phase: Literal["대화", "보여 줄까요"] = "대화"
         self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
         self.asked: list[str] = []         # 이미 물은 칸
         self.shown: list[Card] = []        # 고객에게 보여 준 추천
@@ -73,14 +95,27 @@ class Chat:
             raise ValueError(f"이미 있는 상품 번호입니다: {product.product_id}")
         self.products.append(product)
 
+    def save(self) -> Path:
+        path = _talks_dir() / f"{self.chat_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        talk = Talk(chat_id=self.chat_id, customer_id=self.customer.customer_id, created_at=self.created_at, messages=self.messages)
+        path.write_text(talk.model_dump_json(indent=2), encoding="utf-8")
+        return path
+
     def say(self, text: str, on_step: Callable[[LogEntry], None] | None = None) -> list[Message]:
-        """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다."""
+        """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다. 모델을 부르지 못하면 대화는 말하기 전으로 돌아간다."""
+        before = {name: list(value) if isinstance(value, list) else value for name, value in vars(self).items()}
+        try:
+            new = self._hear(text, on_step)
+        except Exception:
+            vars(self).update(before)
+            raise
+        self.save()
+        return new
+
+    def _hear(self, text: str, on_step) -> list[Message]:
         last = self.messages[-1].text
         self.messages.append(Message(role="고객", text=text))
-        if self.phase == "끝":
-            return self._reply(DONE)
-        if self.phase == "직원 확인":
-            return self._reply(WAITING)
         if self.customer.risk_type is None:
             return self._recommend(text, Conditions(), on_step)
         turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
@@ -103,28 +138,19 @@ class Chat:
 
     def choose(self, product_id: str) -> list[Message]:
         card = next((card for card in self.shown if card.product_id == product_id), None)
-        if card is None or self.phase in ("직원 확인", "끝"):
+        if card is None:
             raise ValueError("지금 고를 수 있는 상품이 아닙니다")
         self.log.add(STEP_CHOICE, card.name, detail={"product_id": product_id})
         self.log.record_approval(True)
-        self.phase = "직원 확인"
-        return self._reply(f"{card.name}을(를) 고르셨어요. 직원 확인을 기다립니다.")
-
-    def staff(self, approve: bool, reason: str = "") -> list[Message]:
-        if self.phase != "직원 확인":
-            raise ValueError("직원이 확인할 선택이 없습니다")
-        self.log.add(STEP_STAFF, "확인" if approve else "돌려보냄", detail={"reason": reason})
         self.log.save()
-        self.phase = "끝" if approve else "대화"
-        if approve:
-            return self._reply(DONE)
-        why = f" 까닭: {reason}" if reason else ""
-        return self._reply(f"직원이 돌려보냈어요.{why} 바라는 점을 다시 말씀해 주시면 다른 상품을 찾아볼게요.", role="직원")
+        new = self._reply(CHOSEN, receipt=card)
+        self.save()
+        return new
 
     # ---- 안에서 쓰는 것 ----
 
-    def _reply(self, text: str, role: Literal["AI", "직원"] = "AI", **extra) -> list[Message]:
-        self.messages.append(Message(role=role, text=text, **extra))
+    def _reply(self, text: str, **extra) -> list[Message]:
+        self.messages.append(Message(role="AI", text=text, **extra))
         return self.messages[-1:]
 
     def _wish(self, text: str, hurry: bool, on_step) -> list[Message]:
@@ -146,6 +172,7 @@ class Chat:
         result = consult(self.customer, question, self.products, self.llm, recommend_llm=self.recommend_llm,
                          judge_llm=self.judge_llm, conditions=conditions, on_step=on_step)
         self.result, self.log = result, DecisionLog.model_validate(result.log)
+        self.log.save()
         self.shown, self.offered, self.phase = [], [], "대화"
         if result.status != "추천":
             return self._reply(result.message)
@@ -187,4 +214,5 @@ class Chat:
                      detail={"product_id": card.product_id, "question": text,
                              "checks": [answer.check.model_dump()] if answer.check else []})
         self.log._on_step = None
+        self.log.save()
         return self._reply(answer.text, quote=answer.quote)

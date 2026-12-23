@@ -1,4 +1,6 @@
 """고객 대화(app/chat.py). 설계 6장의 가상 대화 열 개를 가짜 모델로 돌린다."""
+import json
+
 import pytest
 
 from agents.llm import FakeLLM
@@ -126,22 +128,52 @@ def test_talk_outside_the_consultation(make):
     assert make([turn("그 밖")]).say("오늘 날씨 어때요?")[-1].text == c.GUIDE
 
 
-def test_choice_waits_for_staff_and_is_logged(make, tmp_path):
-    chat = recommended(make, [turn("고름", 2)])
-    assert "직원 확인" in chat.say("두 번째 걸로 할게요")[-1].text and chat.phase == "직원 확인"
-    assert chat.say("언제 돼요?")[-1].text == c.WAITING   # 기다리는 동안에는 모델을 부르지 않는다
-    assert chat.staff(True)[-1].text == c.DONE and chat.phase == "끝"
-    assert chat.say("고마워요")[-1].text == c.DONE
-    steps = [(e.step, e.result) for e in chat.log.entries][-3:]
-    assert steps == [("고객 선택", "가상 한빛 단기국공채 증권투자신탁[채권]"), ("고객 승인", "승인"), ("직원 확인", "확인")]
+def test_choice_is_logged_and_the_talk_goes_on(make, tmp_path):
+    chat = recommended(make, [turn("고름", 2), turn("그 밖")])
+    last = chat.say("두 번째 걸로 할게요")[-1]
+    assert last.text == c.CHOSEN and last.receipt.product_id == "F-002" and last.receipt.reasons[0].quote == BOND
+    assert [(e.step, e.result) for e in chat.log.entries][-2:] == [
+        ("고객 선택", "가상 한빛 단기국공채 증권투자신탁[채권]"), ("고객 승인", "승인")]
+    assert chat.say("고마워요")[-1].text == c.GUIDE   # 고른 뒤에도 대화가 이어진다
+    chat.choose("F-001")                              # 마음이 바뀌면 다시 고른다
+    [saved] = tmp_path.glob("*.json")
+    assert [e["result"] for e in json.loads(saved.read_text(encoding="utf-8"))["entries"] if e["step"] == "고객 선택"][-1] == "가상 한빛 개인 MMF"
+
+
+def test_recommendation_is_logged_even_if_nothing_is_chosen(make, tmp_path):
+    recommended(make)
     assert len(list(tmp_path.glob("*.json"))) == 1
 
 
-def test_staff_sends_it_back(make):
+def test_talk_is_kept_for_its_own_customer(make):
     chat = recommended(make)
-    chat.choose("F-001")
-    assert "비상금은 남겨 두세요" in chat.staff(False, "비상금은 남겨 두세요")[-1].text
-    assert chat.phase == "대화" and chat.log.entries[-1].result == "돌려보냄"
+    make([turn("그 밖")], customer="C-B").say("안녕하세요")
+    [talk] = c.load_talks("C-A")
+    assert talk.chat_id == chat.chat_id and [m.text for m in talk.messages] == [m.text for m in chat.messages]
+    assert c.load_talks("C-C") == []
+
+
+def test_latest_talk_comes_first(make):
+    first, second = make([turn("그 밖")]), make([turn("그 밖")])
+    first.created_at, second.created_at = "2026-12-01T09:00:00+09:00", "2026-12-02T09:00:00+09:00"
+    second.say("안녕하세요")
+    first.say("안녕하세요")
+    assert [t.chat_id for t in c.load_talks("C-A")] == [second.chat_id, first.chat_id]
+
+
+def test_failure_leaves_the_talk_as_it_was(make):
+    """모델 서버가 꺼지면 대화는 그 말을 하기 전으로 돌아간다. 다시 보내면 이어진다."""
+    chat = recommended(make, [turn("원하는 것"), FULL])
+    before = {k: v for k, v in vars(chat).items() if k in ("wishes", "asked", "phase", "shown", "offered", "result", "log")}
+    before, messages = {k: list(v) if isinstance(v, list) else v for k, v in before.items()}, list(chat.messages)
+
+    class Down:
+        def chat_json(self, *_):
+            raise ConnectionError("꺼짐")
+    chat.recommend_llm = Down()
+    with pytest.raises(ConnectionError):
+        chat.say("1년만 할게요")
+    assert chat.messages == messages and {k: getattr(chat, k) for k in before} == before
 
 
 def test_nothing_to_choose_yet(make):
@@ -149,8 +181,6 @@ def test_nothing_to_choose_yet(make):
     assert chat.say("이거로 할게요")[-1].text == c.NOTHING_SHOWN
     with pytest.raises(ValueError):
         chat.choose("F-001")
-    with pytest.raises(ValueError):
-        chat.staff(True)
 
 
 def test_unreadable_conditions_do_not_end_the_talk(make):
