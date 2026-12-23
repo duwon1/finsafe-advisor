@@ -53,6 +53,8 @@ python -m agents.run --customer C-A --question "..." --catalog  # AI Hub 상품 
 python -m eval.condition_check                      # 지어낸 질문 36개로 조건 추출과 후보 일치 확인
 python -m eval.exam build                           # 고정 평가 문제 만들기 (한 번만. 있으면 덮어쓰지 않음)
 python -m eval.score --set dev --name before [--model M]   # 채점. 끊기면 같은 명령으로 이어 돈다
+python -m eval.service shortlist --set dev          # 서비스 전체 측정 1: 저장된 조건으로 문항별 후보 목록 만들기 (색인이 있는 컴퓨터)
+python -m eval.service run --set dev --name N --model M   # 서비스 전체 측정 2: 실제 상담 흐름으로 적합, 조건 일치, 근거 재기 (추천 모델이 있는 컴퓨터)
 # 환경 변수: OLLAMA_MODEL(조건 추출), RECOMMEND_MODEL(상품 추천. 없으면 OLLAMA_MODEL과 같다. 파인튜닝한 모델은 여기에만 쓴다),
 #   AIHUB_DATA_DIR(데이터 폴더), PRODUCT_INDEX_PATH(색인 .npz, 저장소 밖), OLLAMA_EMBED_MODEL(기본 bge-m3), EXAM_DIR(평가 문제와 점수, 저장소 밖)
 ```
