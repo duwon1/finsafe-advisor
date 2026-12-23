@@ -3,6 +3,7 @@
 판단 모델은 막을 수만 있다. "맞음"이라고 해도 코드 확인(check_claim)을 통과해야 고객에게 나가고,
 고친 문장도 다시 판단받는다. 두 번 안에 못 통과하면 상품 설명의 원문을 대신 보여 준다(설계 4장, 10장).
 """
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -14,6 +15,8 @@ from rules.fact_check import ClaimCheck, check_claim, check_quote, find_quote
 
 MAX_ASKS = 2
 UNREADABLE = "판단 모델의 답을 읽지 못함"
+MAX_SOURCE_LEN = 200   # 문장이 이보다 길면 인용 구절만 보여 준다
+_SENTENCE_END_RE = re.compile(r"[.!?](?=\s|$)|\n")   # 0.22%의 점은 문장 끝이 아니다
 
 # 특정 상품 종류나 약속하는 말을 예로 들지 않는다. 처음 보는 상품에서도 스스로 판단하는지 재야 한다(설계 4장).
 SELF_CHECK_SYSTEM_PROMPT = (
@@ -23,10 +26,12 @@ SELF_CHECK_SYSTEM_PROMPT = (
     "- quote: 문장이 맞는지 가리는 데 가장 중요한 구절을 상품 정보에서 글자 그대로 베끼세요. "
     "문장과 어긋나는 구절이 있으면 그 구절을 베끼세요.\n"
     "- difference: 문장이 상품 정보보다 더 좋게 말하거나, 조건이나 위험을 빼서 오해하게 하거나, "
-    "없는 내용을 말하면 무엇이 다른지 한 문장으로 쓰세요. 다른 점이 없으면 \"없음\"이라고 쓰세요.\n"
+    "없는 내용을 말하면 무엇이 다른지 한 문장으로 쓰세요. "
+    "말투나 낱말이 달라도 뜻이 같으면 다른 점이 아닙니다. 다른 점이 없으면 \"없음\"이라고 쓰세요.\n"
     "- verdict: 상품 정보가 문장을 뒷받침하면 \"맞음\", 어긋나거나 부풀렸으면 \"틀림\", "
     "상품 정보만으로 알 수 없으면 \"정보에 없음\"입니다. 좋은 점을 말한 문장도 상품 정보에 그렇게 적혀 있으면 \"맞음\"입니다.\n"
-    "- fixed: \"맞음\"이면 빈 글로 두세요. 아니면 상품 정보에 적힌 내용만으로 바르게 고친 한 문장을 쓰세요.\n"
+    "- fixed: \"맞음\"이면 빈 글로 두세요. 아니면 상품 정보에 적힌 사실만으로 바르게 고친 한 문장을 쓰세요. "
+    "상품 정보에 없는 까닭이나 평가를 덧붙이지 마세요.\n"
     "고객의 사정을 말한 부분은 고객이 한 말에 있으면 사실로 보세요. "
     "\"잘 맞습니다\" 같은 맺음말은 상품에 대한 주장이 아닙니다.\n"
     "고객이 꼭 원하는 것이 있으면 번호마다 needs에 차례로 쓰세요. "
@@ -100,6 +105,16 @@ def _real_quote(quote: str, product: Product) -> str | None:
     return find_quote(quote, product.description) if check_quote(quote, product.description) is None else None
 
 
+def _whole_sentence(source: str, description: str) -> str:
+    """원문 구절이 든 문장 전체. 구절이 중간에서 끊겨 있어도 고객이 읽을 수 있게 한다."""
+    start = description.index(source)
+    end = start + len(source)
+    begins = [m.end() for m in _SENTENCE_END_RE.finditer(description, 0, start)]
+    finish = _SENTENCE_END_RE.search(description, max(start, end - 1))
+    sentence = description[begins[-1] if begins else 0:finish.end() if finish else len(description)].strip()
+    return sentence if len(sentence) <= MAX_SOURCE_LEN else source
+
+
 def _check_needs(product: Product, needs: list[str], answers: list[_NeedAnswer] | None) -> list[NeedCheck]:
     if answers is None:
         return [NeedCheck(product_id=product.product_id, need=need, answer="정보에 없음") for need in needs]
@@ -155,6 +170,7 @@ def self_check(product: Product, reasons: list[Reason], context: str, allowed_nu
     for item in items:
         if item.done is None:
             source = _real_quote(item.reason.quote, product)
+            source = source and _whole_sentence(source, product.description)
             item.done = SelfCheck(product_id=product.product_id, before=item.reason.text, after=source,
                                   verdict=item.verdict, why=item.why, quote=source, shown="원문" if source else "지움")
     checks = [item.done for item in items]

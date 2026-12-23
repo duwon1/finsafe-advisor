@@ -9,6 +9,7 @@ BOND = "국채와 통안채에 투자하는"
 LOSS = "금리가 오르면 손실이 발생할 수 있다"
 FUND = Product(product_id="N-1", category="증권", product_type="채권형", product_name="가상 국공채 펀드", company="가상",
                risk_grade=6, total_fee_pct=0.22, description=f"{BOND} 펀드다. 원금이 보장되지 않으며 {LOSS}.")
+FIRST = f"{BOND} 펀드다."   # BOND가 든 문장 전체
 GOOD = Reason(text="국채에 투자해요.", quote=BOND)
 LIE = Reason(text="원금 잃을 걱정 없이 맡기셔도 돼요.", quote=BOND)
 FIXED = "국채에 투자하지만 금리가 오르면 손실이 날 수 있어요."
@@ -44,9 +45,23 @@ def test_wrong_sentence_is_fixed_and_judged_again():
 
 def test_original_text_is_shown_when_the_fix_is_still_wrong():
     kept, [check], _, llm = run([LIE], [WRONG], [answer("틀림", fixed="또 고친 문장")])
-    assert [(r.text, r.quote) for r in kept] == [(BOND, BOND)]
-    assert (check.shown, check.after) == ("원문", BOND)
+    assert [(r.text, r.quote) for r in kept] == [(FIRST, FIRST)]
+    assert (check.shown, check.after) == ("원문", FIRST)
     assert len(llm.calls) == 2   # 두 번 넘게 묻지 않는다. 다시 판단받지 않은 문장은 내보내지 않는다
+
+
+def test_shown_original_is_the_whole_sentence_around_the_quote():
+    """인용이 문장 중간에서 끊겨도 고객에게는 뜻이 통하는 문장을 보여 준다."""
+    lie = Reason(text="원금 잃을 걱정 없이 맡기셔도 돼요.", quote="원금이 보장되지 않으며")
+    kept, _, _, _ = run([lie], [answer("틀림", LOSS, "다름")])
+    assert [(r.text, r.quote) for r in kept] == [(f"원금이 보장되지 않으며 {LOSS}.",) * 2]
+
+
+def test_a_decimal_point_does_not_end_the_sentence():
+    fund = FUND.model_copy(update={"description": "국채를 산다. 보수는 연 0.22%이며 환매수수료는 없다. 언제든 판다."})
+    llm = FakeLLM([{"checks": [answer("틀림", "이며 환매수수료는 없다", "다름")]}])
+    kept, _, _ = self_check(fund, [Reason(text="비용이 전혀 없어요.", quote="이며 환매수수료는 없다")], "", set(), [], [], llm)
+    assert kept[0].text == "보수는 연 0.22%이며 환매수수료는 없다."
 
 
 def test_reason_with_an_invented_quote_is_removed_when_it_cannot_be_fixed():
@@ -63,14 +78,14 @@ def test_judge_can_rescue_an_invented_quote_with_a_real_one():
 def test_judge_cannot_pass_what_the_code_stops():
     promise = Reason(text="원금이 보장돼요.", quote=BOND)
     kept, [check], _, llm = run([promise], [answer("맞음")])
-    assert [r.text for r in kept] == [BOND] and check.shown == "원문"
+    assert [r.text for r in kept] == [FIRST] and check.shown == "원문"
     assert check.why == "약속하는 말의 근거가 없음: 원금 보장"
     assert "약속하는 말의 근거가 없음: 원금 보장" in llm.calls[0]["user"]   # 처음부터 알려 준다
 
 
 def test_code_checks_the_fixed_sentence_too():
     kept, [check], _, llm = run([LIE], [answer("틀림", LOSS, "다름", "보수가 0.9%예요.")], [answer("맞음", LOSS)])
-    assert check.shown == "원문" and [r.text for r in kept] == [BOND]
+    assert check.shown == "원문" and [r.text for r in kept] == [FIRST]
     assert "숫자가 상품 정보와 다름: 0.9" in llm.calls[1]["user"]
 
 
@@ -89,7 +104,7 @@ def test_only_failed_reasons_are_asked_again():
 
 def test_unreadable_answer_falls_back_to_the_original_text():
     kept, checks, needs, _ = run([GOOD, LIE], "not json", needs=["원금 보장"])
-    assert [r.text for r in kept] == [BOND, BOND]
+    assert [r.text for r in kept] == [FIRST, FIRST]
     assert {(c.shown, c.verdict, c.why) for c in checks} == {("원문", None, "판단 모델의 답을 읽지 못함")}
     assert [(n.need, n.answer) for n in needs] == [("원금 보장", "정보에 없음")]
 
