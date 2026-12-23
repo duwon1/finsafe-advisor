@@ -15,6 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "markdown>=3.5"]
+ui = ["gradio>=6"]
 
 [tool.setuptools]
 packages = ["core", "rules", "agents", "app", "search", "eval", "finetune"]
