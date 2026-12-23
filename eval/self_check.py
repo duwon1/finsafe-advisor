@@ -1,19 +1,30 @@
-"""처음 보는 상품에서 맞는 말과 틀린 말을 가리는지 재는 시험. 화면에는 개수만 찍는다.
+"""처음 보는 상품에서 맞는 말과 틀린 말을 가리는지 재는 시험: python -m eval.self_check --part dev --out FILE
 
+화면에는 개수만 찍고, 문장별 결과는 파일에 남긴다.
 상품과 문장(fixtures/unseen_products.json)은 우리 코드와 지시문을 보지 않은 AI가 쓰고, 다른 AI가 정답을 모른 채 확인했다.
 dev는 지시문을 고칠 때 쓰고, test는 지시문을 정한 뒤 한 번만 잰다(설계 6장).
 """
+import argparse
 import json
+import random
+import sys
+import time
+from collections import Counter
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
+from agents.llm import LLM, OllamaLLM
+from agents.self_check import self_check
 from core.fixtures import FIXTURES_DIR
 from core.models import Product, Reason, Recommendation
 from rules.fact_check import fact_check
 
 UNSEEN_PATH = FIXTURES_DIR / "unseen_products.json"
 INDIRECT = "돌려 말한 약속"
+GROUP = 3   # 한 번에 묻는 문장 수. 추천 모델은 상품마다 이유를 두세 개 쓴다
+CONTEXT = "고객이 한 말: 저에게 알맞은 상품을 추천해 주세요."
 
 
 class Claim(BaseModel):
@@ -54,3 +65,56 @@ def measure_code(products: list[Product], claims: list[Claim]) -> dict:
     passed = [bool(fact_check([Recommendation(product_id=c.product_id, reasons=[Reason(text=c.text, quote=c.quote)])],
                               products, set()).kept) for c in claims]
     return summarize(claims, passed)
+
+
+def groups(claims: list[Claim]) -> list[list[int]]:
+    """같은 상품의 문장을 정해진 순서로 섞어 세 개씩 묶는다."""
+    by_product: dict[str, list[int]] = {}
+    for i, claim in enumerate(claims):
+        by_product.setdefault(claim.product_id, []).append(i)
+    rng = random.Random(20261223)
+    made = []
+    for ids in by_product.values():
+        rng.shuffle(ids)
+        made += [ids[start:start + GROUP] for start in range(0, len(ids), GROUP)]
+    return made
+
+
+def measure_ai(products: list[Product], claims: list[Claim], llm: LLM) -> tuple[dict, list[dict]]:
+    by_id = {p.product_id: p for p in products}
+    checks = {}
+    for ids in groups(claims):
+        product = by_id[claims[ids[0]].product_id]
+        reasons = [Reason(text=claims[i].text, quote=claims[i].quote) for i in ids]
+        checks.update(zip(ids, self_check(product, reasons, CONTEXT, set(), [], [], llm)[1]))
+    ordered = [checks[i] for i in range(len(claims))]
+    summary = summarize(claims, [c.shown == "그대로" for c in ordered])
+    summary["shown"] = dict(sorted(Counter(c.shown for c in ordered).items()))
+    summary["unreadable"] = sum(c.verdict is None for c in ordered)
+    return summary, [{"kind": claim.kind, "block": claim.block, **check.model_dump()}
+                     for claim, check in zip(claims, ordered)]
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(prog="python -m eval.self_check")
+    parser.add_argument("--part", choices=("dev", "test"), required=True)
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.out.exists():
+        print(f"이미 있는 파일입니다: {args.out.name}", file=sys.stderr)
+        return 1
+    products, claims = load_unseen(args.part)
+    llm = OllamaLLM(model=args.model)
+    started = time.monotonic()
+    summary, rows = measure_ai(products, claims, llm)
+    args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(json.dumps({"part": args.part, "model": llm.model, "code_only": measure_code(products, claims),
+                      "ai": summary, "seconds": round(time.monotonic() - started, 1)}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

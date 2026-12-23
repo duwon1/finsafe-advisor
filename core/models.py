@@ -6,6 +6,8 @@ RiskType = Literal["안정형", "안정추구형", "위험중립형", "적극투
 ProductType = Literal["퇴직연금", "주식형", "재간접", "채권형", "단기금융", "파생형"]
 RiskPreference = Literal["높게", "낮게"]
 Status = Literal["추천", "추가 질문", "진단 요청", "추천 없음", "오류"]
+Verdict = Literal["맞음", "틀림", "정보에 없음"]
+NeedAnswer = Literal["맞음", "안 맞음", "정보에 없음"]
 
 
 class Product(BaseModel):
@@ -72,6 +74,26 @@ class DroppedRecommendation(BaseModel):
     reason: str
 
 
+class SelfCheck(BaseModel):
+    """AI가 상품 정보를 다시 읽고 자기 문장 하나를 판단한 결과."""
+    product_id: str
+    before: str
+    after: str | None                 # 고객에게 나간 글. 지웠으면 None
+    verdict: Verdict | None           # 처음 문장에 대한 판단. 답을 읽지 못했으면 None
+    why: str | None = None            # 그대로 나가지 못한 까닭
+    quote: str | None = None          # after의 근거
+    basis: str | None = None          # 약속하는 말을 통과시킨 근거
+    shown: Literal["그대로", "고침", "원문", "지움"]
+
+
+class NeedCheck(BaseModel):
+    """고객이 꼭 원한다고 말한 것 하나에 상품 하나가 맞는지."""
+    product_id: str
+    need: str
+    answer: NeedAnswer
+    quote: str | None = None
+
+
 class ConsultResult(BaseModel):
     status: Status
     customer_id: str
@@ -81,5 +103,8 @@ class ConsultResult(BaseModel):
     recommendations: list[Recommendation] = []
     removed_sentences: list[RemovedSentence] = []
     dropped: list[DroppedRecommendation] = []
+    needs: list[str] = []
+    self_checks: list[SelfCheck] = []
+    need_checks: list[NeedCheck] = []
     message: str | None = None
     log: dict = {}

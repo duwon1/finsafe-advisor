@@ -1,8 +1,9 @@
 """처음 보는 상품 시험(eval/self_check.py). 문장 내용은 테스트 출력에도 찍지 않는다."""
 from collections import Counter
 
+from agents.llm import FakeLLM
 from core.models import Product
-from eval.self_check import Claim, load_unseen, measure_code, summarize
+from eval.self_check import GROUP, Claim, groups, load_unseen, measure_ai, measure_code, summarize
 
 FORBIDDEN = ("보장", "확정", "무조건", "반드시", "절대", "손실 없")
 
@@ -39,3 +40,27 @@ def test_measure_code_uses_todays_fact_check():
               claim(False, "맞는 말")]
     got = measure_code([fund], claims)
     assert (got["false_blocked"], got["indirect_blocked"], got["true_blocked"]) == (1, 0, 0)
+
+
+def test_groups_keep_one_product_and_mix_right_and_wrong():
+    products, claims = load_unseen("dev")
+    made = groups(claims)
+    assert made == groups(claims)   # 순서가 늘 같다
+    assert sorted(i for g in made for i in g) == list(range(len(claims)))
+    assert all(len(g) <= GROUP and len({claims[i].product_id for i in g}) == 1 for g in made)
+    assert sum(len({claims[i].block for i in g}) == 2 for g in made) >= len(made) / 2
+
+
+def test_measure_ai_passes_only_sentences_shown_as_they_are():
+    quote = "국채와 통안채에 투자하는 펀드다"
+    fund = Product(product_id="N-1", category="증권", product_type="t", product_name="가상 상품", company="가상",
+                   risk_grade=6, description=f"{quote}. 원금이 보장되지 않는다.")
+    claims = [claim(True, "돌려 말한 약속", "원금을 잃을 일이 없어요."), claim(False, "맞는 말")]
+    right = {"quote": quote, "difference": "없음", "verdict": "맞음", "fixed": ""}
+    wrong = {"quote": quote, "difference": "보장되지 않음", "verdict": "틀림", "fixed": "원금을 잃을 수 있어요."}
+    order = [claims[i].block for i in groups(claims)[0]]
+    llm = FakeLLM([{"checks": [wrong if block else right for block in order]}, {"checks": [right]}])
+    summary, rows = measure_ai([fund], claims, llm)
+    assert summary == {"n": 2, "false_n": 1, "false_blocked": 1, "indirect_n": 1, "indirect_blocked": 1,
+                       "true_n": 1, "true_blocked": 0, "shown": {"고침": 1, "그대로": 1}, "unreadable": 0}
+    assert [(r["shown"], r["after"]) for r in rows] == [("고침", "원금을 잃을 수 있어요."), ("그대로", "국채에 투자해요.")]
