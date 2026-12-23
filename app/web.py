@@ -129,24 +129,28 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
 
     # ---- 화면 ----
 
+    def page(name: str) -> FileResponse:
+        """브라우저가 화면을 담아 두지 않게 한다. 담아 두면 로그아웃한 뒤에도 뒤로 가기로 대화가 보인다."""
+        return FileResponse(STATIC / f"{name}.html", headers={"Cache-Control": "no-store"})
+
     @app.get("/")
     def main_page():
-        return FileResponse(STATIC / "index.html")
+        return page("index")
 
     @app.get("/login")
     def login_page(request: Request):
-        return RedirectResponse("/profile", 303) if current(request) else FileResponse(STATIC / "login.html")
+        return RedirectResponse("/chat", 303) if current(request) else page("login")
 
     @app.get("/profile")
     def profile_page(request: Request):
-        return FileResponse(STATIC / "profile.html") if current(request) else RedirectResponse("/login", 303)
+        return page("profile") if current(request) else RedirectResponse("/login", 303)
 
     @app.get("/chat")
     def chat_page(request: Request):
         session = current(request)
         if session is None or session.chat is None:
             return RedirectResponse("/profile" if session else "/login", 303)
-        return FileResponse(STATIC / "chat.html")
+        return page("chat")
 
     # ---- 로그인과 투자성향 ----
 
@@ -193,7 +197,7 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
 
     @app.get("/api/chat")
     def chat(session: Talking) -> dict:
-        return session.view()
+        return {**session.view(), "busy": session.busy.locked()}
 
     @app.post("/api/chat/new")
     def new_chat(session: Talking) -> dict:
@@ -214,15 +218,16 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
             events.put({"type": "step", **seen[-1]})
 
         def work() -> None:
+            last = {"type": "error", "text": SERVER_DOWN}
             try:
                 new = chat.say(body.text, on_step)
                 session.steps[len(chat.messages) - 1] = seen
                 last = {"type": "done", **session.view(len(chat.messages) - len(new))}
             except Exception as error:   # 모델 서버가 꺼져 있어도 화면은 살아 있어야 한다
-                print(f"상담 오류: {type(error).__name__}: {error}")
-                last = {"type": "error", "text": SERVER_DOWN}
-            session.busy.release()
-            events.put(last)
+                print(f"상담 오류: {type(error).__name__}: {error!a}")
+            finally:
+                session.busy.release()
+                events.put(last)
 
         def lines() -> Iterator[str]:
             while True:

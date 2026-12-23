@@ -55,9 +55,11 @@ def test_pages_lead_to_the_next_step(open_client):
     assert client.get("/").status_code == 200 and client.get("/login").status_code == 200
     assert goes("/profile") == "/login" and goes("/chat") == "/login"
     client.post("/api/login", json=ACCOUNT["A"])
-    assert goes("/login") == "/profile" and goes("/chat") == "/profile" and client.get("/profile").status_code == 200
+    assert goes("/login") == "/chat" and goes("/chat") == "/profile" and client.get("/profile").status_code == 200
     client.post("/api/profile", json={"unchanged": True})
-    assert client.get("/chat", follow_redirects=False).status_code == 200
+    page = client.get("/chat", follow_redirects=False)
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store"   # 로그아웃한 뒤 뒤로 가기로 대화가 보이지 않게
+    assert goes("/login") == "/chat"   # 이미 확인했으면 다시 묻지 않고 하던 대화로 간다
 
 
 def test_sign_in_and_out(open_client):
@@ -68,10 +70,14 @@ def test_sign_in_and_out(open_client):
     assert "httponly" in cookie and "samesite=lax" in cookie
     me = client.get("/api/me").json()
     assert (me["label"], me["risk_type"], me["state"], me["grades"]) == ("가상 고객 A", "안정형", "있음", "6등급")
-    old = client.cookies[web.COOKIE]
-    client.post("/api/logout")
-    client.cookies.set(web.COOKIE, old)   # 옛 쿠키를 다시 넣어도 들어가지 못한다
-    assert client.get("/api/me").status_code == 401
+    for leave in (lambda: client.post("/api/login", json=ACCOUNT["B"]), lambda: client.post("/api/logout")):
+        old = client.cookies[web.COOKIE]
+        leave()
+        client.cookies.clear()
+        client.cookies.set(web.COOKIE, old)   # 다시 로그인하거나 로그아웃한 뒤에는 옛 쿠키로 들어가지 못한다
+        assert client.get("/api/me").status_code == 401
+        client.cookies.clear()
+        client.post("/api/login", json=ACCOUNT["A"])
 
 
 def test_talk_needs_a_confirmed_diagnosis(open_client):
@@ -89,6 +95,13 @@ def test_customer_without_a_diagnosis_cannot_open_a_talk(open_client):
     client = open_client(who="D", confirm=False)
     assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["없음"]}
     assert client.get("/api/chat").status_code == 403
+
+
+def test_expired_diagnosis_cannot_open_a_talk(open_client, monkeypatch):
+    client = open_client(who="A", confirm=False)
+    monkeypatch.setattr(web, "diagnosis_state", lambda *_: "기한 지남")
+    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["기한 지남"]}
+    assert client.get("/api/me").json()["guide"] and client.get("/api/chat").status_code == 403
 
 
 def test_steps_come_first_and_the_lie_stays_in_the_steps(open_client):
@@ -139,12 +152,14 @@ def test_second_message_waits_for_the_first(open_client):
     first.start()
     assert entered.wait(10)
     try:
+        assert client.get("/api/chat").json()["busy"] is True   # 새로 고친 화면이 답을 기다릴 수 있다
         for path, body in (("chat/say", {"text": "또"}), ("chat/choose", {"product_id": "F-001"}), ("chat/new", {}),
                            ("chat/product", DEPOSIT), ("profile", {"unchanged": False})):
             assert client.post(f"/api/{path}", json=body).status_code == 409
     finally:
         leave.set()
         first.join()
+    assert client.get("/api/chat").json()["busy"] is False
 
 
 def test_new_product_is_only_for_this_talk(open_client):

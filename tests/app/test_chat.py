@@ -10,7 +10,7 @@ from core.models import Product
 FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
 LOSS = "투자원금의 손실이 발생할 수 있다"
 BOND = "자산의 60% 이상을 잔존 만기 1년 이내의 국채와 통안채에 투자한다"
-QUOTES = {"F-001": FEE, "F-002": BOND, "D-1": "예금자보호법에 따라 1억 원까지 보호된다"}
+QUOTES = {"F-001": FEE, "F-002": BOND, "D-1": "예금자보호법에 따라 1억 원까지 보호된다", "P-1": "1 억 원까지 넣을 수 있다"}
 DEPOSIT = Product(product_id="D-1", category="예금", product_type="정기예금", product_name="가상 든든 정기예금", company="가상은행",
                   principal_protected=True, description="만기까지 연 3.0% 이자를 준다. 예금자보호법에 따라 1억 원까지 보호된다.")
 
@@ -79,7 +79,7 @@ def test_does_not_know_goes_straight_to_a_recommendation(make):
 def test_tells_first_when_no_product_meets_a_need(make):
     chat = make([turn("원하는 것"), FULL, turn("좋아요")], [picks("F-001")], [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음")])
     told = chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")[-1]
-    assert "'원금 보장'에 맞는 상품은" in told.text and told.cards == [] and chat.shown == []
+    assert told.text.startswith("제가 고른 상품 가운데 '원금 보장'에 맞는다고 확인된 것이 없어요.") and told.cards == [] and chat.shown == []   # 모든 상품을 본 것이 아니다
     shown = chat.say("네 보여 주세요")[-1]
     assert [(n.need, n.answer) for n in shown.cards[0].needs] == [("원금 보장", "안 맞음")]
 
@@ -263,3 +263,33 @@ def test_products_that_meet_the_need_come_first(make):
                 [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음"), checks("D-1", "맞음")])
     chat.add_product(DEPOSIT)
     assert [card.product_id for card in chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")[-1].cards] == ["D-1", "F-001"]
+
+
+# ---- 코드 검토에서 찾은 것 (2026-12-23) ----
+
+def test_rejected_answer_never_reaches_the_customer(make):
+    draft = {"found": True, "text": "원금은 걱정 없어요.", "quote": FEE}
+    lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
+    chat, seen = recommended(make, [turn("상품 질문", 1), draft], judge=[lie]), []
+    [answer] = chat.say("1번은 원금 걱정 없어요?", on_step=lambda e: seen.append(e.step))
+    assert "걱정 없어요" not in answer.text and LOSS in answer.text and seen == [c.STEP_ANSWER]
+
+
+def test_a_broken_talk_file_does_not_hide_the_others(make, tmp_path):
+    make([turn("그 밖")]).say("안녕하세요")
+    (tmp_path / "chats" / "broken.json").write_text("", encoding="utf-8")
+    assert len(c.load_talks("C-A")) == 1
+
+
+def test_talk_that_could_not_be_saved_is_taken_back(make, monkeypatch):
+    chat = make([turn("그 밖")])
+    monkeypatch.setattr(c.Chat, "save", lambda self: (_ for _ in ()).throw(OSError("꽉 참")))
+    with pytest.raises(OSError):
+        chat.say("안녕하세요")
+    assert len(chat.messages) == 1
+
+
+def test_source_sentences_are_shown_untouched(make):
+    chat = make([turn("원하는 것"), FULL], [picks("P-1")], [{"needs": []}, {"checks": [{"sentence": "s", "quote": "1 억 원까지 넣을 수 있다", "difference": "다름", "verdict": "틀림"}]}])
+    chat.add_product(Product(product_id="P-1", category="예금", product_type="예금", product_name="가상", company="", principal_protected=True, description="1 억 원까지 넣을 수 있다."))
+    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있다."

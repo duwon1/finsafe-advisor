@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>상담 | FinSafe Advisor</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
 <div class="app" id="app">
@@ -31,7 +31,7 @@
     <label class="field">상품 이름<input name="name" value="가상 든든 정기예금" required></label>
     <div class="pair"><label class="field">구분<select name="category"><option>예금</option><option>증권</option><option>보험</option></select></label><label class="field">종류<input name="kind" value="정기예금" required></label></div>
     <div class="pair"><label class="field">위험등급<select name="grade"><option value="">없음</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label><label class="tick"><input type="checkbox" name="protected" checked>원금 보장</label></div>
-    <label class="field">상품 설명<textarea name="description" rows="5" required>만기 1년 동안 연 3.0%의 정해진 이자를 주는 정기예금이다. 예금자보호법에 따라 원금과 이자를 합해 1인당 1억 원까지 보호된다. 만기 전에 해지하면 이자가 연 0.5%로 줄어든다. 가입 금액은 10만 원부터다.</textarea></label>
+    <label class="field">상품 설명<textarea name="description" rows="5" maxlength="1000" required>만기 1년 동안 연 3.0%의 정해진 이자를 주는 정기예금이다. 예금자보호법에 따라 원금과 이자를 합해 1인당 1억 원까지 보호된다. 만기 전에 해지하면 이자가 연 0.5%로 줄어든다. 가입 금액은 10만 원부터다.</textarea></label>
     <div class="acts" style="margin-top:4px"><button class="solid" value="ok">넣기</button><button class="line" value="no" formnovalidate>그만두기</button></div>
   </form>
 </dialog>

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from agents.answer import answer_question
 from agents.extractor import extract_conditions
@@ -87,7 +87,12 @@ def _talks_dir() -> Path:
 
 def load_talks(customer_id: str) -> list[Talk]:
     """그 고객의 지난 대화. 최근 것이 먼저다."""
-    talks = [Talk.model_validate_json(path.read_text(encoding="utf-8")) for path in _talks_dir().glob("*.json")]
+    talks = []
+    for path in _talks_dir().glob("*.json"):
+        try:
+            talks.append(Talk.model_validate_json(path.read_text(encoding="utf-8")))
+        except ValidationError:   # 쓰다가 꺼진 파일 하나 때문에 다른 대화까지 못 보게 하지 않는다
+            continue
     return sorted((t for t in talks if t.customer_id == customer_id), key=lambda t: t.created_at, reverse=True)
 
 
@@ -119,14 +124,14 @@ class Chat:
         return path
 
     def say(self, text: str, on_step: Callable[[LogEntry], None] | None = None) -> list[Message]:
-        """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다. 모델을 부르지 못하면 대화는 말하기 전으로 돌아간다."""
+        """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다. 모델을 부르지 못하거나 저장하지 못하면 대화는 말하기 전으로 돌아간다."""
         before = {name: list(value) if isinstance(value, list) else value for name, value in vars(self).items()}
         try:
             new = self._hear(text, on_step)
+            self.save()
         except Exception:
             vars(self).update(before)
             raise
-        self.save()
         return new
 
     def _hear(self, text: str, on_step) -> list[Message]:
@@ -225,7 +230,7 @@ class Chat:
         if missing:
             self.offered, self.phase = cards, "보여 줄까요"
             names = ", ".join(f"'{need}'" for need in missing)
-            return self._reply(f"말씀하신 {names}에 맞는 상품은 지금 권할 수 있는 상품 중에 없어요. "
+            return self._reply(f"제가 고른 상품 가운데 {names}에 맞는다고 확인된 것이 없어요. "
                                "꼭 필요하시면 다른 상품은 맞지 않을 수 있어요. 그래도 보여 드릴까요?")
         return self._show(cards)
 
@@ -247,7 +252,7 @@ class Chat:
         product = next(p for p in self.products if p.product_id == product_id)
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
         return Card(product_id=product_id, name=product.product_name, grade=grade,
-                    reasons=[Reason(text=tidy(r.text), quote=r.quote) for r in reasons],
+                    reasons=[r if r.text in product.description else Reason(text=tidy(r.text), quote=r.quote) for r in reasons],   # 원문은 그대로 둔다
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
     def _answer(self, text: str, card: Card, on_step) -> list[Message]:

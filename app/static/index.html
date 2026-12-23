@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FinSafe Advisor</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 권하기 전에 자기 말을 다시 읽는 AI 챗봇">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
 <div class="stage" id="stage"></div>
@@ -21,7 +21,7 @@
   <section class="scene" data-pose="out"><div class="up">
     <p class="label">AI가 처음 쓴 말</p>
     <p class="big"><span class="lie">원금을 잃을 걱정 없이</span><br><span class="lie">맡기셔도 돼요.</span></p>
-    <p class="sub">AI가 상품 설명을 다시 읽고, 자기 말이 설명과 다르다는 것을 찾아요. 이 말은 고객에게 가지 않아요.</p>
+    <p class="sub">AI가 상품 설명을 다시 읽고, 자기 말이 설명과 다르다는 것을 찾아요. 이 말은 대화에 나오지 않고, 검사 과정에만 남아요.</p>
   </div></section>
   <section class="scene" data-pose="lit"><div class="up">
     <p class="label">고객이 보는 말</p>
@@ -31,7 +31,7 @@
   <section class="scene how" data-pose="how">
     <div><h2>추천은 이렇게 걸러져요</h2>
       <ol class="rows">
-        <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI에게 맡기지 않고 정해진 규칙으로 빼요. 안정형이면 위험 6등급 상품만 남아요.</span></li>
+        <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI에게 맡기지 않고 정해진 규칙으로 빼요. 안정형이면 위험등급이 있는 상품은 6등급만 남아요.</span></li>
         <li><b>AI가 자기 말을 다시 읽어요</b><span>상품 설명과 다르거나 부풀린 말이면 설명에 적힌 문장으로 바꿔요. AI가 하는 일이라 놓치는 말이 있을 수 있어요.</span></li>
         <li><b>근거를 함께 보여 줘요</b><span>추천한 까닭마다 상품 설명의 문장이 붙어요. 무엇을 고쳤는지도 볼 수 있어요.</span></li>
       </ol></div>
@@ -45,6 +45,7 @@
 </main>
 <script type="module">
 import { stage } from '/static/stage.js';
+for (const a of document.querySelectorAll('a[href="/login"]')) a.href += location.search;   // 발표용 주소(?demo)를 챗봇까지 가져간다
 const glass = stage(document.getElementById('stage'), 'hero');
 // 화면 가운데에 온 장면에 맞춰 유리를 옮긴다
 const watch = new IntersectionObserver(list => list.filter(e => e.isIntersecting).forEach(({ target }) => { target.classList.add('in'); glass.fly(target.dataset.pose, target.dataset.pose === 'out' ? 1.8 : 2.6); }), { rootMargin: '-45% 0px -45% 0px' });

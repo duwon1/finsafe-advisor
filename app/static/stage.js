@@ -17,7 +17,7 @@ const ease = x => x < .5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2;
 
 export function stage(box, first, still = matchMedia('(prefers-reduced-motion:reduce)').matches) {
   const canvases = [0, 1].map(() => box.appendChild(document.createElement('canvas'))), shades = SHADES.map(s => { const i = box.appendChild(document.createElement('i')); i.style.background = s; return i; });
-  let from = structuredClone(POSES[first]), now = structuredClone(from), to = POSES[first], start = -9, length = 1, left = 90, quality = .7, slow = 0, last = 0, g;
+  let from = structuredClone(POSES[first]), now = structuredClone(from), to = POSES[first], start = -9, length = 1, left = 90, quality = .7, slow = 0, last = 0, resting = false, g;
   const shade = () => shades.forEach((s, i) => s.classList.toggle('on', i === to.shade));
   shade();
   try { g = glass(...canvases, quality); } catch { return { fly() {} }; }
@@ -31,6 +31,7 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
     if (!still && last && (slow = time - last > .045 ? slow + 1 : Math.max(0, slow - 1)) > 25 && quality > .4) { g.quality(quality -= .15); slow = 0; }   // 느린 컴퓨터에서는 화질을 낮춘다
     last = time;
     if (still && --left <= 0) return;   // 멈춘 유리는 또렷해질 때까지만 그린다
+    if (to === POSES.how && x >= 1) { resting = true; return; }   // 글이 유리를 다 가리는 마지막 장면에서는 쉰다
     requestAnimationFrame(tick);
   };
   if (still) addEventListener('resize', () => { if (left <= 0) { left = 90; tick(); } });
@@ -38,6 +39,7 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
   return { fly(name, seconds = 2.4) {
     if (to === POSES[name]) return;
     from = structuredClone(now); to = POSES[name]; start = performance.now() / 1000; length = seconds; shade();
+    if (resting) { resting = false; last = 0; tick(); }
     if (still && left <= 0) { left = 90; tick(); } else if (still) left = 90;
   } };
 }

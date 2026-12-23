@@ -42,7 +42,7 @@ function cardBox(card, number) {
 function receipt(card) {
   const more = el('button', 'line', '더 물어보기'), again = el('button', 'solid', '새 상담');
   more.onclick = () => text.focus();
-  again.onclick = fresh;
+  again.onclick = guard(fresh);
   return el('article', 'card receipt', el('p', 'grade', '고르신 상품'), el('h3', '', card.name), el('p', 'grade', card.grade), reasons(card), el('div', 'acts', more, again));
 }
 function check(c) {
@@ -74,17 +74,21 @@ function lock(on) {
 }
 
 // ---- 하는 일 ----
+const guard = work => (...args) => work(...args).catch(error => notice(told(error), true));   // 조용히 실패하지 않게 한다
+const told = error => error instanceof TypeError || !error.message ? '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.' : error.message;
 async function load() {
   const view = await (await call('/api/chat')).json();
-  log.replaceChildren(); view.messages.forEach(show); after(view); down();
+  log.replaceChildren(); view.messages.forEach(show); after(view); lock(view.busy);
+  if (view.busy) { log.classList.remove('first'); log.append(el('p', 'now', '답을 만들고 있어요')); setTimeout(guard(load), 1500); }   // 답을 만드는 동안 새로 고친 화면
+  down();
   $('foot').hidden = false; $('back').hidden = true;
-  talks();
+  if (!view.busy) talks();
 }
 async function talks() {
   const list = await (await call('/api/talks')).json();
   $('talks').replaceChildren(...(list.length ? list.map(t => {
     const b = el('button', '', el('span', '', t.title), el('small', '', day(t.created_at)));
-    b.onclick = () => past(t, b);
+    b.onclick = () => guard(past)(t, b);
     return b;
   }) : [el('p', '', '아직 없어요')]));
 }
@@ -109,7 +113,7 @@ async function say(words) {
   const mine = show({ role: '고객', text: words, cards: [] }), now = el('p', 'now', '말씀을 읽고 있어요');
   log.querySelectorAll('.notice.problem').forEach(n => n.remove());
   log.classList.remove('first'); log.append(now); if (typed) { text.value = ''; grow(); } lock(true); down();
-  let last = { type: 'error', text: '연결이 끊겼어요. 다시 보내 주세요.' };
+  let last = { type: 'error', text: '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.' };
   try {
     const reader = (await call('/api/chat/say', { text: words })).body.pipeThrough(new TextDecoderStream()).getReader();
     for (let rest = '', part; !(part = await reader.read()).done;) {
@@ -117,10 +121,10 @@ async function say(words) {
       rest = lines.pop();
       for (const line of lines) { const e = JSON.parse(line); if (e.type === 'step') now.textContent = DOING[e.title] ?? now.textContent; else last = e; }
     }
-  } catch (error) { if (error.message) last.text = error.message; }
+  } catch (error) { last = { type: 'error', text: told(error) }; }
   now.remove(); lock(false);
   if (last.type === 'done') { const boxes = last.messages.map(show); after(last); boxes[0].scrollIntoView({ block: 'nearest' }); if (boxes[0].offsetHeight < scroll.clientHeight) down(); else mine.scrollIntoView(); }
-  else { mine.remove(); notice(last.text, true); if (!text.value) { text.value = words; grow(); } relight(); }
+  else { mine.remove(); notice(last.text, true); if (!text.value) { text.value = words; grow(); } relight().catch(() => {}); }
   text.focus();
 }
 async function relight() { after(await (await call('/api/chat')).json()); }
@@ -128,7 +132,7 @@ async function choose(id) {
   if (busy) return;
   lock(true);
   try { const view = await (await call('/api/chat/choose', { product_id: id })).json(); lock(false); view.messages.forEach(show); after(view); down(); }
-  catch (error) { lock(false); notice(error.message, true); }
+  catch (error) { lock(false); notice(told(error), true); }
 }
 function grow() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; }
 function menu(open) { app.classList.toggle('open', open); $('menu').setAttribute('aria-expanded', open); }
@@ -136,9 +140,9 @@ function menu(open) { app.classList.toggle('open', open); $('menu').setAttribute
 $('form').onsubmit = e => { e.preventDefault(); say(text.value); };
 text.oninput = grow;
 text.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); say(text.value); } };   // 한글을 조합하는 중의 Enter는 보내기가 아니다
-$('new').onclick = fresh;
-$('back').firstElementChild.onclick = load;
-$('out').onclick = async () => { await call('/api/logout', {}); location.href = '/'; };
+$('new').onclick = guard(fresh);
+$('back').firstElementChild.onclick = guard(load);
+$('out').onclick = guard(async () => { await call('/api/logout', {}); location.href = '/'; });
 $('menu').onclick = e => { e.stopPropagation(); menu(!app.classList.contains('open')); };
 document.querySelector('.main').addEventListener('click', () => menu(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') menu(false); });
