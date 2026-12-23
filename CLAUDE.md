@@ -67,3 +67,15 @@ Before you start, find the matching row and call that skill with the Skill tool.
 | All work on a branch is done | `superpowers:finishing-a-development-branch` |
 
 Usual order: `grilling` → `brainstorming` → `writing-plans` → `executing-plans` (with `test-driven-development` inside) → `requesting-code-review` → `verification-before-completion`
+
+## 4. State and record every decision
+
+I must be able to explain every choice in this project to an instructor and in interviews. Whenever you change, fix or choose something that matters (an approach, a tool, a model, a setting, a rule, a screen), do all three in the same turn:
+
+1. **Say it in your message:** what changed, what it was before, why, what else was possible, and what it costs.
+2. **Record it in `docs/decisions.md`:** one card per decision, in the card format that file uses. When a decision changes, update its card and keep the old choice in the comparison table.
+3. **Commit the card with the change it describes.**
+
+Mark each alternative honestly: tried, only considered, or not recorded. Write only numbers that were measured, and say what has not been measured.
+
+Documents I read (reports, study notes, comparisons) are PDFs with diagrams. `docs/decisions.md` is their source.
