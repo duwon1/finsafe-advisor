@@ -15,19 +15,21 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from agents.llm import LLM, OllamaLLM
 from app.accounts import demo_accounts, sign_in
+from app.catalog import FICTIONAL_NOTE, Catalog, open_catalog
 from app.chat import Chat, load_talks
 from app.decision_log import LogEntry
 from app.steps import step_view
-from core.fixtures import get_customer, load_products
+from core.fixtures import get_customer
 from core.models import Customer, Product
 from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range
+from search.embedder import SearchError
 
 COOKIE = "finsafe_session"
 STATIC = Path(__file__).resolve().parent / "static"
@@ -74,12 +76,14 @@ class NewProduct(BaseModel):
 @dataclass
 class Session:
     customer: Customer
+    catalog: Catalog
     chat: Chat | None = None
     steps: dict[int, list[dict]] = field(default_factory=dict)   # 몇 번째 말의 검사 과정인지
     busy: threading.Lock = field(default_factory=threading.Lock)
 
     def open(self, models: Models) -> None:
-        self.chat, self.steps = Chat(self.customer, load_products(), *models), {}
+        shelf = self.catalog
+        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever, join=shelf.join), {}
 
     @contextmanager
     def alone(self) -> Iterator[None]:
@@ -104,7 +108,8 @@ def _models() -> Models:
     return tuple(OllamaLLM(model=os.environ.get(name), client=client) for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL"))
 
 
-def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
+def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None) -> FastAPI:
+    catalog = catalog or open_catalog()
     app = FastAPI(title="FinSafe Advisor", docs_url=None, redoc_url=None, openapi_url=None)
     sessions: dict[str, Session] = {}
     app.state.sessions = sessions
@@ -134,8 +139,9 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
         return FileResponse(STATIC / f"{name}.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/")
-    def main_page():
-        return page("index")
+    def main_page() -> HTMLResponse:
+        text = (STATIC / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(text.replace(FICTIONAL_NOTE, catalog.note), headers={"Cache-Control": "no-store"})
 
     @app.get("/login")
     def login_page(request: Request):
@@ -165,7 +171,7 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
             raise HTTPException(401, WRONG)
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         token = secrets.token_urlsafe(32)
-        sessions[token] = Session(get_customer(customer_id))
+        sessions[token] = Session(get_customer(customer_id), catalog)
         response.set_cookie(COOKIE, token, httponly=True, samesite="lax")
         return {"ok": True}
 
@@ -214,7 +220,7 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
         names, seen = {p.product_id: p.product_name for p in chat.products}, []
 
         def on_step(entry: LogEntry) -> None:
-            seen.append(step_view(entry, names))
+            seen.append(step_view(entry, names, chat.join))
             events.put({"type": "step", **seen[-1]})
 
         def work() -> None:
@@ -253,9 +259,12 @@ def create_app(make_models: Callable[[], Models] = _models) -> FastAPI:
         """발표용. 새로 나온 상품을 이 대화의 목록에만 넣는다."""
         with session.alone():
             number = sum(p.product_id.startswith("NEW-") for p in session.chat.products) + 1
-            session.chat.add_product(Product(
-                product_id=f"NEW-{number}", category=body.category, product_type=body.kind, product_name=body.name, company="",
-                risk_grade=body.grade, principal_protected=body.protected, description=body.description))
+            try:
+                session.chat.add_product(Product(
+                    product_id=f"NEW-{number}", category=body.category, product_type=body.kind, product_name=body.name, company="",
+                    risk_grade=body.grade, principal_protected=body.protected, description=body.description))
+            except SearchError:
+                raise HTTPException(503, SERVER_DOWN) from None
         return {"name": body.name}
 
     @app.get("/api/talks")

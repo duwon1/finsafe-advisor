@@ -71,6 +71,11 @@ class Retriever:
         if missing:
             raise SearchError(f"색인에 없는 상품이 {missing}개 있습니다. 색인을 다시 만드세요")
 
+    def plus(self, product: Product) -> "Retriever":
+        """상품 하나를 더한 새 검색기. 원래 것은 그대로다."""
+        vector = _normalize(np.asarray(self.embedder.embed([product_text(product)]), dtype=np.float32))
+        return Retriever(ProductIndex(self.index.model, [*self.index.ids, product.product_id], np.vstack([self.index.vectors, vector])), self.embedder)
+
     def top_k(self, query: str, products: list[Product], k: int) -> list[Product]:
         if not products:
             return []

@@ -6,6 +6,8 @@ import pytest
 from agents.llm import FakeLLM
 from app import chat as c
 from core.models import Product
+from search.embedder import FakeEmbedder, SearchError
+from search.index import Retriever, build_index
 
 FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
 LOSS = "투자원금의 손실이 발생할 수 있다"
@@ -308,3 +310,62 @@ def test_caution_is_not_repeated_as_a_reason(make):
     two = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "원금 걱정이 없어요.", "quote": FEE}, {"text": "환매수수료가 없어요.", "quote": FEE}]}]}
     card = make([turn("원하는 것"), FULL], [two], [{"needs": []}, lie]).say("노후 자금 3천만 원 3년이요")[-1].cards[0]
     assert [(r.text, r.original) for r in card.reasons] == [("환매수수료가 없어요.", False)] and "투자원금의 손실" in card.cautions[-1]
+
+
+# ---- 상품이 많을 때: 검색해서 후보를 추린다 ----
+
+WORDS = ["국채", "주식", "예금", "환매"]
+
+
+@pytest.fixture
+def searching(customer_by_id, products, tmp_path, monkeypatch):
+    monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
+    embedder = FakeEmbedder(WORDS)
+
+    def build(talk=(), pick=(), judge=(), customer="C-A", products=products, join=str):
+        models = FakeLLM(list(talk)), FakeLLM(list(pick)), FakeLLM(list(judge))
+        return c.Chat(customer_by_id[customer], products, *models, retriever=Retriever(build_index(products, embedder), embedder), join=join)
+    return build
+
+
+def test_candidates_come_from_the_search(searching):
+    steps = []
+    chat = searching([turn("원하는 것"), FULL], [picks("F-001")], [{"needs": []}, checks("F-001")])
+    chat.say("노후 자금 3천만 원을 3년", steps.append)
+    assert [s.step for s in steps].index("후보 검색") < [s.step for s in steps].index("추천 선택")
+    assert [card.product_id for card in chat.shown] == ["F-001"]
+
+
+def test_a_new_product_can_be_found_right_away(searching):
+    chat = searching([turn("원하는 것"), FULL], [picks("D-1")], [{"needs": []}, checks("D-1")])
+    chat.add_product(DEPOSIT)
+    chat.say("예금으로 노후 자금 3천만 원을 3년")
+    assert [card.product_id for card in chat.shown] == ["D-1"]
+
+
+def test_a_product_that_cannot_be_indexed_is_not_added(searching):
+    chat = searching()
+    chat.retriever.embedder.embed = lambda texts: (_ for _ in ()).throw(SearchError("꺼짐"))
+    with pytest.raises(SearchError):
+        chat.add_product(DEPOSIT)
+    assert all(p.product_id != "D-1" for p in chat.products)
+
+
+def test_refused_kind_is_told_even_when_only_a_few_excluded_products_are_kept(searching, products):
+    """검색할 때 흐름은 제외 상품을 가까운 다섯 개만 돌려준다."""
+    stocks = [products[0].model_copy(update={"product_id": f"S-{n}", "product_type": "주식형", "risk_grade": 1}) for n in range(9)]
+    safe = next(p for p in products if p.product_id == "F-001")
+    chat = searching([turn("원하는 것"), conditions("노후 자금", 36, 30000000, "주식형")], [picks("F-001")], [{"needs": []}, checks("F-001")],
+                     products=[safe, *stocks])
+    assert chat.say("주식형 펀드 넣어 주세요")[0].text.startswith("말씀하신 주식형 상품은")
+
+
+def test_sentences_from_the_description_are_shown_on_one_line(searching):
+    text = "환매수수료는 없으나 이 투자신탁은 투자원금의 손\n실이 발생할 수 있습니다."
+    fund = Product(product_id="F-001", category="증권", product_type="채권형", product_name="가상 줄바꿈 펀드", company="", risk_grade=6, description=text)
+    pick = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "환매수수료가 없어요.", "quote": "환매수수료는 없으나"}]}]}
+    caught = {"checks": [{"sentence": "s", "quote": "투자원금의 손\n실이 발생할 수 있습니다", "difference": "위험을 뺌", "verdict": "틀림"}]}
+    chat = searching([turn("원하는 것"), FULL], [pick], [{"needs": []}, caught], products=[fund], join=lambda t: t.replace("\n", ""))
+    card = chat.say("노후 자금 3천만 원을 3년")[0].cards[0]
+    assert "\n" not in card.model_dump_json().replace("\\n", "\n") and any("손실이 발생할 수 있습니다" in s for s in card.cautions)
+

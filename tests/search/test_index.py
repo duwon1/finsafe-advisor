@@ -92,3 +92,15 @@ def test_corrupt_index_is_rejected():
     index.ids = index.ids[:-1]
     with pytest.raises(SearchError, match="색인 파일이 손상됐습니다"):
         Retriever(index, e)
+
+
+def test_plus_adds_one_product_and_leaves_the_original_alone():
+    embedder = FakeEmbedder(["채권", "예금"])
+    fund = Product(product_id="A", category="증권", product_type="채권형", product_name="가상 채권 펀드", company="", risk_grade=5, description="채권에 투자한다.")
+    deposit = Product(product_id="NEW-1", category="예금", product_type="정기예금", product_name="가상 예금", company="", principal_protected=True, description="예금 이자를 준다.")
+    first = Retriever(build_index([fund], embedder), embedder)
+    second = first.plus(deposit)
+    assert [p.product_id for p in second.top_k("예금", [fund, deposit], 2)] == ["NEW-1", "A"]
+    with pytest.raises(SearchError):
+        first.check_covers([deposit])
+

@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 from agents.llm import FakeLLM  # noqa: E402
 from app import web  # noqa: E402
 from app.accounts import demo_accounts  # noqa: E402
+from app.catalog import FICTIONAL_NOTE, REAL_NOTE, Catalog, open_catalog  # noqa: E402
+from core.models import Product  # noqa: E402
+from search.embedder import SearchError  # noqa: E402
 
 ACCOUNT = {a["login_id"][-1].upper(): {"login_id": a["login_id"], "password": a["password"]} for a in demo_accounts()}
 FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
@@ -175,3 +178,34 @@ def test_new_product_is_only_for_this_talk(open_client):
 @pytest.mark.parametrize("text", ["", "   ", "가" * 1001])
 def test_empty_or_too_long_words_are_refused(open_client, text):
     assert open_client(who="A").post("/api/chat/say", json={"text": text}).status_code == 422
+
+
+# ---- 상품 목록: 가상 상품이나 실제 상품 ----
+
+def test_without_an_index_the_products_are_fictional(monkeypatch):
+    monkeypatch.delenv("PRODUCT_INDEX_PATH", raising=False)
+    shelf = open_catalog()
+    assert len(shelf.products) == 12 and shelf.retriever is None
+
+
+def test_with_an_index_the_real_products_are_searched(monkeypatch):
+    fund = Product(product_id="A", category="증권", product_type="채권형", product_name="펀드", company="", risk_grade=5, description="발생한 손실은 투자자가 진다.")
+    monkeypatch.setenv("PRODUCT_INDEX_PATH", "색인.npz")
+    monkeypatch.setattr("app.catalog.open_retriever", lambda embedder: ([fund], "검색기"))
+    shelf = open_catalog()
+    assert (shelf.products, shelf.retriever) == ([fund], "검색기") and "AI Hub" in shelf.note
+    assert shelf.join("손실은\n투자자가") == "손실은 투자자가"
+
+
+def test_main_page_says_where_the_products_come_from(open_client):
+    assert FICTIONAL_NOTE in open_client().get("/").text
+    real = TestClient(web.create_app(catalog=Catalog([], None, str, REAL_NOTE)))
+    assert REAL_NOTE in real.get("/").text and FICTIONAL_NOTE not in real.get("/").text
+
+
+def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):
+    client = open_client(who="A")
+    session = next(iter(client.app.state.sessions.values()))
+    monkeypatch.setattr(session.chat, "add_product", lambda product: (_ for _ in ()).throw(SearchError("꺼짐")))
+    assert client.post("/api/chat/product", json=DEPOSIT).status_code == 503
+

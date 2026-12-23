@@ -4,18 +4,17 @@
 틀린 문장은 새로 지어 쓰지 않고, 판단 모델이 상품 설명에서 고른 구절의 문장을 그대로 보여 준다.
 고쳐 쓰게 했더니 21개 중 5개가 틀렸다(docs/process/2026-12-23-self-check-trial.md).
 """
-import re
 from collections.abc import Iterable
 
 from pydantic import BaseModel, Field, create_model
 
 from agents.llm import LLM, LLMOutputError
+from core.lines import sentence_at
 from core.models import Conditions, Customer, NeedAnswer, NeedCheck, Product, Reason, SelfCheck, Verdict
 from rules.fact_check import ClaimCheck, check_claim, check_quote, find_quote
 
 UNREADABLE = "판단 모델의 답을 읽지 못함"
 MAX_SOURCE_LEN = 200   # 문장이 이보다 길면 인용 구절만 보여 준다
-_SENTENCE_END_RE = re.compile(r"[.!?](?=\s|$)|\n")   # 0.22%의 점은 문장 끝이 아니다
 
 # 특정 상품 종류나 약속하는 말을 예로 들지 않는다. 처음 보는 상품에서도 스스로 판단하는지 재야 한다(설계 4장).
 SELF_CHECK_SYSTEM_PROMPT = (
@@ -100,9 +99,7 @@ def _whole_sentence(source: str, description: str) -> str:
     """원문 구절이 든 문장 전체. 구절이 중간에서 끊겨 있어도 고객이 읽을 수 있게 한다."""
     start = description.index(source)
     end = start + len(source)
-    begins = [m.end() for m in _SENTENCE_END_RE.finditer(description, 0, start)]
-    finish = _SENTENCE_END_RE.search(description, max(start, end - 1))
-    sentence = description[begins[-1] if begins else 0:finish.end() if finish else len(description)].strip()
+    sentence = sentence_at(description, start, end)
     return sentence if len(sentence) <= MAX_SOURCE_LEN else source
 
 

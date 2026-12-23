@@ -42,3 +42,27 @@ def test_silent_description_falls_back_to_the_product_field():
     made = Product(product_id="X", category="증권", product_type="펀드", product_name="가상", company="", description="주식에 투자한다.")
     assert cautions(made) == [NOT_PROTECTED]
     assert cautions(made.model_copy(update={"principal_protected": True})) == []
+
+
+def fund(description):
+    return Product(product_id="X-1", category="증권", product_type="채권형", product_name="가상 줄바꿈 펀드", company="", risk_grade=5, description=description)
+
+
+def test_words_cut_out_of_a_table_are_not_shown():
+    """실제 설명에는 표에서 뽑혀 문장이 아닌 토막이 섞여 있다."""
+    assert cautions(fund("투자원금의 손실이 발생할 수 있습니다.\n환매수수료로 정한 금액")) == ["투자원금의 손실이 발생할 수 있습니다."]
+
+
+def test_a_product_whose_cautions_do_not_mention_loss_still_says_it_can_lose_money():
+    assert cautions(fund("보수는 바뀔 수 있습니다.")) == [NOT_PROTECTED, "보수는 바뀔 수 있습니다."]
+
+
+def test_a_sentence_over_two_lines_is_one_caution():
+    text = "이 투자신탁은 원금을 보장하지 않으므로 투자한 금액의 일부나 전부에서 손\n실이 발생할 수 있습니다."
+    assert cautions(fund(text)) == [text]
+
+
+def test_a_word_cut_at_the_end_of_a_line_is_still_found():
+    text = "이 투자신탁은 실적에 따라 수익이나 손\n실이 생깁니다."
+    assert cautions(fund(text)) == [text]
+

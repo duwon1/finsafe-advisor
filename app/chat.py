@@ -23,6 +23,8 @@ from app.decision_log import DEFAULT_LOG_DIR, DecisionLog, LogEntry
 from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
 from rules.caution import cautions
 from rules.polite import polite
+from rules.suitability import is_suitable
+from search.index import Retriever
 
 STEP_CHOICE = "고객 선택"
 STEP_ANSWER = "질문에 답하기"
@@ -104,11 +106,14 @@ def load_talks(customer_id: str) -> list[Talk]:
 
 
 class Chat:
-    def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM):
+    def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM,
+                 retriever: Retriever | None = None, join: Callable[[str], str] = str):
         self.chat_id, self.created_at = uuid4().hex, datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
         self.llm, self.recommend_llm, self.judge_llm = llm, recommend_llm, judge_llm
+        self.retriever = retriever       # 없으면 상품을 모두 후보로 넘긴다
+        self.join = join                 # 설명의 줄을 잇는 함수
         self.messages: list[Message] = [Message(role="AI", text=GREETING)]
         self.phase: Literal["대화", "보여 줄까요"] = "대화"
         self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
@@ -121,6 +126,8 @@ class Chat:
     def add_product(self, product: Product) -> None:
         if any(p.product_id == product.product_id for p in self.products):
             raise ValueError(f"이미 있는 상품 번호입니다: {product.product_id}")
+        if self.retriever:
+            self.retriever = self.retriever.plus(product)
         self.products.append(product)
 
     def save(self) -> Path:
@@ -225,7 +232,7 @@ class Chat:
 
     def _recommend(self, question: str, conditions: Conditions, on_step) -> list[Message]:
         result = consult(self.customer, question, self._candidates(question), self.llm, recommend_llm=self.recommend_llm,
-                         judge_llm=self.judge_llm, conditions=conditions, on_step=on_step)
+                         judge_llm=self.judge_llm, retriever=self.retriever, conditions=conditions, on_step=on_step)
         self.result, self.log = result, DecisionLog.model_validate(result.log)
         self.log.save()
         self.shown, self.offered, self.phase = [], [], "대화"
@@ -248,9 +255,8 @@ class Chat:
     def _refused_kind(self) -> str:
         """고객이 말한 종류가 투자성향 때문에 모두 빠졌으면 그렇다고 먼저 말한다."""
         kind = self.result.conditions.product_type if self.result.conditions else None
-        ids = {p.product_id for p in self.products if p.product_type == kind}
-        excluded = {e.product_id for e in self.result.exclusions}
-        if not ids or not ids <= excluded:
+        of_kind = [p for p in self.products if p.product_type == kind]
+        if not of_kind or any(is_suitable(self.customer.risk_type, p) for p in of_kind):
             return ""
         return (f"말씀하신 {kind} 상품은 고객님의 투자성향({self.customer.risk_type})보다 위험해서 권해 드릴 수 없어요. "
                 "대신 성향에 맞는 상품을 찾았어요. ")
@@ -260,9 +266,9 @@ class Chat:
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
         warnings = cautions(product)
         reasons = [r for r in reasons if r.text not in warnings] or reasons
-        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=[polite(w) for w in warnings],
-                    reasons=[CardReason(text=polite(r.text), quote=r.quote, original=True) if r.text in product.description
-                             else CardReason(text=tidy(r.text), quote=r.quote) for r in reasons],
+        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=[polite(self.join(w)) for w in warnings],
+                    reasons=[CardReason(text=polite(self.join(r.text)), quote=self.join(r.quote), original=True) if r.text in product.description
+                             else CardReason(text=tidy(r.text), quote=self.join(r.quote)) for r in reasons],
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
     def _answer(self, text: str, card: Card, on_step) -> list[Message]:
@@ -276,4 +282,4 @@ class Chat:
         self.log._on_step = None
         self.log.save()
         original = answer.check is not None and answer.check.shown == "원문"   # 답 자체가 상품 설명의 문장이라 근거를 되풀이하지 않는다
-        return self._reply(polite(tidy(answer.text)), quote=None if original else answer.quote)
+        return self._reply(polite(tidy(self.join(answer.text))), quote=None if original or not answer.quote else self.join(answer.quote))

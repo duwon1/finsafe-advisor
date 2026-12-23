@@ -2,7 +2,8 @@
 import pytest
 
 from app import steps as s
-from app.decision_log import LogEntry
+from app.decision_log import STEP_RETRIEVE, STEP_SELF_CHECK, LogEntry
+from app.steps import step_view
 
 
 @pytest.mark.parametrize("entry, title, words", [
@@ -41,3 +42,28 @@ def test_period(months, text):
 @pytest.mark.parametrize("won, text", [(30000000, "3,000만 원"), (150000000, "1억 5,000만 원"), (100000000, "1억 원"), (5500, "5,500원")])
 def test_money(won, text):
     assert s.money(won) == text
+
+
+def test_search_step_says_how_many_were_searched_and_found():
+    entry = LogEntry(step=STEP_RETRIEVE, result="후보 10건", detail={"searched": 7404, "shortlist": list("abcdefghij"), "matched": [2] * 9 + [1],
+                                                                 "product_type": "주식형", "risk_preference": "높게"})
+    view = step_view(entry, {})
+    assert view["title"] == "상품 검색 (RAG)" and view["text"] == "7,404개에서 10개를 찾음"
+    assert "말씀하신 조건에 모두 맞는 상품은 9개" in view["note"]
+
+
+def test_search_step_without_stated_conditions_only_tells_the_order():
+    entry = LogEntry(step=STEP_RETRIEVE, result="후보 2건", detail={"searched": 12, "shortlist": ["a", "b"], "matched": [0, 0],
+                                                                "product_type": None, "risk_preference": None})
+    assert "모두 맞는" not in step_view(entry, {})["note"]
+
+
+def test_search_step_after_an_error_keeps_the_result():
+    assert step_view(LogEntry(step=STEP_RETRIEVE, result="오류", detail={"reason": "꺼짐"}), {})["text"] == "오류"
+
+
+def test_original_sentences_in_the_check_are_put_back_on_one_line():
+    check = {"before": "안전해요.", "after": "손\n실이 난다.", "why": "다름", "shown": "원문"}
+    view = step_view(LogEntry(step=STEP_SELF_CHECK, result="원문 1건", detail={"product_id": "A", "checks": [check]}), {"A": "가"}, lambda t: t.replace("\n", ""))
+    assert view["checks"][0]["after"] == "손실이 난다."
+
