@@ -41,12 +41,15 @@ def is_suitable(risk_type: RiskType, product: Product) -> bool:
     return product.risk_grade >= MIN_ALLOWED_GRADE[risk_type]
 
 
+def allowed_range(risk_type: RiskType) -> str:
+    lowest = MIN_ALLOWED_GRADE[risk_type]
+    return f"{LOWEST_RISK_GRADE}등급" if lowest == LOWEST_RISK_GRADE else f"{lowest}~{LOWEST_RISK_GRADE}등급"
+
+
 def _exclusion_reason(risk_type: RiskType, product: Product) -> str:
     if product.risk_grade is None:
         return "위험등급 정보 없음"
-    lowest = MIN_ALLOWED_GRADE[risk_type]
-    allowed_range = f"{LOWEST_RISK_GRADE}등급" if lowest == LOWEST_RISK_GRADE else f"{lowest}~{LOWEST_RISK_GRADE}등급"
-    return f"상품 위험 {product.risk_grade}등급, {risk_type} 허용 범위({allowed_range}) 밖"
+    return f"상품 위험 {product.risk_grade}등급, {risk_type} 허용 범위({allowed_range(risk_type)}) 밖"
 
 
 def check_suitability(risk_type: RiskType, products: list[Product]) -> SuitabilityResult:

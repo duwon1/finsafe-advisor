@@ -201,3 +201,19 @@ def test_only_checked_sentences_reach_the_customer(make):
     chat = make([turn("원하는 것"), FULL], [picks("F-001")], [{"needs": []}, lie])
     card = chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0]
     assert "F-001 이유예요." not in card.model_dump_json() and LOSS in card.reasons[0].text
+
+
+def test_suggested_replies_follow_the_talk(make):
+    chat = make([turn("원하는 것"), conditions(), turn("원하는 것"), FULL, turn("원하는 것"), FULL], [picks("F-001"), picks("F-001")],
+                [{"needs": []}, checks("F-001"), {"needs": ["원금 보장"]}, checks("F-001", "안 맞음")])
+    assert chat.suggestions() == c.FIRST_WORDS
+    chat.say("추천해 주세요")
+    assert chat.suggestions() == c.REPLIES["period_months"]
+    chat.say("3년이요")
+    assert chat.suggestions()[0] == "1번은 손실이 날 수 있어요?"
+    chat.say("원금 보장되는 걸로 주세요")
+    assert chat.suggestions() == c.SHOW_OR_NOT
+
+
+def test_nothing_is_suggested_without_a_diagnosis(make):
+    assert make(customer="C-D").suggestions() == []

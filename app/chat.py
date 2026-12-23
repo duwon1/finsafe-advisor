@@ -30,6 +30,13 @@ QUESTIONS = {   # 물을 차례대로. 키는 Conditions의 칸
     "amount_won": "얼마 정도를 넣으실 생각이세요?",
     "purpose": "어디에 쓰실 돈인지 알려 주시겠어요?",
 }
+REPLIES = {     # 물은 것마다 눌러서 답할 말
+    "period_months": ["1년", "3년", "5년", "잘 모르겠어요"],
+    "amount_won": ["500만 원", "1천만 원", "3천만 원", "잘 모르겠어요"],
+    "purpose": ["노후 자금", "목돈 마련", "여유 자금", "잘 모르겠어요"],
+}
+FIRST_WORDS = ["안전하게 굴릴 상품을 찾고 있어요", "퇴직금 3천만 원을 3년 맡기고 싶어요", "원금 보장되는 걸로 주세요", "주식형 펀드 넣어 주세요"]
+SHOW_OR_NOT = ["네, 보여 주세요", "아니요, 괜찮아요"]
 GREETING = "안녕하세요. 어떤 금융상품을 찾으세요? 기간이나 금액, 바라는 점을 편하게 말씀해 주세요."
 RECOMMEND = "이 상품을 권해 드려요. 이유와 근거를 확인해 보세요."
 GUIDE = "저는 금융상품 상담만 도와드릴 수 있어요. 찾는 상품이나 추천받은 상품에 대해 말씀해 주세요."
@@ -146,6 +153,19 @@ class Chat:
         new = self._reply(CHOSEN, receipt=card)
         self.save()
         return new
+
+    def suggestions(self) -> list[str]:
+        """입력 칸 위에 버튼으로 둘 말."""
+        if self.customer.risk_type is None:
+            return []
+        if self.phase == "보여 줄까요":
+            return SHOW_OR_NOT
+        field = next((f for f, question in QUESTIONS.items() if question == self.messages[-1].text), None)
+        if field:
+            return REPLIES[field]
+        if self.shown:
+            return ["1번은 손실이 날 수 있어요?", f"{min(2, len(self.shown))}번은 중간에 찾을 수 있어요?", "더 안전한 상품으로 다시 찾아 주세요"]
+        return FIRST_WORDS
 
     # ---- 안에서 쓰는 것 ----
 

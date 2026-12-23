@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>로그인 | FinSafe Advisor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<div class="stage" id="stage"></div>
+<div class="gate">
+  <header><a class="brand" href="/">FinSafe Advisor</a></header>
+  <main>
+    <h1>로그인</h1>
+    <p class="lead">이 서비스는 AI가 답해요. 틀릴 수 있어요.</p>
+    <form id="form">
+      <label class="field">아이디<input id="login_id" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label class="field">비밀번호<input id="password" type="password" autocomplete="current-password" required></label>
+      <p class="problem" id="problem" role="alert" hidden></p>
+      <button class="solid">로그인</button>
+    </form>
+    <section class="demo"><h2>체험용 고객</h2><p>모두 가상 고객이에요. 누르면 아이디와 비밀번호가 채워져요.</p><ul id="demo"></ul></section>
+  </main>
+</div>
+<script type="module">
+import { stage } from '/static/stage.js';
+stage(document.getElementById('stage'), 'gate', true);
+const $ = id => document.getElementById(id);
+for (const a of await (await fetch('/api/demo')).json()) {
+  const li = document.createElement('li'), b = document.createElement('button'), name = document.createElement('b'), about = document.createElement('small');
+  name.textContent = a.label; about.textContent = `${a.about}, ${a.risk_type ?? '진단 전'}`; b.type = 'button'; b.append(name, about);
+  b.onclick = () => { $('login_id').value = a.login_id; $('password').value = a.password; $('problem').hidden = true; for (const o of $('demo').querySelectorAll('button')) o.setAttribute('aria-pressed', o === b); $('form').querySelector('.solid').focus(); };
+  li.append(b); $('demo').append(li);
+}
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: $('login_id').value.trim(), password: $('password').value }) }).catch(() => null);
+  if (r?.ok) { location.href = '/profile' + location.search; return; }
+  $('problem').textContent = r?.status === 401 ? (await r.json()).detail : '로그인하지 못했어요. 잠시 뒤에 다시 시도해 주세요.'; $('problem').hidden = false;
+};
+</script>
+</body>
+</html>

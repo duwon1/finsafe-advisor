@@ -1,0 +1,162 @@
+"""서버(app/web.py). 가짜 모델로 로그인부터 선택 기록까지 돌린다."""
+import json
+import threading
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from agents.llm import FakeLLM  # noqa: E402
+from app import web  # noqa: E402
+from app.accounts import demo_accounts  # noqa: E402
+
+ACCOUNT = {a["login_id"][-1].upper(): {"login_id": a["login_id"], "password": a["password"]} for a in demo_accounts()}
+FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
+LIE = "수수료가 없어서 원금 걱정이 없어요."
+WISH = {"kind": "원하는 것", "product_number": None}
+FULL = {"purpose": "노후 자금", "period_months": 36, "amount_won": 30000000, "product_type": None, "risk_preference": None}
+PICK = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": LIE, "quote": FEE}]}]}
+CAUGHT = {"checks": [{"sentence": LIE, "quote": "투자원금의 손실이 발생할 수 있다", "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
+DEPOSIT = {"name": "가상 든든 정기예금", "category": "예금", "kind": "정기예금", "grade": None, "protected": True, "description": "연 3.0% 이자를 준다."}
+
+
+class Down:
+    def chat_json(self, *_):
+        raise ConnectionError("꺼짐")
+
+
+@pytest.fixture
+def open_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
+
+    def build(models=None, who=None, confirm=True):
+        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL]), FakeLLM([PICK]), FakeLLM([{"needs": []}, CAUGHT])))))
+        if who:
+            assert client.post("/api/login", json=ACCOUNT[who]).status_code == 200
+            if confirm:
+                assert client.post("/api/profile", json={"unchanged": True}).json()["ok"]
+        return client
+    return build
+
+
+def say(client, text="노후 자금 3천만 원을 3년 맡기고 싶어요"):
+    response = client.post("/api/chat/say", json={"text": text})
+    assert response.status_code == 200
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_pages_lead_to_the_next_step(open_client):
+    client = open_client()
+
+    def goes(page):
+        return client.get(page, follow_redirects=False).headers.get("location")
+    assert client.get("/").status_code == 200 and client.get("/login").status_code == 200
+    assert goes("/profile") == "/login" and goes("/chat") == "/login"
+    client.post("/api/login", json=ACCOUNT["A"])
+    assert goes("/login") == "/profile" and goes("/chat") == "/profile" and client.get("/profile").status_code == 200
+    client.post("/api/profile", json={"unchanged": True})
+    assert client.get("/chat", follow_redirects=False).status_code == 200
+
+
+def test_sign_in_and_out(open_client):
+    client = open_client()
+    assert client.post("/api/login", json={"login_id": ACCOUNT["A"]["login_id"], "password": "x"}).status_code == 401
+    assert client.get("/api/me").status_code == 401
+    cookie = client.post("/api/login", json=ACCOUNT["A"]).headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+    me = client.get("/api/me").json()
+    assert (me["label"], me["risk_type"], me["state"], me["grades"]) == ("가상 고객 A", "안정형", "있음", "6등급")
+    old = client.cookies[web.COOKIE]
+    client.post("/api/logout")
+    client.cookies.set(web.COOKIE, old)   # 옛 쿠키를 다시 넣어도 들어가지 못한다
+    assert client.get("/api/me").status_code == 401
+
+
+def test_talk_needs_a_confirmed_diagnosis(open_client):
+    client = open_client(who="A", confirm=False)
+    assert client.get("/api/chat").status_code == 403 and client.post("/api/chat/say", json={"text": "안녕"}).status_code == 403
+    assert client.post("/api/profile", json={"unchanged": False}).json() == {"ok": False, "text": web.CHANGED}
+    assert client.get("/api/chat").status_code == 403
+    client.post("/api/profile", json={"unchanged": True})
+    assert client.get("/api/chat").status_code == 200
+    client.post("/api/profile", json={"unchanged": False})   # 대화를 하다가도 바뀌었다고 하면 닫힌다
+    assert client.get("/api/chat").status_code == 403
+
+
+def test_customer_without_a_diagnosis_cannot_open_a_talk(open_client):
+    client = open_client(who="D", confirm=False)
+    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["없음"]}
+    assert client.get("/api/chat").status_code == 403
+
+
+def test_steps_come_first_and_the_lie_stays_in_the_steps(open_client):
+    client = open_client(who="A")
+    lines = say(client)
+    assert [line["type"] for line in lines] == ["step"] * (len(lines) - 1) + ["done"] and len(lines) > 5
+    [message] = lines[-1]["messages"]
+    assert "투자원금의 손실" in message["cards"][0]["reasons"][0]["text"]
+    assert LIE not in json.dumps({k: v for k, v in message.items() if k != "steps"}, ensure_ascii=False)
+    assert LIE in json.dumps(message["steps"], ensure_ascii=False)
+    again = client.get("/api/chat").json()   # 새로 고쳐도 그대로다
+    assert again["messages"][-1] == message and again["suggestions"] == lines[-1]["suggestions"] and again["choosable"] == ["F-001"]
+
+
+def test_choice_is_recorded_and_seen_in_past_talks_of_its_owner_only(open_client):
+    client = open_client(who="A")
+    say(client)
+    chosen = client.post("/api/chat/choose", json={"product_id": "F-001"}).json()["messages"][-1]
+    assert chosen["receipt"]["product_id"] == "F-001"
+    assert client.post("/api/chat/choose", json={"product_id": "F-999"}).status_code == 409
+    assert client.get("/api/talks").json() == []   # 지금 하는 대화는 지난 상담이 아니다
+    client.post("/api/chat/new")
+    [talk] = client.get("/api/talks").json()
+    assert talk["title"] == "노후 자금 3천만 원을 3년 맡기고 싶어요"
+    assert client.get(f"/api/talks/{talk['chat_id']}").json()["messages"][-1]["receipt"]["product_id"] == "F-001"
+    other = open_client(who="B")
+    assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
+    assert other.get("/api/talks/..%2F..%2Fx").status_code == 404
+
+
+def test_server_down_keeps_the_talk_and_allows_another_try(open_client):
+    client = open_client(models=lambda: (Down(), Down(), Down()), who="A")
+    for _ in range(2):
+        assert say(client) == [{"type": "error", "text": web.SERVER_DOWN}]
+    assert len(client.get("/api/chat").json()["messages"]) == 1
+
+
+def test_second_message_waits_for_the_first(open_client):
+    entered, leave = threading.Event(), threading.Event()
+
+    class Slow:
+        def chat_json(self, *_):
+            entered.set()
+            leave.wait(10)
+            raise ConnectionError("꺼짐")
+    client = open_client(models=lambda: (Slow(), Slow(), Slow()), who="A")
+    first = threading.Thread(target=say, args=(client,))
+    first.start()
+    assert entered.wait(10)
+    try:
+        for path, body in (("chat/say", {"text": "또"}), ("chat/choose", {"product_id": "F-001"}), ("chat/new", {}),
+                           ("chat/product", DEPOSIT), ("profile", {"unchanged": False})):
+            assert client.post(f"/api/{path}", json=body).status_code == 409
+    finally:
+        leave.set()
+        first.join()
+
+
+def test_new_product_is_only_for_this_talk(open_client):
+    client = open_client(who="A")
+    assert client.post("/api/chat/product", json=DEPOSIT).json() == {"name": "가상 든든 정기예금"}
+    assert client.post("/api/chat/product", json={**DEPOSIT, "name": "  "}).status_code == 422
+    session = next(iter(client.app.state.sessions.values()))
+    assert session.chat.products[-1].product_id == "NEW-1"
+    client.post("/api/chat/new")
+    assert "NEW-1" not in [p.product_id for p in session.chat.products]
+
+
+@pytest.mark.parametrize("text", ["", "   ", "가" * 1001])
+def test_empty_or_too_long_words_are_refused(open_client, text):
+    assert open_client(who="A").post("/api/chat/say", json={"text": text}).status_code == 422
