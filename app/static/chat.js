@@ -32,18 +32,19 @@ function reasons(card) {
   return el('ul', 'reasons', ...card.reasons.map(r => r.text.includes(r.quote)   // AI의 말이 아니라 상품 설명의 문장이다
     ? el('li', '', el('small', '', '상품 설명에 적힌 말'), source(r.text)) : el('li', '', r.text, source(r.quote))));
 }
+const warn = card => card.cautions?.length ? el('section', 'warn', el('h4', '', '꼭 알아 두세요'), ...card.cautions.map(words => el('q', '', words))) : null;
 function cardBox(card, number) {
   const needs = card.needs.length ? el('ul', 'needs', ...card.needs.map(n => el('li', n.answer === '맞음' ? 'met' : 'unmet', `${n.need}: ${n.answer}`))) : null;
   const pick = el('button', 'line pick', '이 상품으로 할게요');
   pick.dataset.id = card.product_id;
   pick.onclick = () => choose(card.product_id);
-  return el('article', 'card', el('h3', '', `${number}. ${card.name}`), el('p', 'grade', card.grade), needs, reasons(card), pick);
+  return el('article', 'card', el('h3', '', `${number}. ${card.name}`), el('p', 'grade', card.grade), needs, reasons(card), warn(card), pick);
 }
 function receipt(card) {
   const more = el('button', 'line', '더 물어보기'), again = el('button', 'solid', '새 상담');
   more.onclick = () => text.focus();
   again.onclick = guard(fresh);
-  return el('article', 'card receipt', el('p', 'grade', '고르신 상품'), el('h3', '', card.name), el('p', 'grade', card.grade), reasons(card), el('div', 'acts', more, again));
+  return el('article', 'card receipt', el('p', 'grade', '고르신 상품'), el('h3', '', card.name), el('p', 'grade', card.grade), reasons(card), warn(card), el('div', 'acts', more, again));
 }
 function check(c) {
   if (c.shown === '그대로') return el('li', '', el('em', '', '맞음'), el('div', '', c.before));

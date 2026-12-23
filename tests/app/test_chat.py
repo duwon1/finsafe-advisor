@@ -293,3 +293,18 @@ def test_source_sentences_are_shown_untouched(make):
     chat = make([turn("원하는 것"), FULL], [picks("P-1")], [{"needs": []}, {"checks": [{"sentence": "s", "quote": "1 억 원까지 넣을 수 있다", "difference": "다름", "verdict": "틀림"}]}])
     chat.add_product(Product(product_id="P-1", category="예금", product_type="예금", product_name="가상", company="", principal_protected=True, description="1 억 원까지 넣을 수 있다."))
     assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있다."
+
+
+def test_cautions_are_always_on_the_card_and_the_receipt(make):
+    chat = recommended(make)
+    assert [LOSS in " ".join(chat.shown[0].cautions), "손실이 발생할 수 있다" in " ".join(chat.shown[1].cautions)] == [True, True]
+    assert chat.choose("F-001")[-1].receipt.cautions == chat.shown[0].cautions
+
+
+def test_caution_is_not_repeated_as_a_reason(make):
+    """틀린 이유가 원문으로 바뀌면 주의 문장이 이유 자리에 온다. 주의에 이미 있으므로 이유에서는 뺀다."""
+    lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"},
+                      {"sentence": "s", "quote": FEE, "difference": "없음", "verdict": "맞음"}]}
+    two = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "원금 걱정이 없어요.", "quote": FEE}, {"text": "환매수수료가 없어요.", "quote": FEE}]}]}
+    card = make([turn("원하는 것"), FULL], [two], [{"needs": []}, lie]).say("노후 자금 3천만 원 3년이요")[-1].cards[0]
+    assert [r.text for r in card.reasons] == ["환매수수료가 없어요."] and LOSS in card.cautions[-1]

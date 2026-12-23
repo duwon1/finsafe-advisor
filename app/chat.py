@@ -21,6 +21,7 @@ from agents.self_check import customer_context
 from agents.turn import read_turn
 from app.decision_log import DEFAULT_LOG_DIR, DecisionLog, LogEntry
 from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
+from rules.caution import cautions
 
 STEP_CHOICE = "고객 선택"
 STEP_ANSWER = "질문에 답하기"
@@ -63,6 +64,7 @@ class Card(BaseModel):
     grade: str
     reasons: list[Reason]
     needs: list[NeedCheck] = []
+    cautions: list[str] = []      # 상품 설명의 주의 문장. AI와 상관없이 늘 보여 준다
 
 
 class Message(BaseModel):
@@ -251,7 +253,9 @@ class Chat:
     def _card(self, product_id: str, reasons: list[Reason]) -> Card:
         product = next(p for p in self.products if p.product_id == product_id)
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
-        return Card(product_id=product_id, name=product.product_name, grade=grade,
+        warnings = cautions(product)
+        reasons = [r for r in reasons if r.text not in warnings] or reasons
+        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=warnings,
                     reasons=[r if r.text in product.description else Reason(text=tidy(r.text), quote=r.quote) for r in reasons],   # 원문은 그대로 둔다
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
