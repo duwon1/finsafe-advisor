@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 812" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>메인에서 상담 기록까지, 고객이 지나는 다섯 화면</title>
+<desc>메인, 로그인, 투자성향 확인, 챗봇, 선택 기록 순서로 이어진다. 투자성향이 없거나 기한이 지났거나 바뀌었으면 진단을 안내하고 추천하지 않는다.</desc>
+<rect width="480" height="812" fill="#ffffff"/>
+<rect x="16" y="12" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="32" y="38" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">1. 메인 페이지</text>
+<text x="32" y="61" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">로그인하지 않아도 볼 수 있다</text>
+<text x="32" y="82" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">하는 일, 예시 대화, 못 하는 일</text>
+<path d="M164 94 V131" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 130 H169 L164 138 z" fill="#5b6470"/><text x="176" y="120.0" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">상담 시작하기</text>
+<rect x="16" y="138" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="32" y="164" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">2. 로그인</text>
+<text x="32" y="187" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">아이디와 비밀번호 (가상 고객)</text>
+<text x="32" y="208" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">“AI가 답하는 서비스예요” 미리 알림</text>
+<path d="M164 220 V257" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 256 H169 L164 264 z" fill="#5b6470"/>
+<rect x="16" y="264" width="296" height="48" rx="24" fill="#ffffff" stroke="#16181d" stroke-width="1.25"/>
+<text x="164" y="293" font-size="14" fill="#16181d" font-weight="600" text-anchor="middle">쓸 수 있는 투자성향이 있나?</text>
+<path d="M312 288 H359" stroke="#b45309" stroke-width="1.5" fill="none"/><path d="M358 283 V293 L366 288 z" fill="#b45309"/><text x="337.0" y="280" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">없음</text>
+<path d="M164 312 V349" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 348 H169 L164 356 z" fill="#5b6470"/><text x="176" y="338.0" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">있음</text>
+<rect x="16" y="356" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="32" y="382" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">3. 투자성향 확인</text>
+<text x="32" y="405" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">“위험중립형으로 진단받으셨어요.</text>
+<text x="32" y="426" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">그 뒤로 바뀐 것이 있으세요?”</text>
+<path d="M312 397 H359" stroke="#b45309" stroke-width="1.5" fill="none"/><path d="M358 392 V402 L366 397 z" fill="#b45309"/><text x="337.0" y="389" font-size="13" fill="#b45309" font-weight="600" text-anchor="middle">바뀜</text>
+<rect x="366" y="252" width="100" height="186" rx="8" fill="#fdf0e1" stroke="#b45309" stroke-width="1.25"/>
+<text x="416" y="300" font-size="15" fill="#b45309" font-weight="700" text-anchor="middle">진단 안내</text>
+<text x="416" y="324" font-size="13" fill="#16181d" font-weight="400" text-anchor="middle">진단을 먼저</text>
+<text x="416" y="344" font-size="13" fill="#16181d" font-weight="400" text-anchor="middle">받아 달라고</text>
+<text x="416" y="364" font-size="13" fill="#16181d" font-weight="400" text-anchor="middle">안내한다.</text>
+<text x="416" y="384" font-size="13" fill="#16181d" font-weight="400" text-anchor="middle">추천은 하지</text>
+<text x="416" y="404" font-size="13" fill="#16181d" font-weight="400" text-anchor="middle">않는다.</text>
+<path d="M164 438 V475" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 474 H169 L164 482 z" fill="#5b6470"/><text x="176" y="464.0" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">그대로예요</text>
+<rect x="16" y="482" width="296" height="103" rx="8" fill="#e2f5f1" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="32" y="508" font-size="16" fill="#0a8f7a" font-weight="700" text-anchor="start">4. 챗봇</text>
+<text x="32" y="531" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">원하는 것을 말한다 → AI가 되묻는다</text>
+<text x="32" y="552" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">AI가 자기 말을 검사한 뒤 추천한다</text>
+<text x="32" y="573" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">궁금한 것을 더 묻는다</text>
+<path d="M164 585 V622" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 621 H169 L164 629 z" fill="#5b6470"/><text x="176" y="611.0" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">이 상품으로 할게요</text>
+<rect x="16" y="629" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="32" y="655" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">5. 선택 기록</text>
+<text x="32" y="678" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">고른 상품과 추천한 까닭을 남긴다</text>
+<text x="32" y="699" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">“가입은 하지 않아요” 안내</text>
+<path d="M312 670 H416 V534 H319" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M320 529 V539 L312 534 z" fill="#5b6470"/>
+<text x="406" y="606" font-size="13" fill="#5b6470" font-weight="400" text-anchor="end">더 묻거나</text>
+<text x="406" y="624" font-size="13" fill="#5b6470" font-weight="400" text-anchor="end">새로 상담</text>
+<path d="M164 711 V748" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 747 H169 L164 755 z" fill="#5b6470"/>
+<rect x="16" y="755" width="296" height="44" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25" stroke-dasharray="4 3"/>
+<text x="164" y="782" font-size="14" fill="#16181d" font-weight="600" text-anchor="middle">지난 상담 다시 보기 · 로그아웃</text>
+</svg>

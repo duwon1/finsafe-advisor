@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 500" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
+<title>로그인한 뒤의 챗봇 화면</title>
+<desc>왼쪽에 새 상담과 지난 상담, 가운데에 말풍선 대화와 추천 상품, 아래에 추천 질문과 입력 칸이 있다.</desc>
+<rect width="720" height="500" fill="#ffffff"/>
+<rect x="8" y="8" width="704" height="484" rx="10" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<path d="M184 8 V492 M184 52 H712" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="24" y="36" font-size="15" fill="#16181d" font-weight="700" text-anchor="start">FinSafe Advisor</text>
+<rect x="24" y="56" width="144" height="34" rx="6" fill="#0a8f7a" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="96" y="78" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">새 상담</text>
+<text x="24" y="120" font-size="12" fill="#5b6470" font-weight="600" text-anchor="start">지난 상담</text>
+<text x="24" y="144" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">등록금 5천만 원, 5년</text>
+<text x="24" y="162" font-size="12" fill="#5b6470" font-weight="400" text-anchor="start">12월 23일</text>
+<text x="24" y="190" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">여윳돈 1천만 원</text>
+<text x="24" y="208" font-size="12" fill="#5b6470" font-weight="400" text-anchor="start">12월 22일</text>
+<path d="M24 446 H168" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="24" y="470" font-size="13" fill="#16181d" font-weight="600" text-anchor="start">가상 고객 B</text>
+<text x="168" y="470" font-size="12" fill="#5b6470" font-weight="400" text-anchor="end">로그아웃</text>
+<rect x="200" y="18" width="156" height="24" rx="12" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="278" y="35" font-size="12" fill="#16181d" font-weight="600" text-anchor="middle">투자성향: 위험중립형</text>
+<text x="696" y="35" font-size="12" fill="#5b6470" font-weight="400" text-anchor="end">AI가 답하고 있어요. 틀릴 수 있어요.</text>
+<rect x="412" y="66" width="284" height="32" rx="14" fill="#e2f5f1" stroke="#e2f5f1" stroke-width="1.25"/>
+<text x="428" y="87" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">등록금 5천만 원을 5년 모으고 싶어요</text>
+<rect x="200" y="110" width="224" height="32" rx="14" fill="#f5f6f9" stroke="#f5f6f9" stroke-width="1.25"/>
+<text x="216" y="131" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">이 상품들을 권해 드려요.</text>
+<rect x="200" y="152" width="240" height="130" rx="10" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="216" y="178" font-size="15" fill="#16181d" font-weight="700" text-anchor="start">가상 상품 1</text>
+<text x="424" y="178" font-size="12" fill="#5b6470" font-weight="400" text-anchor="end">위험 4등급</text>
+<text x="216" y="204" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">추천 이유와 근거 문장</text>
+<text x="216" y="224" font-size="12" fill="#5b6470" font-weight="400" text-anchor="start">“상품 설명 원문”</text>
+<rect x="216" y="238" width="208" height="30" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="320" y="258" font-size="13" fill="#0a8f7a" font-weight="700" text-anchor="middle">이 상품으로 할게요</text>
+<rect x="452" y="152" width="240" height="130" rx="10" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="468" y="178" font-size="15" fill="#16181d" font-weight="700" text-anchor="start">가상 상품 2</text>
+<text x="676" y="178" font-size="12" fill="#5b6470" font-weight="400" text-anchor="end">위험 5등급</text>
+<text x="468" y="204" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">추천 이유와 근거 문장</text>
+<text x="468" y="224" font-size="12" fill="#5b6470" font-weight="400" text-anchor="start">“상품 설명 원문”</text>
+<rect x="468" y="238" width="208" height="30" rx="6" fill="#ffffff" stroke="#0a8f7a" stroke-width="1.25"/>
+<text x="572" y="258" font-size="13" fill="#0a8f7a" font-weight="700" text-anchor="middle">이 상품으로 할게요</text>
+<rect x="200" y="296" width="492" height="74" rx="8" fill="#efedff" stroke="#6a5cff" stroke-width="1.25" stroke-dasharray="4 3"/>
+<text x="216" y="318" font-size="13" fill="#6a5cff" font-weight="700" text-anchor="start">검사 과정 보기</text>
+<text x="676" y="318" font-size="12" fill="#5b6470" font-weight="400" text-anchor="end">누르면 펼친다</text>
+<text x="216" y="340" font-size="13" fill="#16181d" font-weight="400" text-anchor="start">AI가 처음 쓴 말 → 상품 설명과 다름 → 원문으로 바꿈</text>
+<text x="216" y="359" font-size="12" fill="#5b6470" font-weight="400" text-anchor="start">등급 확인, 근거 확인</text>
+<rect x="200" y="392" width="172" height="28" rx="14" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="286.0" y="411" font-size="12" fill="#16181d" font-weight="400" text-anchor="middle">1번은 손실이 날 수 있어요?</text>
+<rect x="382" y="392" width="160" height="28" rx="14" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="462.0" y="411" font-size="12" fill="#16181d" font-weight="400" text-anchor="middle">2번은 언제 찾을 수 있어요?</text>
+<rect x="552" y="392" width="140" height="28" rx="14" fill="#ffffff" stroke="#d5d9e0" stroke-width="1.25"/>
+<text x="622.0" y="411" font-size="12" fill="#16181d" font-weight="400" text-anchor="middle">더 안전한 것은 없어요?</text>
+<rect x="200" y="434" width="420" height="40" rx="8" fill="#ffffff" stroke="#5b6470" stroke-width="1.25"/>
+<text x="216" y="459" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">바라는 점을 편하게 적어 주세요</text>
+<rect x="630" y="434" width="62" height="40" rx="8" fill="#16181d" stroke="#16181d" stroke-width="1.25"/>
+<text x="661" y="459" font-size="13" fill="#ffffff" font-weight="700" text-anchor="middle">보내기</text>
+</svg>
