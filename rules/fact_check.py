@@ -247,7 +247,8 @@ def has_hanja(text: str, product: Product) -> bool:
 
 
 class ClaimCheck(BaseModel):
-    problem: str | None = None
+    problem: str | None = None   # 있으면 내보내지 않는다
+    notice: str | None = None    # 막지는 않고 판단 모델에게 알려 준다
     quote: str | None = None   # 상품 설명에서 찾은 근거의 원문
     basis: str | None = None   # 약속하는 말을 통과시킨 근거: 원금 보장 칸, 근거 구절
 
@@ -290,10 +291,11 @@ def check_claim(text: str, quotes: list[str], product: Product, allowed_numbers:
         else:
             result.problem = f"약속하는 말의 근거가 없음: {name}"
             return result
-    if _says_insured(text) and not any(_says_insured(source) for source in sources):
-        result.problem = "예금자보호를 받는다는 근거가 없음"
-    elif has_hanja(text, product):
+    if has_hanja(text, product):
         result.problem = "한자 섞임"
+    elif _says_insured(text) and not any(_says_insured(source) for source in sources):
+        # 낱말로는 "보호는 안 되니"를 가리지 못해 맞는 말을 막았다(docs/process/2026-12-23-self-check-trial.md)
+        result.notice = "예금자보호를 받는다는 근거가 인용에 없음"
     return result
 
 

@@ -73,17 +73,16 @@ def test_short_quote_is_a_problem():
     assert check("국채에 투자해요.", "국채", FUND).problem == "인용이 너무 짧음"
 
 
-@pytest.mark.parametrize("quote, product, problem", [
-    ("예금자보호법에 따라 원금과 이자를 합해", DEPOSIT, None),
-    ("확정금리 연 3.2%를 주는", DEPOSIT, "예금자보호를 받는다는 근거가 없음"),
-    ("예금자보호법에 따라 보호되지", FUND, "예금자보호를 받는다는 근거가 없음"),
+@pytest.mark.parametrize("text, quote, product, notice", [
+    ("예금자보호를 받는 상품이에요.", "예금자보호법에 따라 원금과 이자를 합해", DEPOSIT, None),
+    ("예금자보호를 받는 상품이에요.", "확정금리 연 3.2%를 주는", DEPOSIT, "예금자보호를 받는다는 근거가 인용에 없음"),
+    ("예금자보호를 받는 상품이에요.", "예금자보호법에 따라 보호되지", FUND, "예금자보호를 받는다는 근거가 인용에 없음"),
+    ("예금자보호 대상이 아니에요.", "국채와 통안채에 투자하는", FUND, None),
 ])
-def test_deposit_insurance_needs_a_basis(quote, product, problem):
-    assert check("예금자보호를 받는 상품이에요.", quote, product).problem == problem
-
-
-def test_denied_deposit_insurance_needs_no_basis():
-    assert check("예금자보호 대상이 아니에요.", "국채와 통안채에 투자하는", FUND).problem is None
+def test_deposit_insurance_is_a_notice_not_a_veto(text, quote, product, notice):
+    """낱말로는 "보호는 안 되니"와 "보호되니"를 가리지 못한다. 알려만 주고 판단은 AI가 한다(첫 시험에서 바꿈)."""
+    got = check(text, quote, product)
+    assert (got.problem, got.notice) == (None, notice)
 
 
 def test_numbers_come_from_the_product_information_or_the_customer():

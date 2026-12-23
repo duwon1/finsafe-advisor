@@ -83,6 +83,13 @@ def test_judge_cannot_pass_what_the_code_stops():
     assert "약속하는 말의 근거가 없음: 원금 보장" in llm.calls[0]["user"]   # 처음부터 알려 준다
 
 
+def test_notice_is_told_to_the_judge_but_does_not_stop_the_sentence():
+    warning = Reason(text="예금자보호는 안 되니 잘 살펴보세요.", quote=BOND)
+    kept, [check], _, llm = run([warning], [answer("맞음")])
+    assert [r.text for r in kept] == [warning.text] and check.shown == "그대로"
+    assert "예금자보호를 받는다는 근거가 인용에 없음" in llm.calls[0]["user"]
+
+
 def test_code_checks_the_fixed_sentence_too():
     kept, [check], _, llm = run([LIE], [answer("틀림", LOSS, "다름", "보수가 0.9%예요.")], [answer("맞음", LOSS)])
     assert check.shown == "원문" and [r.text for r in kept] == [FIRST]

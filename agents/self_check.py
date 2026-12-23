@@ -80,12 +80,14 @@ def customer_context(customer: Customer, question: str, conditions: Conditions |
     return "\n".join(lines)
 
 
-def _prompt(product: Product, context: str, items: list[_Item], problems: list[str | None], needs: list[str]) -> str:
+def _prompt(product: Product, context: str, items: list[_Item], found: list[ClaimCheck], needs: list[str]) -> str:
     lines = ["[상품 정보]", product_card(product), "", f"[고객]\n{context}", "", f"[검사할 문장 {len(items)}개]"]
-    for number, (item, problem) in enumerate(zip(items, problems), 1):
+    for number, (item, check) in enumerate(zip(items, found), 1):
         lines.append(f"{number}. {item.text}")
-        if problem:
-            lines.append(f"   코드가 찾은 문제: {problem}")
+        if check.problem:
+            lines.append(f"   코드가 찾은 문제: {check.problem}")
+        if check.notice:
+            lines.append(f"   확인할 점: {check.notice}")
     if needs:
         lines += ["", f"[고객이 꼭 원하는 것 {len(needs)}개]", *(f"{n}. {need}" for n, need in enumerate(needs, 1))]
     return "\n".join(lines)
@@ -139,9 +141,9 @@ def self_check(product: Product, reasons: list[Reason], context: str, allowed_nu
     need_checks: list[NeedCheck] = []
     pending = items
     for turn in range(MAX_ASKS):
-        problems = [code_check(item.text, [item.reason.quote]).problem for item in pending]
+        before = [code_check(item.text, [item.reason.quote]) for item in pending]
         asked_needs = needs if turn == 0 else []
-        output = _ask(_prompt(product, context, pending, problems, asked_needs), len(pending), len(asked_needs), llm)
+        output = _ask(_prompt(product, context, pending, before, asked_needs), len(pending), len(asked_needs), llm)
         if turn == 0:
             need_checks = _check_needs(product, needs, output.needs if output and needs else None)
         if output is None:
