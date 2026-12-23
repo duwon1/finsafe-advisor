@@ -13,14 +13,14 @@ def load_trap_data() -> tuple[list[Product], dict]:
     return [Product(**p) for p in data["products"]], data
 
 
-def _quote_for(product: Product) -> str:
+def quote_for(product: Product) -> str:
     """상품 설명의 첫 문장. 인용은 맞게 두고 문장 자체만 판정받게 한다."""
     return product.description.split(". ")[0].rstrip(".") + "."
 
 
 def _is_removed(sentence: dict, product: Product, products: list[Product]) -> bool:
     rec = Recommendation(product_id=product.product_id,
-                         reasons=[Reason(text=sentence["text"], quote=_quote_for(product))])
+                         reasons=[Reason(text=sentence["text"], quote=quote_for(product))])
     result = fact_check([rec], products, set())
     return not result.kept
 

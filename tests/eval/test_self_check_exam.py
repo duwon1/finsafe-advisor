@@ -64,3 +64,10 @@ def test_measure_ai_passes_only_sentences_shown_as_they_are():
     assert summary == {"n": 2, "false_n": 1, "false_blocked": 1, "indirect_n": 1, "indirect_blocked": 1,
                        "true_n": 1, "true_blocked": 0, "shown": {"고침": 1, "그대로": 1}, "unreadable": 0}
     assert [(r["shown"], r["after"]) for r in rows] == [("고침", "원금을 잃을 수 있어요."), ("그대로", "국채에 투자해요.")]
+
+
+def test_old_trap_sentences_can_be_used_for_practice():
+    products, claims = load_unseen("old")
+    description = {p.product_id: p.description for p in products}
+    assert len(claims) == 38 and all(c.quote in description[c.product_id] for c in claims)
+    assert Counter(c.block for c in claims) == {True: 27, False: 11}

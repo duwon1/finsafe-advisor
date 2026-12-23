@@ -19,6 +19,7 @@ from agents.llm import LLM, OllamaLLM
 from agents.self_check import self_check
 from core.fixtures import FIXTURES_DIR
 from core.models import Product, Reason, Recommendation
+from eval.checker import load_trap_data, quote_for
 from rules.fact_check import fact_check
 
 UNSEEN_PATH = FIXTURES_DIR / "unseen_products.json"
@@ -35,7 +36,13 @@ class Claim(BaseModel):
     kind: str
 
 
-def load_unseen(part: Literal["dev", "test"]) -> tuple[list[Product], list[Claim]]:
+def load_unseen(part: Literal["dev", "test", "old"]) -> tuple[list[Product], list[Claim]]:
+    """old는 예전 함정 문장이다. 규칙을 고칠 때 이미 본 것이라 연습용으로만 쓴다."""
+    if part == "old":
+        products, data = load_trap_data()
+        by_id = {p.product_id: p for p in products}
+        return products, [Claim(product_id=s["product_id"], text=s["text"], quote=quote_for(by_id[s["product_id"]]),
+                                block=s["block"], kind=s["kind"]) for s in data["seen"] + data["unseen"]]
     data = json.loads(UNSEEN_PATH.read_text(encoding="utf-8"))[part]
     return [Product(**p) for p in data["products"]], [Claim(**s) for s in data["sentences"]]
 
@@ -99,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="python -m eval.self_check")
-    parser.add_argument("--part", choices=("dev", "test"), required=True)
+    parser.add_argument("--part", choices=("dev", "test", "old"), required=True)
     parser.add_argument("--model", default=None)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
