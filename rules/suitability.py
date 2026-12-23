@@ -25,7 +25,11 @@ class SuitabilityResult(BaseModel):
 
 
 def is_subject(product: Product) -> bool:
-    """증권은 항상 적합성 검사 대상, 보험은 위험등급이 있는 투자형 보험만 대상 (설계 5장)."""
+    """증권은 항상 적합성 검사 대상, 보험과 예금은 위험등급이 있는 것만 대상 (설계 5장).
+
+    금소법 제17조 제2항 제2호는 투자성 상품과 "운용 실적에 따라 수익률 등의 변동 가능성이 있는 …
+    대통령령으로 정하는 예금성 상품"을 든다. 이자가 정해진 보통 예금은 여기에 들지 않는다(2026-12-23 조문 확인).
+    """
     return product.category == "증권" or product.risk_grade is not None
 
 

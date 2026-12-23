@@ -10,7 +10,7 @@ Status = Literal["추천", "추가 질문", "진단 요청", "추천 없음", "�
 
 class Product(BaseModel):
     product_id: str
-    category: Literal["증권", "보험"]
+    category: Literal["증권", "보험", "예금"]
     product_type: str
     product_name: str
     company: str

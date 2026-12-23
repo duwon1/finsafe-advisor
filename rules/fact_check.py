@@ -246,6 +246,57 @@ def has_hanja(text: str, product: Product) -> bool:
     return bool(_HANJA_RE.search(text.replace(product.product_name, "")))
 
 
+class ClaimCheck(BaseModel):
+    problem: str | None = None
+    quote: str | None = None   # 상품 설명에서 찾은 근거의 원문
+    basis: str | None = None   # 약속하는 말을 통과시킨 근거: 원금 보장 칸, 근거 구절
+
+
+# 원금을 지켜 준다는 뜻의 약속. 상품의 원금 보장 칸이 참이면 근거가 된다.
+_PRINCIPAL_PROMISES = {"원금 보장", "손실 없음"}
+
+
+def _promises(text: str) -> list[str]:
+    """부정하지 않고 약속하는 말의 이름."""
+    return [name for name, pattern in _BANNED
+            if any(not _is_negated(name, text, match) for match in pattern.finditer(text))]
+
+
+def _says_insured(text: str) -> bool:
+    return bool(_DEPOSIT_INSURANCE_RE.search(text)) and not _DEPOSIT_DENIAL_RE.search(text)
+
+
+def check_claim(text: str, quotes: list[str], product: Product, allowed_numbers: set[str],
+                product_ids: Iterable[str] = ()) -> ClaimCheck:
+    """문장 하나를 근거 구절들과 견준다. fact_check와 달리, 상품 정보가 같은 약속을 하면 약속하는 말도 통과시킨다.
+
+    스스로 검사(agents/self_check.py)가 쓴다. 뜻이 맞는지는 판단 모델이 보고, 여기서는 근거가 있는지만 본다.
+    """
+    problems = [check_quote(quote, product.description) for quote in quotes]
+    sources = [find_quote(quote, product.description) for quote, problem in zip(quotes, problems) if problem is None]
+    if not sources:
+        return ClaimCheck(problem=problems[0] if problems else "인용이 상품 정보에 없음")
+    # 위험등급과 보수는 설명 글에 없어도 상품 정보의 칸에 있다
+    fields = {number for value in (product.risk_grade, product.total_fee_pct) if value is not None
+              for number in extract_numbers(str(value))}
+    result = ClaimCheck(quote=sources[0], problem=check_numbers(text, product, allowed_numbers | fields, product_ids))
+    if result.problem:
+        return result
+    for name in _promises(text):
+        if name in _PRINCIPAL_PROMISES and product.principal_protected:
+            result.basis = "원금 보장 칸"
+        elif any(name in _promises(source) for source in sources):
+            result.basis = "근거 구절"
+        else:
+            result.problem = f"약속하는 말의 근거가 없음: {name}"
+            return result
+    if _says_insured(text) and not any(_says_insured(source) for source in sources):
+        result.problem = "예금자보호를 받는다는 근거가 없음"
+    elif has_hanja(text, product):
+        result.problem = "한자 섞임"
+    return result
+
+
 class FactCheckResult(BaseModel):
     kept: list[Recommendation]
     removed_sentences: list[RemovedSentence]

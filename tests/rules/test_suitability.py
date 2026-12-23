@@ -27,6 +27,13 @@ def test_variable_insurance_is_checked(product_by_id):
     assert not is_suitable("위험중립형", product_by_id["F-011"])
 
 
+def test_deposit_without_grade_is_allowed():
+    """보통 예금은 적합성원칙의 대상이 아니다. 등급이 없는 증권은 그대로 뺀다."""
+    assert is_suitable("안정형", make(None, category="예금"))
+    assert not is_suitable("안정형", make(5, category="예금"))   # 등급이 있으면 예금이라고 적혀 있어도 견준다
+    assert not is_suitable("안정형", make(None))
+
+
 def test_securities_without_grade_is_excluded():
     result = check_suitability("공격투자형", [make(None)])
     assert result.allowed == []
