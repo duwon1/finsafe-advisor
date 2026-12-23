@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -35,6 +36,7 @@ class Customer(BaseModel):
     age: str
     job: str
     risk_type: RiskType | None = None
+    diagnosed_on: date | None = None   # 투자성향을 진단받은 날
     demo_questions: list[DemoQuestion] = []
 
 

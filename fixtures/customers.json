@@ -6,6 +6,7 @@
     "age": "60대",
     "job": "은퇴",
     "risk_type": "안정형",
+    "diagnosed_days_ago": 96,
     "demo_questions": [
       {
         "scenario": "정상 추천",
@@ -24,6 +25,7 @@
     "age": "40대",
     "job": "회사원",
     "risk_type": "위험중립형",
+    "diagnosed_days_ago": 41,
     "demo_questions": [
       {
         "scenario": "정상 추천",
@@ -42,6 +44,7 @@
     "age": "30대",
     "job": "개발자",
     "risk_type": "공격투자형",
+    "diagnosed_days_ago": 188,
     "demo_questions": [
       {
         "scenario": "정상 추천",
@@ -55,7 +58,7 @@
   },
   {
     "customer_id": "C-D",
-    "label": "가상 고객 D (개발용: 투자성향 미진단)",
+    "label": "가상 고객 D",
     "gender": "여성",
     "age": "20대",
     "job": "대학원생",

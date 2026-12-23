@@ -1,4 +1,5 @@
 import json
+from datetime import date, timedelta
 from pathlib import Path
 
 from core.models import Customer, Product
@@ -15,7 +16,12 @@ def load_products(path: Path | None = None) -> list[Product]:
 
 
 def load_customers(path: Path | None = None) -> list[Customer]:
-    return [Customer(**d) for d in _read(path or FIXTURES_DIR / "customers.json")]
+    """가상 고객의 진단일은 오늘에서 며칠 전인지로 적혀 있다. 날짜로 적으면 기한이 지나 시연이 멈춘다."""
+    customers = []
+    for d in _read(path or FIXTURES_DIR / "customers.json"):
+        days = d.pop("diagnosed_days_ago", None)
+        customers.append(Customer(**d, diagnosed_on=None if days is None else date.today() - timedelta(days=days)))
+    return customers
 
 
 def get_customer(customer_id: str) -> Customer:

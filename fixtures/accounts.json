@@ -1,0 +1,25 @@
+{
+  "demo_password": "demo-41035d",
+  "accounts": [
+    {
+      "login_id": "customer-a",
+      "customer_id": "C-A",
+      "password_hash": "65d51d1127439f9a55f5e77ccb11fd1b$f86ac1481e350385221c66401d53ee28049aef1d766899ab3b5f9697e39bef627e221c1b9a2847f4ad6b7a9e71011cfcadb14ac7f471b07f6a91bfbbb6e2c0a7"
+    },
+    {
+      "login_id": "customer-b",
+      "customer_id": "C-B",
+      "password_hash": "87662d65c3db9266c1294d6ae96338fd$62b003a317ce56c574af069ccbc765679bc8db74c83a451af27b5af38f8433602888ddd16529e9cb6ad6b0c000478b4be7dd63cc1b8cf3b8732a43226a1dc57f"
+    },
+    {
+      "login_id": "customer-c",
+      "customer_id": "C-C",
+      "password_hash": "aa4f0b67d1deeb5caeba2b82617b1054$8fd356f09aa74b0ea99539e9939c1bb96ad2af07f5a2ae2535fdd7b8226afd7e624d92df25d5ba2b4a89bff0b565d861cdbc51991ccc84c614c3a547136c4316"
+    },
+    {
+      "login_id": "customer-d",
+      "customer_id": "C-D",
+      "password_hash": "3f1974773c3f986cf9f155c1dd1c9a7c$4f348a809c282f287861cc584c01a68c8f2a5d208cd360e5d3218b59a2986b81cda030443dbba5cd07964c307497cf5feaed24d3caf65f8251a68c963152759c"
+    }
+  ]
+}
