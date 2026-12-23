@@ -1,7 +1,7 @@
 import pytest
 
 from core.models import Conditions, Product
-from search.shortlist import build_shortlist, preferred_grades
+from search.shortlist import build_shortlist, match_count, preferred_grades
 
 
 @pytest.mark.parametrize("risk_type, high, low", [
@@ -52,3 +52,12 @@ def test_product_without_grade_never_matches_risk_preference():
     ranked = [p("1", "주식형", None), p("2", "주식형", 2)]
     c = Conditions(risk_preference="높게")
     assert ids(build_shortlist(ranked, c, "공격투자형", 2)) == ["2", "1"]
+
+
+def test_protected_product_without_a_grade_counts_as_safe():
+    """예금에는 위험등급이 없다. "안전하게"라고 했을 때 펀드에 밀려 후보에서 빠지면 안 된다."""
+    deposit = p("D", "정기예금", None).model_copy(update={"category": "예금", "principal_protected": True})
+    funds = [p(f"F{n}", "채권형", 6) for n in range(12)]
+    assert ids(build_shortlist([deposit, *funds], Conditions(risk_preference="낮게"), "안정형", 10))[0] == "D"
+    assert match_count(deposit, Conditions(risk_preference="높게"), "안정형") == 0
+

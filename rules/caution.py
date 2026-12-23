@@ -14,17 +14,15 @@ _CAUTION_RE = re.compile(
     "|(?:바꿀|바뀔|달라질|오를) 수 있")                                                                                              # 나중에 바뀌는 것
 
 
-_LOSS_RE = re.compile("손실|손해|잃|원금|보험료보다|적게 받|(?:받지|돌려받지) 못|보호되지|보장되지|환급금이 없")
-_WHOLE_RE = re.compile(r"(?:다|요)\.?$")   # 표에서 뽑혀 문장이 아닌 토막은 보여 주지 않는다
+_WHOLE_RE = re.compile(r"(?:다|요)\.?$|[음함됨임]\.$")   # 표에서 뽑혀 문장이 아닌 토막은 보여 주지 않는다
 
 
-def _says(pattern: re.Pattern, sentence: str) -> bool:
+def _says(sentence: str) -> bool:
     """줄이 바뀐 자리가 낱말 안일 수도, 낱말 사이일 수도 있다."""
-    return any(pattern.search(sentence.replace("\n", gap)) for gap in ("", " "))
+    return any(_CAUTION_RE.search(sentence.replace("\n", gap)) for gap in ("", " "))
 
 
 def cautions(product: Product) -> list[str]:
-    found = [s for s in split_sentences(product.description) if _says(_CAUTION_RE, s) and _WHOLE_RE.search(s)]
-    if product.principal_protected or any(_says(_LOSS_RE, s) for s in found):
-        return found
-    return [NOT_PROTECTED, *found]
+    """원금이 보장되지 않는 상품에는 그 말을 늘 맨 앞에 둔다. 설명에 "손실"이 있어도 원금을 잃을 수 있다는 뜻이 아닐 수 있다."""
+    found = [s for s in split_sentences(product.description) if _says(s) and _WHOLE_RE.search(s)]
+    return found if product.principal_protected else [NOT_PROTECTED, *found]

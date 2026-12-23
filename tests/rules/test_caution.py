@@ -15,7 +15,7 @@ BY_ID = {p.product_id: p for p in ALL}
 
 @pytest.mark.parametrize("product", ALL, ids=lambda p: p.product_id)
 def test_every_caution_is_a_whole_sentence_of_the_description(product):
-    assert all(text in product.description and text.endswith(".") for text in cautions(product))
+    assert all(text == NOT_PROTECTED or (text in product.description and text.endswith(".")) for text in cautions(product))
 
 
 @pytest.mark.parametrize("product", [p for p in ALL if not p.principal_protected and p.product_id != "F-012"], ids=lambda p: p.product_id)
@@ -50,19 +50,26 @@ def fund(description):
 
 def test_words_cut_out_of_a_table_are_not_shown():
     """실제 설명에는 표에서 뽑혀 문장이 아닌 토막이 섞여 있다."""
-    assert cautions(fund("투자원금의 손실이 발생할 수 있습니다.\n환매수수료로 정한 금액")) == ["투자원금의 손실이 발생할 수 있습니다."]
+    assert cautions(fund("투자원금의 손실이 발생할 수 있습니다.\n환매수수료로 정한 금액")) == [NOT_PROTECTED, "투자원금의 손실이 발생할 수 있습니다."]
 
 
-def test_a_product_whose_cautions_do_not_mention_loss_still_says_it_can_lose_money():
-    assert cautions(fund("보수는 바뀔 수 있습니다.")) == [NOT_PROTECTED, "보수는 바뀔 수 있습니다."]
+@pytest.mark.parametrize("text", ["보수는 바뀔 수 있습니다.", "환율 변동에 따른 손실을 줄이기 위해 환헤지를 합니다.", "원금 상환 일정은 바뀔 수 있습니다."])
+def test_a_product_without_protection_always_says_so_first(text):
+    """설명의 낱말로 짐작하지 않는다. "손실"이라는 말이 있어도 원금을 잃을 수 있다는 말은 아닐 수 있다."""
+    assert cautions(fund(text)) == [NOT_PROTECTED, text]
+
+
+def test_a_noun_ending_with_a_point_is_a_whole_sentence():
+    text = "중도해지하면 약정 이자를 받지 못함."
+    assert cautions(fund(text).model_copy(update={"principal_protected": True})) == [text]
 
 
 def test_a_sentence_over_two_lines_is_one_caution():
     text = "이 투자신탁은 원금을 보장하지 않으므로 투자한 금액의 일부나 전부에서 손\n실이 발생할 수 있습니다."
-    assert cautions(fund(text)) == [text]
+    assert cautions(fund(text)) == [NOT_PROTECTED, text]
 
 
 def test_a_word_cut_at_the_end_of_a_line_is_still_found():
     text = "이 투자신탁은 실적에 따라 수익이나 손\n실이 생깁니다."
-    assert cautions(fund(text)) == [text]
+    assert cautions(fund(text)) == [NOT_PROTECTED, text]
 

@@ -1,4 +1,6 @@
 """PDF에서 뽑은 글처럼 문장 중간에 줄이 바뀐 상품 설명을 고객이 읽을 문장으로 되돌린다(core/lines.py)."""
+import pytest
+
 from core.fixtures import load_products
 from core.lines import Joiner, split_sentences
 
@@ -57,3 +59,26 @@ def test_a_rather_short_line_still_goes_on():
 def test_a_number_with_a_point_does_not_start_a_list():
     text = "이 투자신탁의 총보수는 순자산의 연 평균 가액을 기준으로 하여 해마다\n1.5%이고 보수는 바뀔 수 있습니다."
     assert split_sentences(text) == [text]
+
+
+LONG = "이 상품의 우대 이율은 급여 이체와 자동 이체를 모두 채운 달에만 주며 이율이 "
+
+
+def test_a_number_cut_at_its_point_stays_whole():
+    text = LONG + "연 1.\n5%까지 바뀔 수 있습니다."
+    assert split_sentences(text) == [text]
+    assert Joiner([]).join(text).endswith("연 1.5%까지 바뀔 수 있습니다.")
+
+
+@pytest.mark.parametrize("cut, whole", [
+    ("투자원금의 손실이 발생할 수 있습니\n다.", "투자원금의 손실이 발생할 수 있습니\n다."),      # 문장의 마지막 글자가 다음 줄로 넘어감
+    ("나머지는 채권과 다\n양한 파생상품에 투자합니다.", "나머지는 채권과 다\n양한 파생상품에 투자합니다."),   # 낱말의 첫 글자가 "다"
+    ("이는 원금이 보장된다\n는 뜻은 아닙니다.", "이는 원금이 보장된다\n는 뜻은 아닙니다."),          # 끊으면 뜻이 뒤집힌다
+])
+def test_da_at_the_edge_of_a_line_is_not_always_an_end(cut, whole):
+    assert split_sentences(LONG + cut) == [LONG + whole]
+
+
+def test_korean_letter_items_still_start_a_new_line():
+    assert split_sentences("환매할 때 알아 둘 것은 다음과 같고 자세한 것은 투자설명서에 있음\n나. 환매수수료 없음")[0].endswith("투자설명서에 있음")
+

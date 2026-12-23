@@ -369,3 +369,16 @@ def test_sentences_from_the_description_are_shown_on_one_line(searching):
     card = chat.say("노후 자금 3천만 원을 3년")[0].cards[0]
     assert "\n" not in card.model_dump_json().replace("\\n", "\n") and any("손실이 발생할 수 있습니다" in s for s in card.cautions)
 
+
+def test_a_failed_search_keeps_the_products_shown_before(searching):
+    talk = [turn("원하는 것"), FULL, turn("원하는 것"), FULL, turn("원하는 것"), FULL]
+    chat = searching(talk, [picks("F-001"), picks("F-001")], [{"needs": []}, checks("F-001")] * 2)
+    chat.say("노후 자금 3천만 원을 3년")
+    works, chat.retriever.embedder.embed = chat.retriever.embedder.embed, lambda texts: (_ for _ in ()).throw(SearchError("꺼짐"))
+    chat.say("더 안전하게 찾아 주세요")
+    assert [card.product_id for card in chat.shown] == ["F-001"] and chat.wishes == ["노후 자금 3천만 원을 3년"]
+    chat.choose("F-001")   # 앞서 권한 상품을 그대로 고를 수 있다
+    chat.retriever.embedder.embed = works
+    chat.say("더 안전하게 찾아 주세요")
+    assert chat.wishes == ["노후 자금 3천만 원을 3년", "더 안전하게 찾아 주세요"]
+

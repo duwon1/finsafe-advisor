@@ -233,8 +233,12 @@ class Chat:
     def _recommend(self, question: str, conditions: Conditions, on_step) -> list[Message]:
         result = consult(self.customer, question, self._candidates(question), self.llm, recommend_llm=self.recommend_llm,
                          judge_llm=self.judge_llm, retriever=self.retriever, conditions=conditions, on_step=on_step)
-        self.result, self.log = result, DecisionLog.model_validate(result.log)
-        self.log.save()
+        log = DecisionLog.model_validate(result.log)
+        log.save()
+        if result.status == "오류":   # 앞서 권한 상품은 그대로 고를 수 있고, 같은 말을 다시 해도 두 번 쌓이지 않는다
+            del self.wishes[-1:]
+            return self._reply(result.message)
+        self.result, self.log = result, log
         self.shown, self.offered, self.phase = [], [], "대화"
         if result.status != "추천":
             return self._reply(result.message)

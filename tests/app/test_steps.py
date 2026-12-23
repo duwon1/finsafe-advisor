@@ -49,13 +49,13 @@ def test_search_step_says_how_many_were_searched_and_found():
                                                                  "product_type": "주식형", "risk_preference": "높게"})
     view = step_view(entry, {})
     assert view["title"] == "상품 검색 (RAG)" and view["text"] == "7,404개에서 10개를 찾음"
-    assert "말씀하신 조건에 모두 맞는 상품은 9개" in view["note"]
+    assert "찾은 10개 가운데 말씀하신 상품 종류와 위험 정도에 맞는 것은 9개" in view["note"]
 
 
 def test_search_step_without_stated_conditions_only_tells_the_order():
     entry = LogEntry(step=STEP_RETRIEVE, result="후보 2건", detail={"searched": 12, "shortlist": ["a", "b"], "matched": [0, 0],
                                                                 "product_type": None, "risk_preference": None})
-    assert "모두 맞는" not in step_view(entry, {})["note"]
+    assert "맞는 것은" not in step_view(entry, {})["note"]
 
 
 def test_search_step_after_an_error_keeps_the_result():

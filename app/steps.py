@@ -32,10 +32,11 @@ def _conditions(found: dict) -> str:
 
 
 def _search(detail: dict) -> tuple[str, str]:
-    stated = sum(detail[key] is not None for key in ("product_type", "risk_preference"))
+    stated = [word for key, word in (("product_type", "상품 종류"), ("risk_preference", "위험 정도")) if detail[key] is not None]
     note = "투자성향에 맞는 상품 가운데 말씀하신 조건에 맞는 것을 먼저, 그다음 말씀과 뜻이 비슷한 순서로 찾았어요."
     if stated:
-        note += f" 말씀하신 조건에 모두 맞는 상품은 {sum(m == stated for m in detail['matched'])}개예요."
+        fits = sum(m == len(stated) for m in detail["matched"])
+        note += f" 찾은 {len(detail['shortlist'])}개 가운데 말씀하신 {'와 '.join(stated)}에 맞는 것은 {fits}개예요."
     return f"{detail['searched']:,}개에서 {len(detail['shortlist'])}개를 찾음", note
 
 

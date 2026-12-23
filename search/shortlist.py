@@ -12,13 +12,14 @@ def preferred_grades(risk_type: RiskType, preference: RiskPreference) -> set[int
 
 
 def match_count(product: Product, conditions: Conditions, risk_type: RiskType) -> int:
-    """상품이 맞는 조건 수(0~2). 위험등급을 모르는 상품은 위험 선호에 맞지 않는다."""
+    """상품이 맞는 조건 수(0~2). 위험등급을 모르는 상품은 위험 선호에 맞지 않는다. 다만 원금이 보장되면 "낮게"에 맞는다."""
     count = 0
     if conditions.product_type is not None and product.product_type == conditions.product_type:
         count += 1
-    if (conditions.risk_preference is not None and product.risk_grade is not None
-            and product.risk_grade in preferred_grades(risk_type, conditions.risk_preference)):
-        count += 1
+    if product.risk_grade is None:
+        count += conditions.risk_preference == "낮게" and product.principal_protected
+    elif conditions.risk_preference is not None:
+        count += product.risk_grade in preferred_grades(risk_type, conditions.risk_preference)
     return count
 
 

@@ -209,3 +209,17 @@ def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch
     monkeypatch.setattr(session.chat, "add_product", lambda product: (_ for _ in ()).throw(SearchError("꺼짐")))
     assert client.post("/api/chat/product", json=DEPOSIT).status_code == 503
 
+
+def test_talks_about_real_products_are_kept_apart(monkeypatch):
+    """가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오면 안 된다."""
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
+    monkeypatch.setattr(web, "create_app", lambda: None)
+    monkeypatch.setenv("DECISION_LOG_DIR", "x")   # 끝나면 되돌리게
+    monkeypatch.delenv("DECISION_LOG_DIR")
+    monkeypatch.delenv("PRODUCT_INDEX_PATH", raising=False)
+    web.main()
+    assert "DECISION_LOG_DIR" not in web.os.environ
+    monkeypatch.setenv("PRODUCT_INDEX_PATH", "색인.npz")
+    web.main()
+    assert web.os.environ["DECISION_LOG_DIR"] == "logs/real"
+
