@@ -41,7 +41,7 @@ Python 3.11+, pydantic 2, LangGraph, Ollama(로컬 `qwen3.5:9b`, 4비트, 생각
 .venv/Scripts/python.exe -m pytest tests/rules/test_fact_check.py -k hanja -v   # 테스트 일부
 ```
 
-실제 모델과 AI Hub 데이터는 작성자 데스크톱(RTX 3070)과 학원 GPU 서버에만 있다. 2026-12-22부터 무거운 계산(학습, 채점)은 서버에서 한다(`docs/finetune-runbook.md`). 아래는 데스크톱 명령이다.
+학습과 채점은 학원 GPU 서버에서 하고, 노트북에서 서버로 바로 붙는다(`docs/finetune-runbook.md`). 실제 상품 검색(색인, bge-m3)은 데스크톱에 있다. AI Hub 데이터 원본은 데스크톱과 노트북의 저장소 밖 폴더에 있다. 아래는 실제 모델이 있는 곳에서 쓰는 명령이다.
 
 ```powershell
 $env:RUN_OLLAMA_TESTS=1; pytest -m ollama -v       # 실제 Ollama 확인
@@ -97,5 +97,5 @@ LLM은 조건 추출과 추천 문장 작성만 한다. 적합한지, 설명이 
 - 증권 상품의 `risk_grade`는 "2등급(높은위험)" 같은 글이다. 보험 상품에는 위험등급 필드가 없다.
 - `fixtures/`의 상품과 고객 필드 이름은 임시다. 실제 필드를 확인하면 바뀐다.
 - 시스템 C의 적합성 위반률 0%는 설계상 당연한 값이다. 성과로 내세우지 않는다.
-- 이 저장소는 공개다. 데스크톱 접속 정보, 개인 이메일, 실제 데이터 레코드를 커밋하지 않는다. 커밋 작성자는 GitHub noreply 주소다.
+- 이 저장소는 공개다. 데스크톱과 서버의 접속 정보, 개인 이메일, 실제 데이터 레코드를 커밋하지 않는다. 커밋 작성자는 GitHub noreply 주소다.
 - `.superpowers/sdd/`의 리뷰 기록은 자동으로 지워진다. 요약은 `docs/process/`에 옮겨 둔다.
