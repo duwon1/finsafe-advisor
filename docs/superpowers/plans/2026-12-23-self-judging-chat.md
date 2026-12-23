@@ -102,18 +102,20 @@
 **Files:** Create `agents/turn.py`, `app/chat.py`, `tests/agents/test_turn.py`, `tests/app/test_chat.py`
 
 **Interfaces:**
-- Produces: `read_turn(text, last_ai_message, shown: list[Product], llm) -> Turn(kind: Literal["원하는 것","상품 질문","고름","그냥 추천","그 밖"], product_number: int | None)`; `class Chat(customer, products, llm, recommend_llm, judge_llm)`: `say(text, on_step=None) -> list[Message]`, `choose(product_id)`, `staff(approve: bool, reason: str = "")`, `add_product(product)`, 속성 `result, log, waiting`. `Message(role: Literal["고객","AI","직원"], text, cards: list[Card] = [])`
+- Produces: `read_turn(text, last_ai_message, shown: list[Product], llm) -> Turn(kind: Literal["원하는 것","상품 질문","고름","그냥 추천","그 밖"], product_number: int | None)`; `class Chat(customer, products, llm, recommend_llm, judge_llm)`: `say(text, on_step=None) -> list[Message]`, `choose(product_id)`, `add_product(product)`, 속성 `result, log`. `Message(role: Literal["고객","AI"], text, cards: list[Card] = [])` (2026-12-23에 직원 확인을 뺌, 설계 12장)
 - 규칙은 설계 5장 그대로: 되묻기는 기간 → 금액 → 목적, 한 번에 하나, 모두 합쳐 두 번. 고객 말은 이어 붙인다. 추천이 요구에 맞지 않으면 먼저 알리고 물은 뒤에 보여 준다.
 
-- [ ] 실패하는 테스트: 설계 6장의 대화 10개를 FakeLLM으로
-- [ ] 구현하고 전체 테스트. 커밋
+- [x] 실패하는 테스트: 설계 6장의 대화 10개를 FakeLLM으로
+- [x] 구현하고 전체 테스트. 커밋 (61b7560)
+- [ ] 직원 확인을 뺀다: `staff()`와 "직원 확인" 단계를 없애고, 고르면 기록하고 대화를 이어 간다. 테스트를 먼저 고친다
 
 ### Task 7: 화면
 
 **Files:** Create `app/ui.py`, `tests/app/test_ui.py`; Modify `pyproject.toml`(선택 묶음 `ui`에 `gradio`), `README.md`
 
-- [ ] Gradio를 `.venv`에 설치한다. 화면을 그리는 순수 함수(검사 과정 HTML, 상품 카드)를 테스트 먼저 만든다. 상품 이름과 AI 문장은 HTML로 안전하게 바꾼다.
-- [ ] `python -m app.ui`로 띄워 브라우저에서 설계 5장의 장면(되묻기, 추천, 스스로 고침, 원금 보장 요구, 예금 넣기, 직원 확인)을 눈으로 확인한다. 휴대폰 너비도 본다.
+- [ ] 작성자가 시안에서 디자인을 고른다. 고른 시안대로 챗봇 화면과 접었다 펴는 검사 과정을 만든다(직원 칸은 없앤다).
+- [x] Gradio를 `.venv`에 설치한다. 화면을 그리는 순수 함수(검사 과정 HTML, 상품 카드)를 테스트 먼저 만든다. 상품 이름과 AI 문장은 HTML로 안전하게 바꾼다.
+- [ ] `python -m app.ui`로 띄워 브라우저에서 설계 5장의 장면(되묻기, 추천, 스스로 바꿈, 원금 보장 요구, 예금 넣기, 상품 고르기, 검사 과정 열고 닫기)을 눈으로 확인한다. 휴대폰 너비도 본다.
 - [ ] 커밋
 
 ### Task 8: 실제 모델로 확인하고 마무리
