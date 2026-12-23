@@ -29,7 +29,7 @@ function source(words) {
   return el('div', '', q, more);
 }
 function reasons(card) {
-  return el('ul', 'reasons', ...card.reasons.map(r => r.text.includes(r.quote)   // AI의 말이 아니라 상품 설명의 문장이다
+  return el('ul', 'reasons', ...card.reasons.map(r => r.original   // AI의 말이 아니라 상품 설명의 문장이다
     ? el('li', '', el('small', '', '상품 설명에 적힌 말'), source(r.text)) : el('li', '', r.text, source(r.quote))));
 }
 const warn = card => card.cautions?.length ? el('section', 'warn', el('h4', '', '꼭 알아 두세요'), ...card.cautions.map(words => el('q', '', words))) : null;

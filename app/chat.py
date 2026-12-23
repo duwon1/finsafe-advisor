@@ -22,6 +22,7 @@ from agents.turn import read_turn
 from app.decision_log import DEFAULT_LOG_DIR, DecisionLog, LogEntry
 from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
 from rules.caution import cautions
+from rules.polite import polite
 
 STEP_CHOICE = "고객 선택"
 STEP_ANSWER = "질문에 답하기"
@@ -57,12 +58,16 @@ def tidy(text: str) -> str:
     return _UNIT_GAP_RE.sub("", text)
 
 
+class CardReason(Reason):
+    original: bool = False        # AI의 말 대신 상품 설명의 문장을 보여 준 것
+
+
 class Card(BaseModel):
     """추천한 상품 하나. 고객에게 보이는 것만 담는다."""
     product_id: str
     name: str
     grade: str
-    reasons: list[Reason]
+    reasons: list[CardReason]
     needs: list[NeedCheck] = []
     cautions: list[str] = []      # 상품 설명의 주의 문장. AI와 상관없이 늘 보여 준다
 
@@ -255,8 +260,9 @@ class Chat:
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
         warnings = cautions(product)
         reasons = [r for r in reasons if r.text not in warnings] or reasons
-        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=warnings,
-                    reasons=[r if r.text in product.description else Reason(text=tidy(r.text), quote=r.quote) for r in reasons],   # 원문은 그대로 둔다
+        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=[polite(w) for w in warnings],
+                    reasons=[CardReason(text=polite(r.text), quote=r.quote, original=True) if r.text in product.description
+                             else CardReason(text=tidy(r.text), quote=r.quote) for r in reasons],
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
     def _answer(self, text: str, card: Card, on_step) -> list[Message]:
@@ -269,4 +275,5 @@ class Chat:
                              "checks": [answer.check.model_dump()] if answer.check else []})
         self.log._on_step = None
         self.log.save()
-        return self._reply(tidy(answer.text), quote=answer.quote)
+        original = answer.check is not None and answer.check.shown == "원문"   # 답 자체가 상품 설명의 문장이라 근거를 되풀이하지 않는다
+        return self._reply(polite(tidy(answer.text)), quote=None if original else answer.quote)

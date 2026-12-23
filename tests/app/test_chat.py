@@ -200,7 +200,7 @@ def test_only_checked_sentences_reach_the_customer(make):
     lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
     chat = make([turn("원하는 것"), FULL], [picks("F-001")], [{"needs": []}, lie])
     card = chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0]
-    assert "F-001 이유예요." not in card.model_dump_json() and LOSS in card.reasons[0].text
+    assert "F-001 이유예요." not in card.model_dump_json() and LOSS in card.reasons[0].quote and card.reasons[0].original
 
 
 def test_suggested_replies_follow_the_talk(make):
@@ -272,7 +272,7 @@ def test_rejected_answer_never_reaches_the_customer(make):
     lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
     chat, seen = recommended(make, [turn("상품 질문", 1), draft], judge=[lie]), []
     [answer] = chat.say("1번은 원금 걱정 없어요?", on_step=lambda e: seen.append(e.step))
-    assert "걱정 없어요" not in answer.text and LOSS in answer.text and seen == [c.STEP_ANSWER]
+    assert "걱정 없어요" not in answer.text and "손실이 발생할 수 있습니다." in answer.text and answer.quote is None and seen == [c.STEP_ANSWER]
 
 
 def test_a_broken_talk_file_does_not_hide_the_others(make, tmp_path):
@@ -292,12 +292,12 @@ def test_talk_that_could_not_be_saved_is_taken_back(make, monkeypatch):
 def test_source_sentences_are_shown_untouched(make):
     chat = make([turn("원하는 것"), FULL], [picks("P-1")], [{"needs": []}, {"checks": [{"sentence": "s", "quote": "1 억 원까지 넣을 수 있다", "difference": "다름", "verdict": "틀림"}]}])
     chat.add_product(Product(product_id="P-1", category="예금", product_type="예금", product_name="가상", company="", principal_protected=True, description="1 억 원까지 넣을 수 있다."))
-    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있다."
+    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있습니다."   # 끝만 바꾸고 띄어쓰기도 그대로 둔다
 
 
 def test_cautions_are_always_on_the_card_and_the_receipt(make):
     chat = recommended(make)
-    assert [LOSS in " ".join(chat.shown[0].cautions), "손실이 발생할 수 있다" in " ".join(chat.shown[1].cautions)] == [True, True]
+    assert all("손실이 발생할 수 있습니다." in " ".join(card.cautions) for card in chat.shown)   # 문장 끝만 존댓말로 바꾼다
     assert chat.choose("F-001")[-1].receipt.cautions == chat.shown[0].cautions
 
 
@@ -307,4 +307,4 @@ def test_caution_is_not_repeated_as_a_reason(make):
                       {"sentence": "s", "quote": FEE, "difference": "없음", "verdict": "맞음"}]}
     two = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "원금 걱정이 없어요.", "quote": FEE}, {"text": "환매수수료가 없어요.", "quote": FEE}]}]}
     card = make([turn("원하는 것"), FULL], [two], [{"needs": []}, lie]).say("노후 자금 3천만 원 3년이요")[-1].cards[0]
-    assert [r.text for r in card.reasons] == ["환매수수료가 없어요."] and LOSS in card.cautions[-1]
+    assert [(r.text, r.original) for r in card.reasons] == [("환매수수료가 없어요.", False)] and "투자원금의 손실" in card.cautions[-1]
