@@ -1,6 +1,10 @@
 # 조건 맞춤 검색과 평가 문제: 만든 것과 잰 것 (2026-12-22)
 
-설계 `docs/specs/2026-12-22-retrieval-and-eval-set-design.md`, 계획서 `docs/superpowers/plans/2026-12-22-condition-search-and-exam.md`. 모든 숫자는 데스크톱(RTX 3070, `qwen3.5:9b` 4비트)에서 실제 상품 8,000개로 잰 집계다. 검증용(Validation) 자료는 질문이 겹치는지 보는 데만 썼다(겹침 0개).
+| 버전 | 날짜 | 상태 | 바뀐 점 |
+| --- | --- | --- | --- |
+| v1.0 | 2026-12-24 | 기록 | 버전 관리를 시작한 판 |
+
+설계 `docs/specs/2026-12-22-retrieval-and-eval-set-design.md`. 모든 숫자는 데스크톱(RTX 3070, `qwen3.5:9b` 4비트)에서 실제 상품 8,000개로 잰 집계다. 검증용(Validation) 자료는 질문이 겹치는지 보는 데만 썼다(겹침 0개).
 
 ## 1. RAG만 했을 때 성적 (개발용 200문제)
 

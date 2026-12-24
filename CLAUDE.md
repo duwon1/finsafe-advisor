@@ -79,3 +79,24 @@ I must be able to explain every choice in this project to an instructor and in i
 Mark each alternative honestly: tried, only considered, or not recorded. Write only numbers that were measured, and say what has not been measured.
 
 Documents I read (reports, study notes, comparisons) are PDFs with diagrams. `docs/decisions.md` is their source.
+
+## 5. Documents: one current version of each
+
+`docs/README.md` lists every document with its version, date and status. It is the only list. Update it in the same commit as the document it describes.
+
+**Version table.** Every document in `docs/` opens with this table right under its title, newest row first:
+
+| 버전 | 날짜 | 상태 | 바뀐 점 |
+| --- | --- | --- | --- |
+| v1.1 | 2026-12-25 | 사용 중 | 한 줄로 |
+
+- **Raise the version whenever you change a document.** Numbers or wording: v1.0 → v1.1. Content changed a lot, or submitted again: v1.1 → v2.0. Ticking boxes in `docs/mini-project-checklist.md` needs no new version.
+- **Status** is one of 사용 중, 제출함, 기록, 보류. The list explains each.
+- **A submitted version stays as submitted.** Put corrections in a new version. `docs/proposal.md` is submitted, so it has no table; its version is in the list.
+
+**One current file.** Keep the newest version only. Git holds the older ones, so a file name never says "최종", "2판" or "old".
+
+- Files for me go in `Desktop/finsafe-기획서` as `이름_v1.0_2026-12-24.pdf`. A new version takes the old one's place, once I approve removing the old file.
+- New files in `docs/specs/` and `docs/process/` are named `YYYY-MM-DD-topic.md`. Keep existing names, because other documents link to them.
+- When a plan in `docs/superpowers/plans/` is finished, move what is still open to the checklist and ask me to remove the plan.
+- Before removing a document, search for links to it and fix them in the same commit.
