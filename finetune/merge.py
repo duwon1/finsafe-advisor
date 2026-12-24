@@ -211,7 +211,13 @@ def read_setting(path: Path, *keys: str):
 
 
 def read_base(base: Path) -> dict[str, dict[str, Tensor]]:
-    """원본의 safetensors 파일마다 텐서 이름과 자리. index와 하나라도 다르면 멈춘다. 덜 받은 모델일 수 있다."""
+    """원본의 safetensors 파일마다 텐서 이름과 자리. index와 하나라도 다르면 멈춘다. 덜 받은 모델일 수 있다.
+
+    파일 하나로 된 모델(Gemma 4 12B)에는 index가 없다. 나뉜 모델의 index가 빠진 것과 헷갈리지 않게 파일 이름까지 본다.
+    """
+    files = [path.name for path in base.glob("*.safetensors")]
+    if files == ["model.safetensors"] and not (base / INDEX_FILE).exists():
+        return {files[0]: read_header(base / files[0])}
     weight_map = read_setting(base / INDEX_FILE, "weight_map")
     shards = {shard: read_header(base / shard) for shard in sorted(set(weight_map.values()))}
     if {name: shard for shard, tensors in shards.items() for name in tensors} != weight_map:

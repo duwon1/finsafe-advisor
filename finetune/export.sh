@@ -12,6 +12,7 @@
 #   OLLAMA        Ollama 명령        ollama.exe
 #   OLLAMA_MODELS Ollama 모델 폴더   윈도우의 OLLAMA_MODELS, 없으면 %USERPROFILE%\.ollama\models
 #   WORK_DIR      중간 파일을 둘 곳  합친 폴더의 옆
+#   MODELFILE_TEMPLATE  finetune 폴더의 설정 파일  Modelfile.template (Gemma는 Modelfile.gemma)
 #
 # 중간 파일은 다음 단계가 성공하면 지운다. 합친 폴더는 지우지 않는다. 실패하면 같은 명령을 다시 돌린다.
 set -euo pipefail
@@ -52,6 +53,8 @@ STEM=${NAME/:/-}
 BF16=$STEM.bf16.gguf
 Q4=$STEM.q4_k_m.gguf
 MODELFILE=$STEM.Modelfile
+TEMPLATE_FILE=$HERE/${MODELFILE_TEMPLATE:-Modelfile.template}
+[ -f "$TEMPLATE_FILE" ] || stop "모델 설정 파일이 없다: $TEMPLATE_FILE"
 
 # ---- 시작하기 전 확인 ----
 
@@ -91,14 +94,14 @@ echo "=== $(date '+%F %T') 2/3 4비트로 줄인다"
 rm "$WORK_DIR/$BF16"
 
 echo "=== $(date '+%F %T') 3/3 Ollama에 올린다"
-tr -d '\r' <"$HERE/Modelfile.template" | sed "s|__GGUF__|./$Q4|" >"$WORK_DIR/$MODELFILE"
+tr -d '\r' <"$TEMPLATE_FILE" | sed "s|__GGUF__|./$Q4|" >"$WORK_DIR/$MODELFILE"
 "$OLLAMA" create "$NAME" -f "$WORK_NATIVE$MODELFILE"
 
 # 설정이 하나라도 빠지면 학습 전후를 비교할 수 없다
 SHOWN=$("$OLLAMA" show --modelfile "$NAME" | tr -d '\r')
 while read -r LINE; do
     grep -qxF -- "$LINE" <<<"$SHOWN" || stop "올린 모델에 설정이 없다: $LINE (다시 하려면 먼저 ollama rm $NAME)"
-done < <(tr -d '\r' <"$HERE/Modelfile.template" | grep -E '^(TEMPLATE|RENDERER|PARSER|PARAMETER) ')
+done < <(tr -d '\r' <"$TEMPLATE_FILE" | grep -E '^(TEMPLATE|RENDERER|PARSER|PARAMETER) ')
 rm "$WORK_DIR/$Q4" "$WORK_DIR/$MODELFILE"
 echo "=== $(date '+%F %T') 끝났다: $NAME"
 echo "합친 폴더는 남아 있다. 더 쓰지 않으면 지운다: $MERGED"

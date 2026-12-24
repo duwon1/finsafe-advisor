@@ -1,0 +1,8 @@
+# gemma4:12b와 같은 설정이다. 답을 미리 짐작하는 작은 모델(DRAFT)은 빼서 속도만 조금 다르다. __GGUF__는 export.sh가 채운다
+FROM __GGUF__
+TEMPLATE {{ .Prompt }}
+RENDERER gemma4
+PARSER gemma4
+PARAMETER temperature 1
+PARAMETER top_k 64
+PARAMETER top_p 0.95

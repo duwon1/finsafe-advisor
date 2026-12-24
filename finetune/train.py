@@ -19,17 +19,26 @@ import time
 import traceback
 from pathlib import Path
 
-ANSWER_END = "<|im_end|>"
+# 모델 집안마다 다른 것. FT_FAMILY로 고르고, 정하지 않으면 지금까지 쓴 Qwen3.5다
+FAMILIES = {
+    # 앞의 넷은 self_attn(8층), 다음 셋은 linear_attn(24층), 마지막 셋은 모든 층의 mlp
+    "qwen": {"answer_end": "<|im_end|>",
+             "targets": ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj_qkv", "in_proj_z", "out_proj",
+                         "gate_proj", "up_proj", "down_proj"]},
+    # Gemma 4 12B는 48층이 모두 self_attn과 mlp다
+    "gemma": {"answer_end": "<turn|>",
+              "targets": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]},
+}
+FAMILY = os.environ.get("FT_FAMILY", "qwen")
+ANSWER_END = FAMILIES[FAMILY]["answer_end"]
 TRAIN_FILE, TUNE_FILE = "train.sft.jsonl", "tune.sft.jsonl"
 
 SETTINGS = {
     "r": 16, "alpha": 16, "dropout": 0.0,
-    # 앞의 넷은 self_attn(8층), 다음 셋은 linear_attn(24층), 마지막 셋은 모든 층의 mlp
-    "targets": ["q_proj", "k_proj", "v_proj", "o_proj", "in_proj_qkv", "in_proj_z", "out_proj",
-                "gate_proj", "up_proj", "down_proj"],
-    "learning_rate": 1e-4, "warmup_steps": 10, "weight_decay": 0.01, "optimizer": "adamw_8bit",
+    "targets": FAMILIES[FAMILY]["targets"],
+    "learning_rate": float(os.environ.get("FT_LR", 1e-4)), "warmup_steps": 10, "weight_decay": 0.01, "optimizer": "adamw_8bit",
     "accumulation": 8, "seed": 3407, "max_tokens": 16384,
-    "max_epochs": int(os.environ.get("FT_MAX_EPOCHS", 2)), "saves_per_epoch": 4,
+    "max_epochs": int(os.environ.get("FT_MAX_EPOCHS", 2)), "saves_per_epoch": int(os.environ.get("FT_SAVES", 4)),
     "max_grad_norm": 1.0,
     # 상품 번호는 답 글자의 3%쯤이라 이유 문장에 묻힌다. 1보다 크면 그만큼 무겁게 배운다
     "id_weight": float(os.environ.get("FT_ID_WEIGHT", 1)),
@@ -49,6 +58,7 @@ SMOKE_TRAIN, SMOKE_TUNE = 16, 5
 FINAL_ANSWERS = 5
 MAX_ANSWER_TOKENS = 1500        # 채점할 때의 num_predict와 같다
 LOGIT_CHUNK = 512               # 답 512토큰씩 계산한다. 낱말이 24만 개라 한꺼번에 하면 수 GB가 든다
+MLP_CHUNK = 3072
 
 PROBE_STEPS, RESUME_STEPS = 5, 2
 KERNEL_LIMIT = 0.05             # 빠른 도구와 기준 함수의 차이. 연습에서 잰 값을 보고 낮출 수 있다
@@ -88,7 +98,10 @@ def encode(tokenizer, prompt: str, answer: str) -> dict:
 
 def id_token_mask(tokenizer, answer: str) -> list[bool]:
     """답의 토큰마다 상품 번호 값에 걸쳤는지. 문장 속에 적힌 "product_id"는 따옴표가 \\"라 걸리지 않는다."""
-    spans = [m.span(1) for m in re.finditer(r'"product_id":\s*"([^"\\]+)"', answer)]
+    if answer.startswith('{"picks":'):   # 번호만 답하는 자료(finetune.pick)
+        spans = [m.span() for m in re.finditer(r"\d+", answer)]
+    else:
+        spans = [m.span(1) for m in re.finditer(r'"product_id":\s*"([^"\\]+)"', answer)]
     offsets = tokenizer(answer, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
     return [any(a < end and start < b for start, end in spans) for a, b in offsets]
 
@@ -381,12 +394,14 @@ def too_long_problem(too_long: int, n_items: int) -> str | None:
     return None
 
 
-def lora_problems(trainable: list[str], layer_types: list[str]) -> list[str]:
+def lora_problems(trainable: list[str], layer_types: list[str], family: str = FAMILY) -> list[str]:
     """학습되는 변수가 모든 언어 층의 정한 자리에만, 빠짐없이 있는지."""
     expected = set()
+    attention = ("self_attn", ("q_proj", "k_proj", "v_proj", "o_proj"))
+    shared = ("self_attn", ("q_proj", "k_proj", "o_proj"))   # Gemma 4의 전체를 보는 층은 k와 v를 함께 쓴다
     for i, kind in enumerate(layer_types):
         mixer = {"linear_attention": ("linear_attn", ("in_proj_qkv", "in_proj_z", "out_proj")),
-                 "full_attention": ("self_attn", ("q_proj", "k_proj", "v_proj", "o_proj"))}[kind]
+                 "full_attention": shared if family == "gemma" else attention, "sliding_attention": attention}[kind]
         for part, leaves in (mixer, ("mlp", ("gate_proj", "up_proj", "down_proj"))):
             expected |= {f"language_model.layers.{i}.{part}.{leaf}.lora_{ab}" for leaf in leaves for ab in "AB"}
     found = set()
@@ -437,6 +452,61 @@ def load_items(model_name: str, rows: dict[str, list[dict]], smoke: bool) -> tup
     return tokenizer, train, tune, {"train_too_long": train_long, "tune_too_long": tune_long}
 
 
+def keep_inputs_on_cpu(model) -> int:
+    """층마다 다시 계산하려고 들고 있는 입력을 GPU 대신 CPU 메모리에 둔다(FT_OFFLOAD=1). 값은 같고 조금 느리다.
+
+    12B를 16비트로 올리면 24GB라, 12,000토큰짜리 문항의 48층 입력(4GB쯤)이 나눠 쓰는 GPU에 들어가지 않았다.
+    """
+    import torch
+
+    class Layer(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, function, hidden, *rest):
+            ctx.function, ctx.rest, ctx.kept = function, rest, hidden.detach().to("cpu")
+            with torch.no_grad():
+                output = function(hidden, *rest)
+            ctx.alone = not isinstance(output, tuple)
+            return output if ctx.alone else output[0]
+
+        @staticmethod
+        def backward(ctx, grad):
+            hidden = ctx.kept.to(grad.device).requires_grad_()
+            with torch.enable_grad():
+                output = ctx.function(hidden, *ctx.rest)
+            torch.autograd.backward(output if ctx.alone else output[0], grad)
+            return (None, hidden.grad, *(None for _ in ctx.rest))
+
+    def run(function, hidden, *rest):
+        # 첫 층의 입력(얼려 둔 임베딩)도 기울기를 받게 해야 첫 층의 LoRA가 배운다
+        return Layer.apply(function, hidden if hidden.requires_grad else hidden.detach().requires_grad_(), *rest)
+
+    layers = [m for m in model.modules() if hasattr(m, "_gradient_checkpointing_func")]
+    for layer in layers:
+        layer._gradient_checkpointing_func = run
+    return len(layers)
+
+
+def split_wide_layers(model, size: int = MLP_CHUNK) -> int:
+    """긴 문항에서 MLP를 토막으로 나눠 계산한다(FT_OFFLOAD=1). 글자마다 따로 하는 계산이라 값은 같다.
+
+    폭이 15,360이라 12,000토큰을 한꺼번에 하면 뒤로 갈 때 3GB 넘게 잡힌다. 토막마다 다시 계산하는 만큼 조금 느리다.
+    """
+    import torch
+    from torch.utils.checkpoint import checkpoint
+
+    def in_parts(whole):
+        def forward(x):
+            if not torch.is_grad_enabled() or x.shape[1] <= size:
+                return whole(x)
+            return torch.cat([checkpoint(whole, part, use_reentrant=False) for part in x.split(size, dim=1)], dim=1)
+        return forward
+
+    found = [m for name, m in model.named_modules() if re.search(r"language_model\.layers\.\d+\.mlp$", name)]
+    for mlp in found:
+        mlp.forward = in_parts(mlp.forward)
+    return len(found)
+
+
 def load_model(model_name: str):
     """bf16 원본에 LoRA를 붙인다. 붙이는 일은 PEFT에 직접 시킨다.
 
@@ -454,6 +524,8 @@ def load_model(model_name: str):
         r=SETTINGS["r"], lora_alpha=SETTINGS["alpha"], lora_dropout=SETTINGS["dropout"],
         target_modules=list(SETTINGS["targets"]), bias="none", task_type="CAUSAL_LM"))
     model.get_base_model().gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    if os.environ.get("FT_OFFLOAD") == "1":
+        print(f"층 {keep_inputs_on_cpu(model)}개의 입력을 CPU 메모리에 두고, MLP {split_wide_layers(model)}개를 나눠 계산한다", flush=True)
     model.train()
     trainable = [name for name, p in model.named_parameters() if p.requires_grad]
     problems = lora_problems(trainable, base.config.text_config.layer_types)
@@ -478,6 +550,11 @@ def make_optimizer(model):
                      weight_decay=SETTINGS["weight_decay"])
 
 
+def soft_capped(scores, cap: float | None):
+    """Gemma는 마지막 낱말 점수를 cap 아래로 누른다. 빼먹으면 쓸 때와 다른 점수로 배운다. Qwen에는 없다."""
+    return scores if cap is None else (scores / cap).tanh() * cap
+
+
 def answer_losses(model, item: dict):
     """답 토큰마다의 오차. 프롬프트 자리의 낱말 점수(수 GB)는 아예 만들지 않는다."""
     import torch
@@ -487,11 +564,13 @@ def answer_losses(model, item: dict):
     ids = torch.tensor([item["input_ids"]], device="cuda")
     start, end = answer_span(item["labels"])
     # start-1 자리의 계산값이 start 자리의 토큰을 맞힌다
-    hidden = base.model(input_ids=ids, use_cache=False).last_hidden_state[0, start - 1:end - 1]
+    body = base.model.language_model if FAMILY == "gemma" else base.model   # Gemma는 그림 자리 표시 없이는 바깥 모델이 멈춘다
+    hidden = body(input_ids=ids, use_cache=False).last_hidden_state[0, start - 1:end - 1]
     target = ids[0, start:end]
+    cap = getattr(base.config.text_config, "final_logit_softcapping", None)
 
     def chunk_losses(h, t):
-        return cross_entropy(base.lm_head(h).float(), t, reduction="none")
+        return cross_entropy(soft_capped(base.lm_head(h).float(), cap), t, reduction="none")
 
     return torch.cat([checkpoint(chunk_losses, hidden[i:i + LOGIT_CHUNK], target[i:i + LOGIT_CHUNK],
                                  use_reentrant=False)
@@ -685,8 +764,9 @@ def probe(args, checks: dict, note) -> None:
     note("gpu_memory", free_gb=round(free, 1))
 
     config = AutoConfig.from_pretrained(args.model).text_config
-    kernels = check_fast_kernels(config.linear_num_value_heads)
-    before = kernel_functions()
+    linear = "linear_attention" in config.layer_types   # 이 층이 없으면 빠른 도구도 쓰지 않는다
+    kernels = check_fast_kernels(config.linear_num_value_heads) if linear else {"skipped": "선형 어텐션이 없는 모델"}
+    before = kernel_functions() if linear else {}
     kernels["before_load"] = {name: function_name(function) for name, function in before.items()}
     note("fast_kernels", **kernels)
 
@@ -695,7 +775,7 @@ def probe(args, checks: dict, note) -> None:
          tune_tokens=token_count(tune), longest=max(len(i["input_ids"]) for i in train + tune), **excluded)
 
     model = load_model(args.model)
-    after = kernel_functions()
+    after = kernel_functions() if linear else {}
     changed = kernel_change(before, after)
     if changed:
         raise CheckFailed(changed, check="fast_kernels")
