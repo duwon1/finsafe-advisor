@@ -2,6 +2,7 @@
 
 | 버전 | 날짜 | 상태 | 바뀐 점 |
 | --- | --- | --- | --- |
+| v1.1 | 2026-12-24 | 사용 중 | 6장 추가: 학습부터 채점까지 자동으로 잇기 |
 | v1.0 | 2026-12-24 | 사용 중 | 버전 관리를 시작한 판 |
 
 설계와 판정 기준은 `docs/specs/2026-12-22-finetune-run-plan.md`에 있다. 여기에는 명령만 순서대로 적는다. 서버 주소와 계정은 적지 않는다.
@@ -73,6 +74,30 @@ python -m eval.score --set dev  --name after --model 고른모델        # 딱 �
 
 "전"과 "후"는 같은 컴퓨터, 같은 Ollama 설정(`OLLAMA_NUM_PARALLEL=1`)으로 잰다. 그래픽 메모리가 넘치면 멈추지는 않지만 수십 배 느려지므로 `nvidia-smi`로 남은 메모리를 본다.
 
-## 6. 끝나면
+## 6. 자동으로 이어 하기
+
+Gemma 학습은 3~5장의 일을 사람이 켜지 않아도 이어진다. 순서와 규칙은 [학습 자동 이어 하기](specs/2026-12-24-auto-training.md)에 있다. `finetune/server/auto.sh`가 1분마다 `finetune/auto.py`를 불러 할 일을 하나씩 한다.
+
+```bash
+bash code/finetune/server/auto.sh                 # 켜기. 상태를 한 줄로 알리고 바로 돌아온다. 여러 번 불러도 하나만 돈다
+$FT_ENV/bin/python code/finetune/auto.py report   # 상태만 보기. 아무것도 바꾸지 않는다
+touch $FINSAFE/logs/auto/pause                    # 쉬기. 도는 학습(training)은 저장하고 멈춘다
+rm $FINSAFE/logs/auto/pause                       # 이어 하기
+```
+
+- **상태:** `logs/auto/RUNS.md` 맨 위에 지금 하는 일과 남은 일이 있다. 일어난 일은 `logs/auto/events.jsonl`에 한 줄씩 쌓인다.
+- **밤:** 21:40에 저장하고 모두 끈 뒤 루프도 멈춘다. 다음 날 `auto.sh`를 다시 불러야 이어진다. PC의 예약 작업이 이 일을 한다.
+- **쉬기:** 도는 변환과 채점은 끝까지 하고, 그다음 일을 켜지 않는다.
+- **실패:** 같은 자리에서 다섯 번 실패하면 그 일을 접고 다음으로 간다. 까닭은 `out/학습이름/console.log`, `logs/auto_start.log`, `logs/auto_*.log`에서 본다. 고친 뒤 쉬었다가 이어 하면 실패 횟수를 처음부터 센다.
+- **학습 더하기:** `finetune/auto.py`의 `RUNS`에 이름과 학습률(learning rate) 한 줄을 더하고 서버의 파일을 바꾼다. 다음 1분부터 새 목록을 쓴다. 이미 "모두 끝"이었으면 `auto.sh`를 다시 부른다.
+- **기한과 밤 시각:** 같은 파일 맨 위의 `DEADLINE`, `LAST_START`, `NIGHT`, `MORNING`을 고친다. 이미 도는 학습은 켤 때의 기한을 따르고, 다음에 켤 때부터 새 기한을 쓴다.
+
+기록은 PC에서 이렇게 가져온다. 숫자가 든 파일만 가져오고, 접속이 안 되면 가져와 둔 것을 그대로 둔다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File finetune\server\pull_records.ps1 -SshHost 접속이름 -Destination 기록을둘폴더
+```
+
+## 7. 끝나면
 
 쓸 모델과 점수 파일을 노트북의 저장소 밖 폴더로 복사하고 열리는지 확인한 뒤, 서버의 `$FINSAFE` 폴더를 지운다.
