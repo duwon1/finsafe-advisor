@@ -275,7 +275,7 @@ def consult(customer: Customer, question: str, candidates: list[Product], llm: L
             on_step: Callable[[LogEntry], None] | None = None) -> ConsultResult:
     """llm은 조건을 읽고, recommend_llm은 상품을 고른다. 뒤의 것이 없으면 llm이 둘 다 한다.
 
-    judge_llm을 넘기면 추천 이유를 스스로 검사하고, 없으면 예전처럼 규칙으로만 검사한다.
+    judge_llm을 넘기면 추천 이유를 스스로 검사하고, 없으면 인용, 숫자, 한자만 본다(뜻은 가리지 않는다).
     conditions를 넘기면 조건을 다시 읽지 않고 되묻지 않는다. on_step은 단계가 끝날 때마다 불린다.
     """
     log = DecisionLog(customer_id=customer.customer_id, question=question)

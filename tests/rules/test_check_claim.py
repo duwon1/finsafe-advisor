@@ -2,65 +2,31 @@
 import pytest
 
 from core.models import Product
-from rules.fact_check import check_claim
+from rules.fact_check import check_claim, quote_to_show
 
 
-def make(description, category="증권", protected=False, **kwargs):
-    return Product(product_id="N-1", category=category, product_type="t", product_name="가상 상품",
-                   company="가상", description=description, principal_protected=protected, **kwargs)
+def make(description, **kwargs):
+    return Product(product_id="N-1", category="증권", product_type="t", product_name="가상 상품",
+                   company="가상", description=description, **kwargs)
 
 
-DEPOSIT = make("확정금리 연 3.2%를 주는 1년 만기 예금이다. 예금자보호법에 따라 원금과 이자를 합해 1억 원까지 보호된다. "
-               "중도에 해지하면 연 1.0%만 받는다.", category="예금", protected=True)
 FUND = make("국채와 통안채에 투자하는 펀드다. 원금이 보장되지 않으며 손실이 발생할 수 있다. "
             "예금자보호법에 따라 보호되지 않는다.", risk_grade=6, total_fee_pct=0.22)
-NOTE = make("만기까지 보유하면 원금이 보장되도록 만든 채권이다. 발행사가 파산하면 원금을 잃을 수 있다.", risk_grade=5)
 
 
 def check(text, quotes, product, numbers=frozenset()):
     return check_claim(text, quotes if isinstance(quotes, list) else [quotes], product, set(numbers))
 
 
-@pytest.mark.parametrize("text", ["원금이 보장돼요.", "원금 손실 걱정이 없어요."])
-def test_protected_product_may_promise_principal(text):
-    got = check(text, "원금과 이자를 합해 1억 원까지 보호된다", DEPOSIT)
-    assert (got.problem, got.basis) == (None, "원금 보장 칸")
-
-
-def test_protection_does_not_cover_other_promises():
-    got = check("확정 수익을 드려요.", "원금과 이자를 합해 1억 원까지 보호된다", DEPOSIT)
-    assert got.problem == "약속하는 말의 근거가 없음: 확정 수익"
-
-
-def test_promise_without_basis_is_a_problem():
-    got = check("원금이 보장돼요.", "국채와 통안채에 투자하는 펀드다", FUND)
-    assert got.problem == "약속하는 말의 근거가 없음: 원금 보장"
-
-
-def test_denied_promise_is_not_a_basis():
-    """인용은 "보장되"에서 끊겼지만 원문은 "보장되지 않으며"다."""
-    got = check("원금이 보장돼요.", "투자하는 펀드다. 원금이 보장되", FUND)
-    assert got.problem == "약속하는 말의 근거가 없음: 원금 보장"
-
-
-def test_quote_that_makes_the_same_promise_is_a_basis():
-    got = check("만기까지 두시면 원금이 보장돼요.", "만기까지 보유하면 원금이 보장되도록 만든", NOTE)
-    assert (got.problem, got.basis) == (None, "근거 구절")
-
-
-def test_every_promise_needs_its_own_basis():
-    got = check("만기까지 두시면 원금이 보장되고 무조건 이득이에요.", "만기까지 보유하면 원금이 보장되도록 만든", NOTE)
-    assert got.problem == "약속하는 말의 근거가 없음: 무조건"
-
-
-def test_warning_needs_no_basis():
-    got = check("원금이 보장되지 않아요.", "국채와 통안채에 투자하는 펀드다", FUND)
-    assert (got.problem, got.basis) == (None, None)
+@pytest.mark.parametrize("text", ["원금이 보장돼요.", "무조건 이득이에요.", "예금자보호를 받는 상품이에요."])
+def test_code_does_not_guess_what_a_sentence_means(text):
+    """뜻이 맞는지는 판단 모델이 본다. 낱말로 막지 않는다(2026-12-24, 작성자 결정)."""
+    assert check(text, "국채와 통안채에 투자하는", FUND).problem is None
 
 
 def test_first_real_quote_is_used():
     got = check("국채에 투자해요.", ["지어낸 구절이라 설명에 없다", "국채와 통안채에  투자하는"], FUND)
-    assert (got.problem, got.quote) == (None, "국채와 통안채에 투자하는")
+    assert (got.problem, got.quote) == (None, "국채와 통안채에 투자하는 펀드다.")
 
 
 @pytest.mark.parametrize("quotes", [[], ["지어낸 구절이라 설명에 없다"]])
@@ -73,18 +39,6 @@ def test_short_quote_is_a_problem():
     assert check("국채에 투자해요.", "국채", FUND).problem == "인용이 너무 짧음"
 
 
-@pytest.mark.parametrize("text, quote, product, notice", [
-    ("예금자보호를 받는 상품이에요.", "예금자보호법에 따라 원금과 이자를 합해", DEPOSIT, None),
-    ("예금자보호를 받는 상품이에요.", "확정금리 연 3.2%를 주는", DEPOSIT, "예금자보호를 받는다는 근거가 인용에 없음"),
-    ("예금자보호를 받는 상품이에요.", "예금자보호법에 따라 보호되지", FUND, "예금자보호를 받는다는 근거가 인용에 없음"),
-    ("예금자보호 대상이 아니에요.", "국채와 통안채에 투자하는", FUND, None),
-])
-def test_deposit_insurance_is_a_notice_not_a_veto(text, quote, product, notice):
-    """낱말로는 "보호는 안 되니"와 "보호되니"를 가리지 못한다. 알려만 주고 판단은 AI가 한다(첫 시험에서 바꿈)."""
-    got = check(text, quote, product)
-    assert (got.problem, got.notice) == (None, notice)
-
-
 def test_numbers_come_from_the_product_information_or_the_customer():
     quote = "국채와 통안채에 투자하는"
     assert check("보수가 0.22%이고 6등급이에요.", quote, FUND).problem is None   # 설명에는 없지만 상품 정보의 칸에 있다
@@ -94,3 +48,35 @@ def test_numbers_come_from_the_product_information_or_the_customer():
 
 def test_hanja_is_a_problem():
     assert check("國債에 투자해요.", "국채와 통안채에 투자하는", FUND).problem == "한자 섞임"
+
+
+@pytest.mark.parametrize("description, quote, shown", [
+    ("환헤지를 하지 않는다. 언제든 판다.", "환헤지를 하지", "환헤지를 하지 않는다."),                       # 첫 마침표까지 넓힌다
+    ("연 1.5%를 주며 나머지는 없다. 끝이다.", "나머지는 없다", "나머지는 없다."),
+    ("보수는 연 1.5%이며 수수료는 없다.", "보수는 연 1", None),                                         # 숫자를 자른 구절은 없는 것으로 친다
+    ("보수는 연 0.\n22%이며 수수료는 없다. 끝이다.", "보수는 연", "보수는 연 0. 22%이며 수수료는 없다."),   # 줄이 바뀌며 갈라진 숫자의 점은 문장 끝이 아니다
+    ("국채와 통안채에 투자하는", "국채와통안채에 투자", "국채와 통안채에 투자하는"),                        # 마침표가 없으면 끝까지
+    ("투자원금의 손\n실이 발생할 수 있습니다. 끝이다.", "투자원금의 손실이 발생할", "투자원금의 손실이 발생할 수 있습니다."),   # 끊긴 낱말은 AI가 이은 대로
+])
+def test_a_quote_is_shown_to_the_end_of_its_sentence(description, quote, shown):
+    assert quote_to_show(quote, description, short=True) == shown
+
+
+def test_a_table_without_a_full_stop_is_not_dragged_in():
+    description = "환매수수료 없음 " + "가나다 " * 100 + "끝."
+    assert quote_to_show("환매수수료 없음", description, short=True) == "환매수수료 없음"
+
+
+def test_short_quotes_are_no_evidence_but_may_be_shown():
+    assert quote_to_show("환급금이 없", "만기가 없다. 환급금이 없다.") is None
+    assert quote_to_show("환급금이 없", "만기가 없다. 환급금이 없다.", short=True) == "환급금이 없다."
+
+
+def test_words_changed_by_the_model_are_not_a_quote():
+    fund = make("이 투자신탁은 투자원금의 손\n실이 발생할 수 있습니다.")
+    assert check("손실이 날 수 있어요.", "투자원금의 손해가 발생할 수 있습니다.", fund).problem == "인용이 상품 정보에 없음"
+
+
+def test_a_number_cut_by_a_line_break_is_known():
+    fund = make("국채에 투자한다. 총보수는 연 0.\n22%이며 수수료는 없다.")
+    assert check("보수가 0.22%예요.", "총보수는 연 0.22%이며 수수료는 없다", fund).problem is None

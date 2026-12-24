@@ -35,7 +35,7 @@ def open_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
     def build(models=None, who=None, confirm=True):
-        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL]), FakeLLM([PICK]), FakeLLM([{"needs": []}, CAUGHT])))))
+        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([PICK]), FakeLLM([{"needs": []}, CAUGHT, {"lose_money": "", "leave_early": "", "not_protected": "", "can_change": ""}])))))
         if who:
             assert client.post("/api/login", json=ACCOUNT[who]).status_code == 200
             if confirm:
@@ -194,12 +194,11 @@ def test_with_an_index_the_real_products_are_searched(monkeypatch):
     monkeypatch.setattr("app.catalog.open_retriever", lambda embedder: ([fund], "검색기"))
     shelf = open_catalog()
     assert (shelf.products, shelf.retriever) == ([fund], "검색기") and "AI Hub" in shelf.note
-    assert shelf.join("손실은\n투자자가") == "손실은 투자자가"
 
 
 def test_main_page_says_where_the_products_come_from(open_client):
     assert FICTIONAL_NOTE in open_client().get("/").text
-    real = TestClient(web.create_app(catalog=Catalog([], None, str, REAL_NOTE)))
+    real = TestClient(web.create_app(catalog=Catalog([], None, REAL_NOTE)))
     assert REAL_NOTE in real.get("/").text and FICTIONAL_NOTE not in real.get("/").text
 
 

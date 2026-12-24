@@ -3,7 +3,9 @@ import json
 
 import pytest
 
+from agents.caution import CAUTION_SYSTEM_PROMPT, NOT_PROTECTED
 from agents.llm import FakeLLM
+from agents.needs import INSURANCE_SYSTEM_PROMPT
 from app import chat as c
 from core.models import Product
 from search.embedder import FakeEmbedder, SearchError
@@ -11,6 +13,7 @@ from search.index import Retriever, build_index
 
 FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
 LOSS = "투자원금의 손실이 발생할 수 있다"
+WHOLE_LOSS = LOSS + "."
 BOND = "자산의 60% 이상을 잔존 만기 1년 이내의 국채와 통안채에 투자한다"
 QUOTES = {"F-001": FEE, "F-002": BOND, "D-1": "예금자보호법에 따라 1억 원까지 보호된다", "P-1": "1 억 원까지 넣을 수 있다"}
 DEPOSIT = Product(product_id="D-1", category="예금", product_type="정기예금", product_name="가상 든든 정기예금", company="가상은행",
@@ -19,6 +22,27 @@ DEPOSIT = Product(product_id="D-1", category="예금", product_type="정기예�
 
 def turn(kind, number=None):
     return {"kind": kind, "product_number": number}
+
+
+class Ear(FakeLLM):
+    """보험을 찾느냐고 물으면 병원비를 말한 고객만 그렇다고 한다. 다른 물음에는 정한 답을 차례로 준다."""
+
+    def chat_json(self, system, user, schema):
+        if system == INSURANCE_SYSTEM_PROMPT:
+            return schema(wants_insurance="병원비" in user)
+        return super().chat_json(system, user, schema)
+
+
+class Judge(FakeLLM):
+    """주의 문장을 고르라고 하면 LOSS가 든 설명에서는 그 문장을 고른다. 다른 물음에는 정한 답을 차례로 준다."""
+
+    picked = 0   # 주의 문장을 찾으려고 부른 횟수
+
+    def chat_json(self, system, user, schema):
+        if system == CAUTION_SYSTEM_PROMPT:
+            self.picked += 1
+            return schema(lose_money=LOSS if LOSS in user else "", leave_early="", not_protected="", can_change="")
+        return super().chat_json(system, user, schema)
 
 
 def conditions(purpose=None, months=None, won=None, kind=None):
@@ -42,7 +66,7 @@ def make(customer_by_id, products, tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
     def build(talk=(), pick=(), judge=(), customer="C-A"):
-        return c.Chat(customer_by_id[customer], products, FakeLLM(list(talk)), FakeLLM(list(pick)), FakeLLM(list(judge)))
+        return c.Chat(customer_by_id[customer], products, Ear(list(talk)), FakeLLM(list(pick)), Judge(list(judge)))
     return build
 
 
@@ -107,7 +131,7 @@ def test_question_about_a_product(make):
     draft = {"found": True, "text": "환매수수료는 없어요.", "quote": FEE}
     chat = recommended(make, [turn("상품 질문", 1), draft], judge=[checks("F-001")])
     [answer] = chat.say("첫 번째 거 수수료 있어요?")
-    assert (answer.text, answer.quote) == ("환매수수료는 없어요.", FEE)
+    assert (answer.text, answer.quote) == ("환매수수료는 없어요.", FEE + ".")
 
 
 def test_question_without_saying_which_product(make):
@@ -133,7 +157,7 @@ def test_talk_outside_the_consultation(make):
 def test_choice_is_logged_and_the_talk_goes_on(make, tmp_path):
     chat = recommended(make, [turn("고름", 2), turn("그 밖")])
     last = chat.say("두 번째 걸로 할게요")[-1]
-    assert last.text == c.CHOSEN and last.receipt.product_id == "F-002" and last.receipt.reasons[0].quote == BOND
+    assert last.text == c.CHOSEN and last.receipt.product_id == "F-002" and last.receipt.reasons[0].quote == BOND + "."
     assert [(e.step, e.result) for e in chat.log.entries][-2:] == [
         ("고객 선택", "가상 한빛 단기국공채 증권투자신탁[채권]"), ("고객 승인", "승인")]
     assert chat.say("고마워요")[-1].text == c.GUIDE   # 고른 뒤에도 대화가 이어진다
@@ -195,7 +219,7 @@ def test_steps_are_told_as_they_happen(make):
     chat = make([turn("원하는 것"), FULL], [picks("F-001")], [{"needs": []}, checks("F-001")])
     seen = []
     chat.say("노후 자금 3천만 원 3년이요", on_step=lambda e: seen.append(e.step))
-    assert seen[0] == "위험 성향 확인" and seen[-1] == "사실 검증" and "스스로 검사" in seen
+    assert seen[0] == "위험 성향 확인" and seen[-1] == c.STEP_CAUTION and "스스로 검사" in seen
 
 
 def test_only_checked_sentences_reach_the_customer(make):
@@ -237,7 +261,7 @@ def test_first_words_are_asked_back_even_if_read_as_just_recommend(make):
 
 
 def test_protection_insurance_is_not_offered_for_money_to_grow(make):
-    """건강보험은 돈을 맡겨 불리는 상품이 아니다. 고객이 보험을 말할 때만 후보에 넣는다."""
+    """건강보험은 돈을 맡겨 불리는 상품이 아니다. 보험을 찾는 고객에게만 후보에 넣는다. 찾는지는 고객의 말을 읽은 AI가 답한다."""
     chat = make([turn("원하는 것"), FULL, turn("원하는 것"), FULL], [picks("F-001"), picks("F-001")],
                 [{"needs": []}, checks("F-001"), {"needs": []}, checks("F-001")])
     chat.add_product(Product(product_id="S-1", category="보험", product_type="저축보험", product_name="가상 저축보험", company="",
@@ -245,19 +269,8 @@ def test_protection_insurance_is_not_offered_for_money_to_grow(make):
     chat.say("노후 자금 3천만 원 3년이요")
     offered = chat.recommend_llm.calls[-1]["user"]
     assert "가상 새봄 든든 건강보험" not in offered and "가상 저축보험" in offered
-    chat.say("건강 보험도 같이 볼게요")
+    chat.say("병원비에 쓸 것도 같이 볼게요")   # "보험"이라는 글자가 없어도 된다
     assert "가상 새봄 든든 건강보험" in chat.recommend_llm.calls[-1]["user"]
-
-
-def test_reasons_are_shown_tidy(make):
-    chat = make([turn("원하는 것"), FULL], [{"recommendations": [{"product_id": "F-001", "reasons": [{"text": "환매수수료가 없고 6 등급이에요.", "quote": FEE}]}]}],
-                [{"needs": []}, checks("F-001")])
-    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "환매수수료가 없고 6등급이에요."
-
-
-@pytest.mark.parametrize("raw, tidy", [("3 년이라는 5 천만 원", "3년이라는 5천만 원"), ("1 인당 1 억 원", "1인당 1억 원"), ("0.22 %예요", "0.22%예요"), ("코스피 200 지수", "코스피 200 지수")])
-def test_tidy(raw, tidy):
-    assert c.tidy(raw) == tidy
 
 
 def test_products_that_meet_the_need_come_first(make):
@@ -274,7 +287,7 @@ def test_rejected_answer_never_reaches_the_customer(make):
     lie = {"checks": [{"sentence": "s", "quote": LOSS, "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
     chat, seen = recommended(make, [turn("상품 질문", 1), draft], judge=[lie]), []
     [answer] = chat.say("1번은 원금 걱정 없어요?", on_step=lambda e: seen.append(e.step))
-    assert "걱정 없어요" not in answer.text and "손실이 발생할 수 있습니다." in answer.text and answer.quote is None and seen == [c.STEP_ANSWER]
+    assert "걱정 없어요" not in answer.text and LOSS in answer.text and answer.quote is None and seen == [c.STEP_ANSWER]
 
 
 def test_a_broken_talk_file_does_not_hide_the_others(make, tmp_path):
@@ -294,12 +307,12 @@ def test_talk_that_could_not_be_saved_is_taken_back(make, monkeypatch):
 def test_source_sentences_are_shown_untouched(make):
     chat = make([turn("원하는 것"), FULL], [picks("P-1")], [{"needs": []}, {"checks": [{"sentence": "s", "quote": "1 억 원까지 넣을 수 있다", "difference": "다름", "verdict": "틀림"}]}])
     chat.add_product(Product(product_id="P-1", category="예금", product_type="예금", product_name="가상", company="", principal_protected=True, description="1 억 원까지 넣을 수 있다."))
-    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있습니다."   # 끝만 바꾸고 띄어쓰기도 그대로 둔다
+    assert chat.say("노후 자금 3천만 원 3년이요")[-1].cards[0].reasons[0].text == "1 억 원까지 넣을 수 있다."   # 원문은 한 글자도 바꾸지 않는다
 
 
 def test_cautions_are_always_on_the_card_and_the_receipt(make):
     chat = recommended(make)
-    assert all("손실이 발생할 수 있습니다." in " ".join(card.cautions) for card in chat.shown)   # 문장 끝만 존댓말로 바꾼다
+    assert chat.shown[0].cautions == [NOT_PROTECTED, WHOLE_LOSS] and all(card.cautions[0] == NOT_PROTECTED for card in chat.shown)
     assert chat.choose("F-001")[-1].receipt.cautions == chat.shown[0].cautions
 
 
@@ -322,9 +335,9 @@ def searching(customer_by_id, products, tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
     embedder = FakeEmbedder(WORDS)
 
-    def build(talk=(), pick=(), judge=(), customer="C-A", products=products, join=str):
-        models = FakeLLM(list(talk)), FakeLLM(list(pick)), FakeLLM(list(judge))
-        return c.Chat(customer_by_id[customer], products, *models, retriever=Retriever(build_index(products, embedder), embedder), join=join)
+    def build(talk=(), pick=(), judge=(), customer="C-A", products=products):
+        models = Ear(list(talk)), FakeLLM(list(pick)), Judge(list(judge))
+        return c.Chat(customer_by_id[customer], products, *models, retriever=Retriever(build_index(products, embedder), embedder))
     return build
 
 
@@ -360,14 +373,14 @@ def test_refused_kind_is_told_even_when_only_a_few_excluded_products_are_kept(se
     assert chat.say("주식형 펀드 넣어 주세요")[0].text.startswith("말씀하신 주식형 상품은")
 
 
-def test_sentences_from_the_description_are_shown_on_one_line(searching):
+def test_words_cut_by_a_line_break_are_shown_as_the_model_joined_them(searching):
     text = "환매수수료는 없으나 이 투자신탁은 투자원금의 손\n실이 발생할 수 있습니다."
     fund = Product(product_id="F-001", category="증권", product_type="채권형", product_name="가상 줄바꿈 펀드", company="", risk_grade=6, description=text)
     pick = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "환매수수료가 없어요.", "quote": "환매수수료는 없으나"}]}]}
-    caught = {"checks": [{"sentence": "s", "quote": "투자원금의 손\n실이 발생할 수 있습니다", "difference": "위험을 뺌", "verdict": "틀림"}]}
-    chat = searching([turn("원하는 것"), FULL], [pick], [{"needs": []}, caught], products=[fund], join=lambda t: t.replace("\n", ""))
-    card = chat.say("노후 자금 3천만 원을 3년")[0].cards[0]
-    assert "\n" not in card.model_dump_json().replace("\\n", "\n") and any("손실이 발생할 수 있습니다" in s for s in card.cautions)
+    caught = {"checks": [{"sentence": "s", "quote": "투자원금의 손실이 발생할 수 있습니다", "difference": "위험을 뺌", "verdict": "틀림"}]}
+    chat = searching([turn("원하는 것"), FULL], [pick], [{"needs": []}, caught], products=[fund])
+    [reason] = chat.say("노후 자금 3천만 원을 3년")[0].cards[0].reasons
+    assert (reason.text, reason.original) == ("투자원금의 손실이 발생할 수 있습니다.", True)
 
 
 def test_a_failed_search_keeps_the_products_shown_before(searching):
@@ -382,3 +395,28 @@ def test_a_failed_search_keeps_the_products_shown_before(searching):
     chat.say("더 안전하게 찾아 주세요")
     assert chat.wishes == ["노후 자금 3천만 원을 3년", "더 안전하게 찾아 주세요"]
 
+
+# ---- 코드 검토에서 찾은 것 (2026-12-24) ----
+
+def test_cautions_are_looked_for_only_when_the_cards_are_shown_and_once_per_product(make):
+    chat = make([turn("원하는 것"), FULL, turn("좋아요"), turn("원하는 것"), FULL], [picks("F-001"), picks("F-001")],
+                [{"needs": ["원금 보장"]}, checks("F-001", "안 맞음"), {"needs": []}, checks("F-001")])
+    chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")
+    assert chat.phase == "보여 줄까요" and chat.judge_llm.picked == 0   # 거절하면 헛일이 된다
+    chat.say("네 보여 주세요")
+    assert chat.shown[0].cautions == [NOT_PROTECTED, WHOLE_LOSS] and chat.judge_llm.picked == 1
+    chat.say("다시 찾아 주세요")
+    assert chat.shown[0].cautions == [NOT_PROTECTED, WHOLE_LOSS] and chat.judge_llm.picked == 1
+
+
+def test_what_was_cautioned_is_kept_in_the_log(make):
+    chat = recommended(make)
+    entries = [e for e in chat.log.entries if e.step == c.STEP_CAUTION]
+    assert [e.detail["product_id"] for e in entries] == ["F-001", "F-002"] and entries[0].detail["cautions"] == [NOT_PROTECTED, WHOLE_LOSS]
+
+
+def test_a_reason_that_is_part_of_a_caution_is_not_repeated(make):
+    lie = {"checks": [{"sentence": "s", "quote": "손실이 발생할 수 있다", "difference": "손실이 날 수 있음", "verdict": "틀림"}, {"sentence": "s", "quote": FEE, "difference": "없음", "verdict": "맞음"}]}
+    two = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": "원금 걱정이 없어요.", "quote": FEE}, {"text": "환매수수료가 없어요.", "quote": FEE}]}]}
+    card = make([turn("원하는 것"), FULL], [two], [{"needs": []}, lie]).say("노후 자금 3천만 원 3년이요")[-1].cards[0]
+    assert [r.text for r in card.reasons] == ["환매수수료가 없어요."]

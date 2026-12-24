@@ -12,12 +12,12 @@ def test_format_result_shows_every_part(products):
                               reason="상품 위험 2등급, 안정형 허용 범위(6등급) 밖", basis="금융소비자보호법 제17조 제3항")],
         recommendations=[Recommendation(product_id="F-001", reasons=[
             Reason(text="총보수가 낮습니다.", quote="총보수는 연 0.15%이며 환매수수료는 없다")])],
-        removed_sentences=[RemovedSentence(product_id="F-001", text="원금이 보장되어 안전합니다.", reason="금지 표현: 원금 보장")])
+        removed_sentences=[RemovedSentence(product_id="F-001", text="총보수가 연 0.9%입니다.", reason="숫자가 상품 정보와 다름: 0.9")])
     text = format_result(result, products)
     assert "⛔ 제외: 가상 누리 코리아성장 증권투자신탁[주식] (상품 위험 2등급, 안정형 허용 범위(6등급) 밖)" in text
     assert "추천: 가상 한빛 개인 MMF" in text
     assert '근거: "총보수는 연 0.15%이며 환매수수료는 없다"' in text
-    assert "✂ 지운 문장: 원금이 보장되어 안전합니다. (금지 표현: 원금 보장)" in text
+    assert "✂ 지운 문장: 총보수가 연 0.9%입니다. (숫자가 상품 정보와 다름: 0.9)" in text
 
 
 def test_format_result_prints_the_quote_on_one_line(products):
@@ -51,9 +51,9 @@ def test_main_catalog_uses_open_retriever_products_and_retriever(tmp_path, monke
 
 
 @pytest.mark.parametrize("env,models", [
-    ({"OLLAMA_MODEL": "base"}, ("base", "base", None)),
-    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned"}, ("base", "tuned", None)),
-    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "", "JUDGE_MODEL": ""}, ("base", "base", None)),
+    ({"OLLAMA_MODEL": "base"}, ("base", "base", "base")),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned"}, ("base", "tuned", "base")),
+    ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "", "JUDGE_MODEL": ""}, ("base", "base", "base")),
     ({"OLLAMA_MODEL": "base", "RECOMMEND_MODEL": "tuned", "JUDGE_MODEL": "judge"}, ("base", "tuned", "judge"))])
 def test_main_reads_every_model_name(tmp_path, monkeypatch, env, models):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))

@@ -18,6 +18,7 @@ STEP_RECOMMEND = "추천 선택"
 STEP_NEEDS = "꼭 원하는 것"
 STEP_SELF_CHECK = "스스로 검사"
 STEP_FACT = "사실 검증"
+STEP_CAUTION = "주의 문장"
 STEP_APPROVAL = "고객 승인"
 
 DEFAULT_LOG_DIR = "logs/decisions"

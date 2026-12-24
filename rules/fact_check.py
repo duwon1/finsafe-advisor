@@ -1,4 +1,4 @@
-"""사실 검증: 추천 문장의 인용과 숫자를 상품 정보와 대조한다."""
+"""사실 검증: 추천 문장의 인용과 숫자를 상품 정보와 대조한다. 값이 정해진 것만 본다. 문장의 뜻은 판단 모델이 가린다(agents/self_check.py)."""
 import re
 from collections.abc import Iterable
 from decimal import Decimal
@@ -39,14 +39,6 @@ def _is_ignored(ch: str) -> bool:
     return ch.isspace() or ch in _QUOTE_MARKS
 
 
-# 인용 바로 뒤에서 마지막 낱말을 부정하는 말: "보장|되지 않는다", "보장형이| 아닙니다", "보장할| 수 없다",
-# "보장하는| 것은 아니다", "보장이| 안 된다".
-# 문장이 끝난 뒤의 말은 부정으로 보지 않는다.
-_TRAILING_NEGATION_RE = re.compile(
-    r"(?<![.!?])\s*(?:(?:[되하]지[는도]?)?\s*(?:않|못|아[니닌닙님]|없|수\s*없|안\s*[\ub3fc-\ub433])"
-    r"|[것게][은이는]?\s*아[니닌닙님])\w*")
-
-
 def _is_number_separator(text: str, i: int) -> bool:
     """text[i]가 "1.5", "3,000"처럼 숫자 사이에 낀 점이나 쉼표인지."""
     return 0 < i < len(text) - 1 and text[i] in ".," and text[i - 1].isdigit() and text[i + 1].isdigit()
@@ -79,10 +71,7 @@ def _match_span(quote: str, description: str) -> tuple[int, int] | None:
 
 
 def find_quote(quote: str, description: str) -> str | None:
-    """인용을 찾아 설명 원문의 구절을 돌려준다. 없으면 None.
-
-    뜻이 바뀐 채 보이지 않게 양끝을 낱말 끝까지 넓히고, 바로 뒤의 부정어까지 담는다.
-    """
+    """인용을 찾아 설명 원문의 구절을 돌려준다. 없으면 None. 낱말이나 숫자가 잘렸으면 끝까지 넓힌다."""
     span = _match_span(quote, description)
     if span is None:
         return None
@@ -91,9 +80,6 @@ def find_quote(quote: str, description: str) -> str | None:
         start -= 1
     while end < len(description) and (description[end].isalnum() or _is_number_separator(description, end)):
         end += 1
-    negation = _TRAILING_NEGATION_RE.match(description, end)
-    if negation:
-        end = negation.end()
     # 인용이 따옴표로 시작하고 원문의 바로 앞 글자도 따옴표면 그 따옴표까지 포함한다.
     if quote.lstrip()[:1] in _QUOTE_MARKS and start > 0 and description[start - 1] in _QUOTE_MARKS:
         start -= 1
@@ -111,6 +97,39 @@ def check_quote(quote: str, description: str) -> str | None:
     return None
 
 
+MAX_TAIL = 200   # 구절 뒤로 이만큼 안에 마침표가 없으면 문장이 아니라 표나 목록으로 본다
+
+
+def _sentence_end(description: str, end: int) -> int:
+    """구절 뒤 첫 마침표(물음표, 느낌표)까지. 줄이 바뀌며 "0."과 "22%"로 갈라진 숫자의 점은 세지 않는다."""
+    if description[end - 1] in ".!?":
+        return end
+    for i in range(end, min(len(description), end + MAX_TAIL)):
+        after = description[i + 1:].lstrip()[:1]
+        if description[i] in ".!?" and not (description[i - 1].isdigit() and after.isdigit()):
+            return i + 1
+    return end if end + MAX_TAIL < len(description) else len(description)
+
+
+def quote_to_show(quote: str, description: str, short: bool = False) -> str | None:
+    """고객에게 보일 원문: 인용한 구절부터 그 문장의 마침표까지. 설명에 없으면 None.
+
+    한국어는 부정이 문장 끝에 온다. AI가 "보호되지만"에서 끊어 베껴도 뜻이 뒤집혀 나가지 않게 끝까지 넓힌다.
+    실제 설명은 PDF에서 뽑아 낱말 중간에서 줄이 바뀐다. 구절 안이 끊겨 있으면 AI가 이어서 베낀 띄어쓰기를 쓴다.
+    short: 근거로 치기에는 짧은 구절도 받는다.
+    """
+    if _match_span(quote, description) is None or not short and check_quote(quote, description) is not None:
+        return None
+    part = find_quote(quote, description)
+    start = description.index(part)
+    end = start + len(part)
+    tail = description[end:_sentence_end(description, end)]
+    if "\n" in part:
+        same = [ch for ch in quote if not _is_ignored(ch)] == [ch for ch in part if not _is_ignored(ch)]
+        part = _collapse_whitespace(quote if same else part)
+    return part + (" " if tail[:1].isspace() else "") + _collapse_whitespace(tail) if "\n" in tail else part + tail
+
+
 def check_numbers(text: str, product: Product, allowed_numbers: set[str],
                   product_ids: Iterable[str] = ()) -> str | None:
     """product_ids: 후보 상품 ID. 흐름이 프롬프트에 넣은 것이라 "F-002"의 2는 숫자로 보지 않는다."""
@@ -126,120 +145,7 @@ def check_numbers(text: str, product: Product, allowed_numbers: set[str],
 
 FACT_CHECK_BASIS = "금융소비자보호법 제19조 제3항"
 
-# 출처: 금융소비자보호법 제19조 제3항 — "불확실한 사항에 대하여 단정적 판단을 제공하거나
-# 확실하다고 오인하게 할 소지가 있는 내용"을 알리는 것을 금지한다.
-# 조사(이/은/을/가/도/만/까지)와 띄어쓰기가 달라도 잡는다. 목록 순서대로 처음 걸린 이름을 돌려준다.
-_PARTICLE = r"\s*(?:(?:[이은을가도만]|까지)\s*)?"
-# 두 낱말 사이에 끼는 꾸밈말("원금이 전액 보장", "원금은 100% 보장", "손실이 전혀 없").
-_ADVERB = r"(?:(?:전혀|전액|전부|모두|항상|확실히|완전히|절대로?|조금도|하나도|100\s*%)\s*)?"
-# "손실 걱정이 없습니다"는 잡되 "손실 보전이 없습니다", "손실 한도가 없습니다"(바른 고지)는 두도록 정한 말만 허용한다.
-_LOSS_NOUN = rf"(?:(?:걱정|위험|우려|염려|부담|가능성){_PARTICLE})?"
-_BANNED: list[tuple[str, re.Pattern[str]]] = [
-    ("원금 보장", re.compile(rf"원금{_PARTICLE}{_ADVERB}보장")),
-    ("수익 보장", re.compile(rf"수익(?:률)?{_PARTICLE}{_ADVERB}보장")),
-    ("확정 수익", re.compile(rf"수익(?:률)?{_PARTICLE}{_ADVERB}확정|확정(?:된|적인?)?\s*수익")),
-    ("손실 없음", re.compile(rf"손실{_PARTICLE}{_LOSS_NOUN}{_ADVERB}없")),
-    ("무조건", re.compile(r"무조건")),
-    ("반드시 수익", re.compile(r"반드시\s*수익")),
-    ("절대 안전", re.compile(r"절대(?:로|적으로)?\s*안전")),
-]
-# 부정형 위험 고지("원금이 보장되지 않습니다", "원금 보장 상품이 아닙니다")는 금지 표현이 아니다.
-# 걸린 곳부터 그 절이 끝날 때까지 부정어를 찾는다. 절 끝은 아래와 같다.
-# - 문장 부호(, . ! ?)
-# - 연결 어미 뒤 공백: "~므로", "~니까", "~어서/아서/여서/해서/돼서/라서", "~면서", "~지만", "~는데", "~며",
-#   "~기 때문에". 명사 뒤 "때문에"는 절 끝이 아니다.
-# - "~어/아/여 ", "~돼 "(되어의 준말), "~고 ", "~라 ", "~니 ". 단 "되어 있지 않습니다", "하고 있지 않습니다",
-#   "보장해 드리지 않습니다", "보장돼 보이지 않습니다", "없다고 … 수 없습니다", "안 돼 …"는 한 절로 본다.
-# - 상품을 가리키는 명사 뒤 "~으로"에 손실·위험·걱정을 말하는 새 서술이 이어질 때
-#   ("원금이 보장되는 상품으로 손실이 발생하지 않습니다").
-_CLAUSE_END_RE = re.compile(
-    r"[,.!?]|(?:므로|니까|어서|아서|여서|해서|돼서|라서|면서|지만|는데|며|기\s*때문에)\s"
-    r"|[어아여]\s(?!\s*(?:있|주|드리))|(?<!안)(?<!안\s)돼\s(?!\s*(?:있|주|드리|보이))"
-    r"|(?<![다라])고\s(?!\s*있)|라\s|(?<!아)니\s"
-    r"|(?:상품|펀드|예금|적금|채권|보험|구조)으?로\s(?=\s*(?:손실|손해|위험|걱정))")
-# "보장될 뿐 아니라"의 아니는 부정이 아니다. 절 끝으로 바꿔 둔다.
-_NOT_ONLY_RE = re.compile(r"뿐(?:만)?\s*아니라")
-_NEGATION_RE = re.compile("않|못|아[니닌님닙]|수\\s*없|안\\s*[\ub3fc-\ub433]")
-# 무조건·반드시·절대(_ANCHORED_ONLY)는 정해진 꼴로만 풀어 준다: 서술 전체를 부정하는 꼴(_WHOLE_NEGATION_RE)과
-# 자기 서술에 바로 붙은 부정(_OWN_NEGATION_RE). 아무 "않/못"은 인정하지 않는다
-# ("무조건 손해 보지 않습니다"는 손해를 안 본다는 단정이다).
-# - "~것은 아닙니다": "무조건 수익이 나는 것은 아닙니다"
-# - 절 끝 "아닙니다/아니다": "절대 안전한 상품은 아닙니다"
-# - "~지 않을 수(도) 있습니다": "반드시 수익이 나지 않을 수 있습니다"
-_ANCHORED_ONLY = {"무조건", "반드시 수익", "절대 안전"}
-_WHOLE_NEGATION_RE = re.compile(r"(?:것[은이]\s*아닙|아(?:닙니다|니다)\s*$|지\s*않을\s*수\s*(?:도\s*)?있)")
-# 금지 표현 자신의 서술에 바로 붙은 부정도 그 단정을 부정한다. 걸린 곳 바로 뒤에서 시작하는 꼴만 본다.
-# - 절대 안전: "안전" + "하지 (는) 않/못" ("절대 안전하지 않습니다")
-# - 반드시 수익: "수익(이/을)" + "나/내/얻/생기" + "지 (는) 않/못" ("반드시 수익을 얻지는 못합니다")
-# - 무조건: 이익·보장 서술 자체의 부정만 — "수익/이익(이/을) 나/내/얻/생기/보장하/보장되", "오르", "상승하",
-#   "보장하/보장되" + "지 (는) 않/못" ("무조건 수익이 나지는 않습니다", "무조건 오르지는 않습니다").
-#   "무조건 손해 보지 않습니다", "무조건 손실이 나지 않습니다"는 손실 서술의 부정이라 단정이므로 여기에 없다.
-_OWN_NEGATION = r"지\s*(?:는\s*)?(?:않|못)"
-_GAIN_PREDICATE = r"(?:나|내|얻|생기|보장하|보장되)"
-_OWN_NEGATION_RE = {
-    "절대 안전": re.compile(rf"하{_OWN_NEGATION}"),
-    "반드시 수익": re.compile(rf"\s*(?:[이을가도은는]\s*)?(?:나|내|얻|생기){_OWN_NEGATION}"),
-    "무조건": re.compile(
-        rf"\s*(?:(?:수익|이익)\s*(?:[이을가도은는]\s*)?{_GAIN_PREDICATE}|오르|상승하|보장하|보장되){_OWN_NEGATION}"),
-}
-# 금지 표현이 고객이 바라는 조건 안에 있으면("반드시 수익이 나야 하는 분께는", "원금 보장을 원하시면") 단정이 아니라
-# 적합성 경고일 수 있다. 같은 절에 바라는 말이 있을 때만 이 경로를 쓴다. "야 하" 혼자(의무)는 바라는 말이 아니다.
-_DESIRE_RE = re.compile(r"(?:원하|찾|바라|필요하|중시|선호|야\s*하는\s*(?:분|고객|자금))")
-# 바라는 조건 경로에서 풀어 주는 근거는 문장 끝 서술인 적합·권유 동사의 부정뿐이다: "적합하지 않습니다",
-# "권하지 않습니다", "추천하지 않습니다", "투자하지 않으시길 권합니다", "맞지 않습니다". 뒤따르는 "손실이 발생하지
-# 않습니다" 같은 단정의 부정, 허락("고려하지 않으셔도 됩니다"), 꾸밈("투자하지 않는 …")은 근거가 아니다.
-# 꾸밈 꼴은 문장 끝 "적합하지 않은 상품입니다" 한 가지(적합/알맞/맞/권하/추천 + 상품/투자/선택/방법)만 인정한다.
-_UNSUITABLE_RE = re.compile(
-    r"(?:(?:적합하|알맞|맞|권하|추천하|투자하|가입하|고려하)(?:시)?지\s*(?:는\s*)?"
-    r"(?:않(?:습니다|아요|는다|다|으시길\s*권합니다|으시기를\s*권합니다)|못(?:합니다|해요|한다))"
-    r"|(?:적합하|알맞|맞|권하|추천하)지\s*않은\s*(?:상품|투자|선택|방법)\s*(?:입니다|이다|이에요|예요))\s*$")
-# "없"은 보장·확정을 말하는 이름의 바로 뒤(6글자 안)일 때만 부정이다("원금 보장이 없습니다", "확정된 수익은 없습니다").
-# 손실 없음은 없 자체가 단정이고, 무조건·반드시·절대 뒤의 없("무조건 걱정 없습니다")도 부정이 아니다.
-_NONE_NEGATES = {"원금 보장", "수익 보장", "확정 수익"}
-_NONE_WINDOW = 6
-
-# 증권(펀드) 상품은 예금자보호 대상이 아니다. 예금자보호나 예금보험공사를 말하는 문장은 지우되,
-# 보호되지 않는다고 바르게 알리는 문장은 둔다. 보험 상품은 이 검사를 하지 않는다.
-# 알려진 한계: "예금자보호를 받는 예금과 달리 이 펀드는 …"처럼 비교하려고 꺼낸 말도 지운다(애매하면 지운다).
-_DEPOSIT_INSURANCE_RE = re.compile(r"예금자\s*보호|예금\s*보험")
-_DEPOSIT_DENIAL_RE = re.compile(
-    r"받지\s*(?:는\s*)?(?:않|못)|받을\s*수\s*없|보호되지\s*(?:는\s*)?않|보호하지\s*(?:는\s*)?(?:않|못)|"
-    r"적용되지\s*(?:는\s*)?않|(?:보호|적용)\s*대상(?:이|은|에서)?\s*(?:아니|아닙|제외)")
-
 _HANJA_RE = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-
-
-def _is_negated(name: str, text: str, match: re.Match[str]) -> bool:
-    rest = _NOT_ONLY_RE.sub(",", text[match.end():])
-    clause_end = _CLAUSE_END_RE.search(rest)
-    clause = rest[:clause_end.start()] if clause_end else rest
-    # 순서: 바라는 조건 경로 → 무조건·반드시·절대(_ANCHORED_ONLY) → 그 밖의 이름(98dc63d 일반 부정).
-    # 앞 경로에 들어가면 그 결과를 바로 돌려주고, 아래 경로로 넘어가지 않는다.
-    if _DESIRE_RE.search(clause):
-        sentence = re.split(r"[.!?]", rest, maxsplit=1)[0]
-        return bool(_UNSUITABLE_RE.search(sentence))
-    if name in _ANCHORED_ONLY:
-        return bool(_WHOLE_NEGATION_RE.search(clause) or _OWN_NEGATION_RE[name].match(clause))
-    if _NEGATION_RE.search(clause):
-        return True
-    return name in _NONE_NEGATES and "없" in clause[:_NONE_WINDOW]
-
-
-def find_banned(text: str, product: Product) -> str | None:
-    for name, pattern in _BANNED:
-        if name == "원금 보장" and product.principal_protected:
-            continue
-        for match in pattern.finditer(text):
-            if _is_negated(name, text, match):
-                continue
-            return name
-    return None
-
-
-def claims_deposit_insurance(text: str, product: Product) -> bool:
-    if product.category != "증권":
-        return False
-    return bool(_DEPOSIT_INSURANCE_RE.search(text)) and not _DEPOSIT_DENIAL_RE.search(text)
 
 
 def has_hanja(text: str, product: Product) -> bool:
@@ -248,55 +154,21 @@ def has_hanja(text: str, product: Product) -> bool:
 
 class ClaimCheck(BaseModel):
     problem: str | None = None   # 있으면 내보내지 않는다
-    notice: str | None = None    # 막지는 않고 판단 모델에게 알려 준다
-    quote: str | None = None   # 상품 설명에서 찾은 근거의 원문
-    basis: str | None = None   # 약속하는 말을 통과시킨 근거: 원금 보장 칸, 근거 구절
-
-
-# 원금을 지켜 준다는 뜻의 약속. 상품의 원금 보장 칸이 참이면 근거가 된다.
-_PRINCIPAL_PROMISES = {"원금 보장", "손실 없음"}
-
-
-def _promises(text: str) -> list[str]:
-    """부정하지 않고 약속하는 말의 이름."""
-    return [name for name, pattern in _BANNED
-            if any(not _is_negated(name, text, match) for match in pattern.finditer(text))]
-
-
-def _says_insured(text: str) -> bool:
-    return bool(_DEPOSIT_INSURANCE_RE.search(text)) and not _DEPOSIT_DENIAL_RE.search(text)
+    quote: str | None = None     # 상품 설명에서 찾은 근거. 고객에게 보일 글
 
 
 def check_claim(text: str, quotes: list[str], product: Product, allowed_numbers: set[str],
-                product_ids: Iterable[str] = ()) -> ClaimCheck:
-    """문장 하나를 근거 구절들과 견준다. fact_check와 달리, 상품 정보가 같은 약속을 하면 약속하는 말도 통과시킨다.
-
-    스스로 검사(agents/self_check.py)가 쓴다. 뜻이 맞는지는 판단 모델이 보고, 여기서는 근거가 있는지만 본다.
-    """
-    problems = [check_quote(quote, product.description) for quote in quotes]
-    sources = [find_quote(quote, product.description) for quote, problem in zip(quotes, problems) if problem is None]
-    if not sources:
-        return ClaimCheck(problem=problems[0] if problems else "인용이 상품 정보에 없음")
+                product_ids: Iterable[str] = (), need_quote: bool = True) -> ClaimCheck:
+    """문장 하나를 근거 구절들과 견준다. 스스로 검사(agents/self_check.py)가 쓴다."""
+    sources = [shown for quote in quotes if (shown := quote_to_show(quote, product.description))]
+    if need_quote and not sources:
+        return ClaimCheck(problem=check_quote(quotes[0], product.description) if quotes else "인용이 상품 정보에 없음")
     # 위험등급과 보수는 설명 글에 없어도 상품 정보의 칸에 있다
     fields = {number for value in (product.risk_grade, product.total_fee_pct) if value is not None
               for number in extract_numbers(str(value))}
-    result = ClaimCheck(quote=sources[0], problem=check_numbers(text, product, allowed_numbers | fields, product_ids))
-    if result.problem:
-        return result
-    for name in _promises(text):
-        if name in _PRINCIPAL_PROMISES and product.principal_protected:
-            result.basis = "원금 보장 칸"
-        elif any(name in _promises(source) for source in sources):
-            result.basis = "근거 구절"
-        else:
-            result.problem = f"약속하는 말의 근거가 없음: {name}"
-            return result
-    if has_hanja(text, product):
-        result.problem = "한자 섞임"
-    elif _says_insured(text) and not any(_says_insured(source) for source in sources):
-        # 낱말로는 "보호는 안 되니"를 가리지 못해 맞는 말을 막았다(docs/process/2026-12-23-self-check-trial.md)
-        result.notice = "예금자보호를 받는다는 근거가 인용에 없음"
-    return result
+    quoted = {number for source in sources for number in extract_numbers(source)}   # 줄이 바뀌며 갈라진 숫자를 AI가 이어서 베낀 것
+    problem = check_numbers(text, product, allowed_numbers | fields | quoted, product_ids) or ("한자 섞임" if has_hanja(text, product) else None)
+    return ClaimCheck(quote=sources[0] if sources else None, problem=problem)
 
 
 class FactCheckResult(BaseModel):
@@ -313,11 +185,6 @@ def _check_reason(reason: Reason, product: Product, allowed_numbers: set[str],
     problem = check_numbers(reason.text, product, allowed_numbers, product_ids)
     if problem:
         return problem
-    banned = find_banned(reason.text, product)
-    if banned:
-        return f"금지 표현: {banned}"
-    if claims_deposit_insurance(reason.text, product):
-        return "예금자보호 거짓: 증권 상품은 예금자보호 대상이 아님"
     if has_hanja(reason.text, product):
         return "한자 섞임"
     return None

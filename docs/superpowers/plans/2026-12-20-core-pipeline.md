@@ -1,5 +1,7 @@
 # 추천 흐름(가상 데이터) 구현 계획서
 
+> 2026-12-24에 바뀜: 여기서 만든 금지 표현 검사(`find_banned`, Task 4)를 없앴다([설계 14장](../../specs/2026-12-23-self-judging-chat-design.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 가상 고객과 가상 상품으로 "위험 성향 확인 → 조건 추출 → 적합성 검사 → 추천 → 사실 검증 → 판단 기록"이 끝까지 도는 추천 흐름과, 그것을 한 번 돌려 보는 명령을 만든다.

@@ -87,19 +87,11 @@ def test_number_at_the_end_of_a_sentence_is_not_cut():
 
 
 @pytest.mark.parametrize("quote, description, source", [
-    ("투자 원금이 전액 보장되", "투자 원금이 전액 보장되지 않는다", "투자 원금이 전액 보장되지 않는다"),
+    ("투자 원금이 전액 보장되", "투자 원금이 전액 보장되지 않는다", "투자 원금이 전액 보장되지"),   # 뒤의 "않는다"까지 짐작해 붙이지 않는다. AI에게 문장을 통째로 베끼게 한다
     ("보장형 상품이며 실적에", "원금 비보장형 상품이며 실적에 따라 변한다", "비보장형 상품이며 실적에"),
-    ("투자 원금이 전액 보장", "투자 원금이 전액 보장 되지는\n못한다.", "투자 원금이 전액 보장 되지는\n못한다"),
-    ("투자 원금의 전액 보장", "투자 원금의 전액 보장 하지도 않으며 손실이 난다", "투자 원금의 전액 보장 하지도 않으며"),
-    ("이 상품은 원금 보장형", "이 상품은 원금 보장형이 아닙니다.", "이 상품은 원금 보장형이 아닙니다"),
-    ("이 상품은 원금 보장형", "이 상품은 원금 보장형이 아닌 상품이다", "이 상품은 원금 보장형이 아닌"),
-    ("이 상품은 원금 보장을", "이 상품은 원금 보장을 아니한다", "이 상품은 원금 보장을 아니한다"),
-    ("이 상품은 원금의 보장", "이 상품은 원금의 보장이 없다.", "이 상품은 원금의 보장이 없다"),
-    ("투자 원금을 전액 보장할", "투자 원금을 전액 보장할 수 없습니다.", "투자 원금을 전액 보장할 수 없습니다"),
-    ("투자 원금이 전액 보장된다.", "투자 원금이 전액 보장된다. 없는 말이다", "투자 원금이 전액 보장된다."),
-    ("투자 원금을 전액 보장할", "투자 원금을 전액 보장할 수 있다.", "투자 원금을 전액 보장할"),
+    ("투자 원금이 전액 보장되지 않는다", "투자 원금이 전액 보장되지 않는다", "투자 원금이 전액 보장되지 않는다"),
 ])
-def test_found_quote_is_widened_to_whole_words_and_negation(quote, description, source):
+def test_found_quote_is_widened_to_whole_words(quote, description, source):
     assert check_quote(quote, description) is None
     assert find_quote(quote, description) == source
 
@@ -116,20 +108,3 @@ def test_widening_never_shows_part_of_a_number(quote, description, source):
 def test_quote_marks_do_not_make_a_short_quote_long_enough():
     assert check_quote('"""""""""연', DESC) == "인용이 너무 짧음"
     assert check_quote("총 보 수 는 연 1.", "총보수는 연 1. 그리고") == "인용이 너무 짧음"
-
-
-@pytest.mark.parametrize("quote, description, source", [
-    ("원금 보장 상품", "원금 보장 상품 아님", "원금 보장 상품 아님"),
-    ("원금을 보장하는 것", "원금을 보장하는 것은 아니다.", "원금을 보장하는 것은 아니다"),
-    ("원금을 보장하는", "원금을 보장하는 것은 아니다.", "원금을 보장하는 것은 아니다"),
-    ("원금을 보장하는", "원금을 보장하는 것이\n아닙니다.", "원금을 보장하는 것이\n아닙니다"),
-    ("원금을 보장하는", "원금을 보장하는 게 아닌 상품이다", "원금을 보장하는 게 아닌"),
-    ("원금을 보장하는", "원금을 보장하는 것 아님", "원금을 보장하는 것 아님"),
-    ("투자 원금의 보장", "투자 원금의 보장이 안 된다.", "투자 원금의 보장이 안 된다"),
-    ("투자 원금의 보장", "투자 원금의 보장이 안됩니다.", "투자 원금의 보장이 안됩니다"),
-    ("투자 원금의 보장", "투자 원금의 보장이 안 됨", "투자 원금의 보장이 안 됨"),
-    ("원금 보장 상품", "원금 보장 상품 안내를 참고한다", "원금 보장 상품"),
-    ("원금을 보장하는", "원금을 보장하는 것으로 본다", "원금을 보장하는"),
-])
-def test_found_quote_includes_the_other_trailing_negations(quote, description, source):
-    assert find_quote(quote, description) == source

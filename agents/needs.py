@@ -33,3 +33,21 @@ def missing_needs(result: ConsultResult) -> list[str]:
     shown = {rec.product_id for rec in result.recommendations}
     met = {check.need for check in result.need_checks if check.answer == "맞음" and check.product_id in shown}
     return [need for need in result.needs if need not in met]
+
+
+INSURANCE_SYSTEM_PROMPT = (
+    "당신은 고객이 보험 상품을 찾는지 가리는 도구입니다.\n"
+    "고객이 보험 상품을 찾거나 함께 보고 싶어 하면 wants_insurance에 true, 아니면 false를 쓰세요.\n"
+    "JSON으로만 답하세요."
+)
+
+
+class _Insurance(BaseModel):
+    wants_insurance: bool
+
+
+def wants_insurance(question: str, llm: LLM) -> bool:
+    try:
+        return llm.chat_json(INSURANCE_SYSTEM_PROMPT, f"고객이 한 말: {question}", _Insurance).wants_insurance
+    except LLMOutputError:
+        return False

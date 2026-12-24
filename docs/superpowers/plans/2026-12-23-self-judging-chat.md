@@ -1,5 +1,7 @@
 # 스스로 판단하는 추천과 고객 대화 화면: 작업 계획
 
+> 2026-12-24에 바뀜: 약속하는 말과 예금자보호를 낱말로 보던 규칙(Task 2)을 없앴다([설계 14장](../../specs/2026-12-23-self-judging-chat-design.md)).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** AI가 상품 정보를 다시 읽고 자기 말을 판단해 고치게 하고, 고객이 대화로 추천받는 화면을 만든다.

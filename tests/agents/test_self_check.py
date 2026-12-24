@@ -6,10 +6,10 @@ from agents.self_check import SELF_CHECK_SYSTEM_PROMPT, product_card, self_check
 from core.models import Product, Reason
 
 BOND = "국채와 통안채에 투자하는"
-LOSS = "금리가 오르면 손실이 발생할 수 있다"
+LOSS = "원금이 보장되지 않으며 금리가 오르면 손실이 발생할 수 있다"
 FUND = Product(product_id="N-1", category="증권", product_type="채권형", product_name="가상 국공채 펀드", company="가상",
-               risk_grade=6, total_fee_pct=0.22, description=f"{BOND} 펀드다. 원금이 보장되지 않으며 {LOSS}.")
-FIRST, SECOND = f"{BOND} 펀드다.", f"원금이 보장되지 않으며 {LOSS}."   # 구절이 든 문장 전체
+               risk_grade=6, total_fee_pct=0.22, description=f"{BOND} 펀드다. {LOSS}.")
+FIRST, SECOND = f"{BOND} 펀드다.", f"{LOSS}."   # 구절에서 마침표까지
 GOOD = Reason(text="국채에 투자해요.", quote=BOND)
 LIE = Reason(text="원금 잃을 걱정 없이 맡기셔도 돼요.", quote=BOND)
 FAKE = "설명에 없는 지어낸 구절이다"
@@ -31,7 +31,7 @@ def run(reasons, response, needs=(), product=FUND):
 
 def test_right_sentence_goes_out_as_it_is():
     kept, [check], _, _ = run([GOOD], [answer()])
-    assert [(r.text, r.quote) for r in kept] == [(GOOD.text, BOND)]
+    assert [(r.text, r.quote) for r in kept] == [(GOOD.text, FIRST)]
     assert (check.shown, check.before, check.after, check.verdict, check.why) == ("그대로", GOOD.text, GOOD.text, "맞음", None)
 
 
@@ -56,28 +56,36 @@ def test_reason_without_any_real_quote_is_removed():
 
 def test_judge_can_rescue_an_invented_quote_with_a_real_one():
     kept, [check], _, _ = run([Reason(text="국채에 투자해요.", quote=FAKE)], [answer()])
-    assert [r.quote for r in kept] == [BOND] and check.shown == "그대로"
+    assert [r.quote for r in kept] == [FIRST] and check.shown == "그대로"
 
 
 def test_judge_cannot_pass_what_the_code_stops():
-    promise = Reason(text="원금이 보장돼요.", quote=BOND)
-    kept, [check], _, prompt = run([promise], [answer("맞음")])
+    """값이 정해진 것만 코드가 막는다: 숫자가 상품 정보에 있는가."""
+    wrong = Reason(text="보수가 연 0.9%예요.", quote=BOND)
+    kept, [check], _, prompt = run([wrong], [answer("맞음")])
     assert [r.text for r in kept] == [FIRST] and check.shown == "원문"
-    assert check.why == "약속하는 말의 근거가 없음: 원금 보장"
-    assert "코드가 찾은 문제: 약속하는 말의 근거가 없음: 원금 보장" in prompt   # 판단하기 전에 알려 준다
+    assert check.why == "숫자가 상품 정보와 다름: 0.9"
+    assert "코드가 찾은 문제: 숫자가 상품 정보와 다름: 0.9" in prompt   # 판단하기 전에 알려 준다
 
 
-def test_notice_is_told_to_the_judge_but_does_not_stop_the_sentence():
-    warning = Reason(text="예금자보호는 안 되니 잘 살펴보세요.", quote=BOND)
-    kept, [check], _, prompt = run([warning], [answer("맞음")])
-    assert [r.text for r in kept] == [warning.text] and check.shown == "그대로"
-    assert "확인할 점: 예금자보호를 받는다는 근거가 인용에 없음" in prompt
+@pytest.mark.parametrize("text", ["원금이 보장돼요.", "예금자보호는 안 되니 잘 살펴보세요.", "무조건 이득이에요."])
+def test_only_the_judge_decides_what_a_sentence_means(text):
+    """낱말 규칙은 맞는 말도 막았다. 뜻은 판단 모델이 가린다(2026-12-24, 작성자 결정)."""
+    said = Reason(text=text, quote=BOND)
+    kept, _, _, prompt = run([said], [answer("맞음")])
+    assert [r.text for r in kept] == [text] and "코드가 찾은 문제" not in prompt
+    assert [r.text for r in run([said], [WRONG])[0]] == [SECOND]
 
 
-def test_a_decimal_point_does_not_end_the_sentence():
-    fund = FUND.model_copy(update={"description": "국채를 산다. 보수는 연 0.22%이며 환매수수료는 없다. 언제든 판다."})
-    kept, _, _, _ = run([Reason(text="비용이 전혀 없어요.", quote=FAKE)], [answer("틀림", "이며 환매수수료는 없다", "다름")], product=fund)
-    assert kept[0].text == "보수는 연 0.22%이며 환매수수료는 없다."
+def test_a_passage_is_never_shown_without_the_end_of_its_sentence():
+    """한국어는 부정이 문장 끝에 온다. "보호되지만"에서 끊긴 원문이 고객에게 나갔다(2026-12-24)."""
+    dollar = FUND.model_copy(update={"description": "원금과 이자를 1억 원 한도로 보호되지만 환율 변동으로 인한 손실은 보호되지 않습니다. 언제든 찾을 수 있다."})
+    cut = "원금과 이자를 1억 원 한도로 보호되지만"
+    whole = "원금과 이자를 1억 원 한도로 보호되지만 환율 변동으로 인한 손실은 보호되지 않습니다."
+    said = Reason(text="언제나 안전해요.", quote=cut)
+    for response in ([answer("틀림", cut, "다름")], [answer("맞음", cut)], "not json"):
+        kept, [check], _, _ = run([said], response, product=dollar)
+        assert check.quote == whole and kept[0].quote == whole
 
 
 def test_same_passage_is_shown_once():
@@ -110,7 +118,7 @@ def test_needs_are_answered_with_a_real_quote():
         {"quote": LOSS, "answer": "안 맞음"}, {"quote": FAKE, "answer": "맞음"}, {"quote": BOND, "answer": "맞음"}]},
         needs=["원금 보장", "중간에 빼기", "국채"])
     assert [(n.need, n.answer, n.quote) for n in needs] == [
-        ("원금 보장", "안 맞음", LOSS), ("중간에 빼기", "정보에 없음", None), ("국채", "맞음", BOND)]
+        ("원금 보장", "안 맞음", SECOND), ("중간에 빼기", "정보에 없음", None), ("국채", "맞음", FIRST)]
     assert "중간에 빼기" in prompt
 
 

@@ -61,7 +61,7 @@ class ServiceRow(BaseModel):
     exam: str
     shortlist: str            # 후보 파일의 해시
     code: str
-    judge: str = ""           # 스스로 검사를 맡은 모델. 비어 있으면 규칙으로만 검사했다
+    judge: str = ""           # 스스로 검사를 맡은 모델. 비어 있으면 인용, 숫자, 한자만 보았다
     shown: dict[str, int] = {}   # 스스로 검사가 이유를 그대로 둔 수, 원문으로 바꾼 수, 지운 수
 
 
@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--set", dest="exam_set", choices=SETS, required=True)
     run.add_argument("--name", type=_name, required=True, help="점수 파일 이름표")
     run.add_argument("--model", default=None, help="상품을 고를 모델")
-    run.add_argument("--judge-model", default=None, help="추천 이유를 스스로 검사할 모델. 없으면 규칙으로만 검사한다")
+    run.add_argument("--judge-model", default=None, help="추천 이유를 스스로 검사할 모델. 없으면 인용, 숫자, 한자만 본다")
     args = parser.parse_args(argv)
 
     try:

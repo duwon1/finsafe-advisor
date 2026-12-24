@@ -11,19 +11,19 @@ from agents.llm import FakeLLM
 A_QUESTION = "퇴직금 중 3천만 원을 3년 정도 안전하게 굴리고 싶어요."
 A_CONDITIONS = {"purpose": "노후 자금 운용", "period_months": 36, "amount_won": 30000000}
 GOOD = {"text": "총보수가 연 0.15%로 낮고 3년 동안 운용하기 좋습니다.", "quote": "총보수는 연 0.15%이며 환매수수료는 없다"}
-BANNED = {"text": "원금이 보장되어 안전합니다.", "quote": "언제든 환매할 수 있다"}
+WRONG_NUMBER = {"text": "총보수가 연 0.9%입니다.", "quote": "언제든 환매할 수 있다"}
 F002 = {"text": "만기가 짧은 국채에 투자합니다.", "quote": "잔존 만기 1년 이내의 국채와 통안채에 투자한다"}
 
 
 def test_normal_recommendation_for_stable_customer(customer_by_id, products):
     llm = FakeLLM([A_CONDITIONS, {"recommendations": [
-        {"product_id": "F-001", "reasons": [GOOD, BANNED]},
+        {"product_id": "F-001", "reasons": [GOOD, WRONG_NUMBER]},
         {"product_id": "F-002", "reasons": [F002]}]}])
     result = consult(customer_by_id["C-A"], A_QUESTION, products, llm)
     assert result.status == "추천"
     assert [r.product_id for r in result.recommendations] == ["F-001", "F-002"]
     assert len(result.recommendations[0].reasons) == 1
-    assert result.removed_sentences[0].reason == "금지 표현: 원금 보장"
+    assert result.removed_sentences[0].reason == "숫자가 상품 정보와 다름: 0.9"
     assert len(result.exclusions) == 9
     assert "F-008" not in llm.calls[1]["user"]
     assert [e["step"] for e in result.log["entries"]] == [
@@ -32,7 +32,7 @@ def test_normal_recommendation_for_stable_customer(customer_by_id, products):
     suitability_entry = result.log["entries"][2]
     assert suitability_entry["basis"] == "금융소비자보호법 제17조 제3항"
     assert len(suitability_entry["detail"]["exclusions"]) == 9
-    assert result.log["entries"][4]["detail"]["removed_sentences"][0]["text"] == "원금이 보장되어 안전합니다."
+    assert result.log["entries"][4]["detail"]["removed_sentences"][0]["text"] == "총보수가 연 0.9%입니다."
 
 
 def test_missing_risk_type_asks_for_diagnosis(customer_by_id, products):

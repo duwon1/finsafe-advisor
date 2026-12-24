@@ -83,7 +83,7 @@ class Session:
 
     def open(self, models: Models) -> None:
         shelf = self.catalog
-        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever, join=shelf.join), {}
+        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever), {}
 
     @contextmanager
     def alone(self) -> Iterator[None]:
@@ -220,7 +220,7 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         names, seen = {p.product_id: p.product_name for p in chat.products}, []
 
         def on_step(entry: LogEntry) -> None:
-            seen.append(step_view(entry, names, chat.join))
+            seen.append(step_view(entry, names))
             events.put({"type": "step", **seen[-1]})
 
         def work() -> None:

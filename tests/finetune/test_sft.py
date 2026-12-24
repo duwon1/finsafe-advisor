@@ -122,7 +122,6 @@ def test_good_reason_passes():
     {"quote": "원문에 전혀 없는 인용구입니다"},
     {"quote": "국채"},
     {"text": "총보수가 연 0.99%라서 비용 부담이 작은 편입니다."},
-    {"text": "원금이 보장되므로 마음 편히 맡길 수 있습니다."},
     {"text": "단기 國債 위주라 가격이 크게 흔들리지 않습니다."}])
 def test_rule_1_fact_check(kwargs):
     assert problem(**kwargs) == "사실 검증"

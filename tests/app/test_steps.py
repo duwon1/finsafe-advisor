@@ -2,7 +2,7 @@
 import pytest
 
 from app import steps as s
-from app.decision_log import STEP_RETRIEVE, STEP_SELF_CHECK, LogEntry
+from app.decision_log import STEP_RETRIEVE, LogEntry
 from app.steps import step_view
 
 
@@ -60,10 +60,3 @@ def test_search_step_without_stated_conditions_only_tells_the_order():
 
 def test_search_step_after_an_error_keeps_the_result():
     assert step_view(LogEntry(step=STEP_RETRIEVE, result="오류", detail={"reason": "꺼짐"}), {})["text"] == "오류"
-
-
-def test_original_sentences_in_the_check_are_put_back_on_one_line():
-    check = {"before": "안전해요.", "after": "손\n실이 난다.", "why": "다름", "shown": "원문"}
-    view = step_view(LogEntry(step=STEP_SELF_CHECK, result="원문 1건", detail={"product_id": "A", "checks": [check]}), {"A": "가"}, lambda t: t.replace("\n", ""))
-    assert view["checks"][0]["after"] == "손실이 난다."
-

@@ -53,8 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     llm = OllamaLLM()
     name = os.environ.get("RECOMMEND_MODEL")
     recommend_llm = OllamaLLM(model=name) if name else None
-    judge = os.environ.get("JUDGE_MODEL")   # 있으면 추천 이유를 스스로 검사한다
-    judge_llm = OllamaLLM(model=judge) if judge else None
+    judge_llm = OllamaLLM(model=os.environ.get("JUDGE_MODEL"))   # 추천 이유를 스스로 검사한다. 정하지 않으면 기본 모델이 맡는다
     if args.demo:
         asks = [(d.scenario, d.question) for d in customer.demo_questions]
     else:

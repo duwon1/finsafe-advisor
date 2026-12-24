@@ -3,7 +3,6 @@
 AI가 만든 말은 스스로 검사를 거친 것만 Message에 담는다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
 import os
-import re
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -13,16 +12,16 @@ from uuid import uuid4
 from pydantic import BaseModel, ValidationError
 
 from agents.answer import answer_question
+from agents.caution import pick_cautions
 from agents.extractor import extract_conditions
 from agents.flow import consult
 from agents.llm import LLM, LLMOutputError
-from agents.needs import missing_needs
+from agents.needs import missing_needs, wants_insurance
 from agents.self_check import customer_context
 from agents.turn import read_turn
-from app.decision_log import DEFAULT_LOG_DIR, DecisionLog, LogEntry
+from app.decision_log import DEFAULT_LOG_DIR, STEP_CAUTION, DecisionLog, LogEntry
 from core.models import Conditions, ConsultResult, Customer, NeedCheck, Product, Reason
-from rules.caution import cautions
-from rules.polite import polite
+from rules.fact_check import find_quote
 from rules.suitability import is_suitable
 from search.index import Retriever
 
@@ -52,14 +51,6 @@ NO_THANKS = "알겠습니다. 바라는 점을 다르게 말씀해 주시면 다
 CHOSEN = "선택을 기록했어요. 이 서비스는 추천까지만 하고, 실제 가입은 하지 않아요."
 
 
-_UNIT_GAP_RE = re.compile(r"(?<=\d) (?=(?:년|개월|주|일|인당|명|등급|천만|만|억|천|원|배|회|%))")
-
-
-def tidy(text: str) -> str:
-    """모델은 "3 년"처럼 숫자와 단위를 띄어 쓴다. 붙여서 보여 준다."""
-    return _UNIT_GAP_RE.sub("", text)
-
-
 class CardReason(Reason):
     original: bool = False        # AI의 말 대신 상품 설명의 문장을 보여 준 것
 
@@ -71,7 +62,7 @@ class Card(BaseModel):
     grade: str
     reasons: list[CardReason]
     needs: list[NeedCheck] = []
-    cautions: list[str] = []      # 상품 설명의 주의 문장. AI와 상관없이 늘 보여 준다
+    cautions: list[str] = []      # 꼭 알아야 할 점. 원금이 보장되지 않는다는 말은 AI와 상관없이 늘 맨 앞에 있다
 
 
 class Message(BaseModel):
@@ -107,18 +98,18 @@ def load_talks(customer_id: str) -> list[Talk]:
 
 class Chat:
     def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM,
-                 retriever: Retriever | None = None, join: Callable[[str], str] = str):
+                 retriever: Retriever | None = None):
         self.chat_id, self.created_at = uuid4().hex, datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
         self.llm, self.recommend_llm, self.judge_llm = llm, recommend_llm, judge_llm
         self.retriever = retriever       # 없으면 상품을 모두 후보로 넘긴다
-        self.join = join                 # 설명의 줄을 잇는 함수
         self.messages: list[Message] = [Message(role="AI", text=GREETING)]
         self.phase: Literal["대화", "보여 줄까요"] = "대화"
         self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
         self.asked: list[str] = []         # 이미 물은 칸
         self.shown: list[Card] = []        # 고객에게 보여 준 추천
+        self.cautions: dict[str, list[str]] = {}   # 상품마다 찾아 둔 주의할 점. 상품 설명만 보고 정해져 다시 찾지 않는다
         self.offered: list[Card] = []      # 요구에 맞지 않아, 보여 줄지 먼저 물은 추천
         self.result: ConsultResult | None = None
         self.log: DecisionLog | None = None
@@ -155,7 +146,7 @@ class Chat:
             return self._recommend(text, Conditions(), on_step)
         turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
         if self.phase == "보여 줄까요" and turn.kind in ("좋아요", "그냥 추천"):
-            return self._show(self.offered)
+            return self._show(self.offered, on_step)
         if turn.kind == "싫어요" and self._new_wish(text):   # "아니요, 1년만 할게요"처럼 거절하면서 새로 바라는 것을 말한다
             turn.kind = "원하는 것"
         if turn.kind == "싫어요":
@@ -210,10 +201,9 @@ class Chat:
             return False
 
     def _candidates(self, question: str) -> list[Product]:
-        """등급도 원금 보장도 없는 보험은 아플 때를 위한 상품이지 돈을 맡겨 불리는 상품이 아니다. 보험을 말한 고객에게만 권한다."""
-        if "보험" in question:
-            return self.products
-        return [p for p in self.products if p.category != "보험" or p.risk_grade is not None or p.principal_protected]
+        """등급도 원금 보장도 없는 보험은 아플 때를 위한 상품이지 돈을 맡겨 불리는 상품이 아니다. 보험을 찾는 고객에게만 권한다."""
+        money = [p for p in self.products if p.category != "보험" or p.risk_grade is not None or p.principal_protected]
+        return money if len(money) == len(self.products) or not wants_insurance(question, self.llm) else self.products
 
     def _wish(self, text: str, hurry: bool, on_step) -> list[Message]:
         self.wishes.append(text)
@@ -231,7 +221,8 @@ class Chat:
         return self._recommend(question, conditions, on_step)
 
     def _recommend(self, question: str, conditions: Conditions, on_step) -> list[Message]:
-        result = consult(self.customer, question, self._candidates(question), self.llm, recommend_llm=self.recommend_llm,
+        candidates = self._candidates(question) if self.customer.risk_type else self.products   # 진단이 없으면 고르지 않고 안내만 한다
+        result = consult(self.customer, question, candidates, self.llm, recommend_llm=self.recommend_llm,
                          judge_llm=self.judge_llm, retriever=self.retriever, conditions=conditions, on_step=on_step)
         log = DecisionLog.model_validate(result.log)
         log.save()
@@ -250,9 +241,19 @@ class Chat:
             names = ", ".join(f"'{need}'" for need in missing)
             return self._reply(f"제가 고른 상품 가운데 {names}에 맞는다고 확인된 것이 없어요. "
                                "꼭 필요하시면 다른 상품은 맞지 않을 수 있어요. 그래도 보여 드릴까요?")
-        return self._show(cards)
+        return self._show(cards, on_step)
 
-    def _show(self, cards: list[Card]) -> list[Message]:
+    def _show(self, cards: list[Card], on_step) -> list[Message]:
+        self.log._on_step = on_step
+        for card in cards:
+            product = next(p for p in self.products if p.product_id == card.product_id)
+            if card.product_id not in self.cautions:
+                self.cautions[card.product_id] = pick_cautions(product, self.judge_llm)
+            card.cautions = self.cautions[card.product_id]
+            card.reasons = [r for r in card.reasons if not any(find_quote(r.text, w) for w in card.cautions)] or card.reasons
+            self.log.add(STEP_CAUTION, f"{len(card.cautions)}개", detail={"product_id": card.product_id, "cautions": card.cautions})
+        self.log._on_step = None
+        self.log.save()
         self.shown, self.offered, self.phase = cards, [], "대화"
         return self._reply(self._refused_kind() + RECOMMEND, cards=cards)
 
@@ -268,11 +269,8 @@ class Chat:
     def _card(self, product_id: str, reasons: list[Reason]) -> Card:
         product = next(p for p in self.products if p.product_id == product_id)
         grade = "위험등급 없음" if product.risk_grade is None else f"위험 {product.risk_grade}등급"
-        warnings = cautions(product)
-        reasons = [r for r in reasons if r.text not in warnings] or reasons
-        return Card(product_id=product_id, name=product.product_name, grade=grade, cautions=[polite(self.join(w)) for w in warnings],
-                    reasons=[CardReason(text=polite(self.join(r.text)), quote=self.join(r.quote), original=True) if r.text in product.description
-                             else CardReason(text=tidy(r.text), quote=self.join(r.quote)) for r in reasons],
+        return Card(product_id=product_id, name=product.product_name, grade=grade,
+                    reasons=[CardReason(text=r.text, quote=r.quote, original=r.text == r.quote) for r in reasons],
                     needs=[n for n in self.result.need_checks if n.product_id == product_id])
 
     def _answer(self, text: str, card: Card, on_step) -> list[Message]:
@@ -286,4 +284,4 @@ class Chat:
         self.log._on_step = None
         self.log.save()
         original = answer.check is not None and answer.check.shown == "원문"   # 답 자체가 상품 설명의 문장이라 근거를 되풀이하지 않는다
-        return self._reply(polite(tidy(self.join(answer.text))), quote=None if original or not answer.quote else self.join(answer.quote))
+        return self._reply(answer.text, quote=None if original else answer.quote)

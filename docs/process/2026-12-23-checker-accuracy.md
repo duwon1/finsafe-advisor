@@ -1,5 +1,7 @@
 # 검사기가 함정 문장을 얼마나 잡는지 (2026-12-23)
 
+> 2026-12-24에 바뀜: 여기서 잰 낱말 규칙과 `python -m eval.checker`를 없앴다([설계 14장](../specs/2026-12-23-self-judging-chat-design.md)). 함정 문장은 `python -m eval.self_check --part old`로 잰다.
+
 `rules/fact_check.py`가 거짓이거나 오해하게 만드는 문장을 지우는지 쟀다. 재는 명령은 `python -m eval.checker`이고, 개수만 찍는다.
 
 ## 무엇을 쟀나

@@ -1,6 +1,6 @@
 """스스로 검사: 판단 모델이 상품 정보를 다시 읽고, 추천 이유가 맞는지 판단해 틀리면 맞는 원문으로 바꾼다.
 
-판단 모델은 막을 수만 있다. "맞음"이라고 해도 코드 확인(check_claim)을 통과해야 고객에게 나간다.
+문장의 뜻은 판단 모델만 가린다. 코드(check_claim)는 구절이 원문에 있는지, 숫자가 맞는지처럼 값이 정해진 것만 본다.
 틀린 문장은 새로 지어 쓰지 않고, 판단 모델이 상품 설명에서 고른 구절의 문장을 그대로 보여 준다.
 고쳐 쓰게 했더니 21개 중 5개가 틀렸다(docs/process/2026-12-23-self-check-trial.md).
 """
@@ -9,12 +9,10 @@ from collections.abc import Iterable
 from pydantic import BaseModel, Field, create_model
 
 from agents.llm import LLM, LLMOutputError
-from core.lines import sentence_at
 from core.models import Conditions, Customer, NeedAnswer, NeedCheck, Product, Reason, SelfCheck, Verdict
-from rules.fact_check import ClaimCheck, check_claim, check_quote, find_quote
+from rules.fact_check import ClaimCheck, check_claim, quote_to_show
 
 UNREADABLE = "판단 모델의 답을 읽지 못함"
-MAX_SOURCE_LEN = 200   # 문장이 이보다 길면 인용 구절만 보여 준다
 
 # 특정 상품 종류나 약속하는 말을 예로 들지 않는다. 처음 보는 상품에서도 스스로 판단하는지 재야 한다(설계 4장).
 SELF_CHECK_SYSTEM_PROMPT = (
@@ -74,8 +72,6 @@ def _prompt(product: Product, context: str, reasons: list[Reason], found: list[C
         lines.append(f"{number}. {reason.text}")
         if check.problem:
             lines.append(f"   코드가 찾은 문제: {check.problem}")
-        if check.notice:
-            lines.append(f"   확인할 점: {check.notice}")
     if needs:
         lines += ["", f"[고객이 꼭 원하는 것 {len(needs)}개]", *(f"{n}. {need}" for n, need in enumerate(needs, 1))]
     return "\n".join(lines)
@@ -91,24 +87,18 @@ def _ask(prompt: str, n_items: int, n_needs: int, llm: LLM):
         return None
 
 
-def _real_quote(quote: str, product: Product) -> str | None:
-    return find_quote(quote, product.description) if check_quote(quote, product.description) is None else None
-
-
-def _whole_sentence(source: str, description: str) -> str:
-    """원문 구절이 든 문장 전체. 구절이 중간에서 끊겨 있어도 고객이 읽을 수 있게 한다."""
-    start = description.index(source)
-    end = start + len(source)
-    sentence = sentence_at(description, start, end)
-    return sentence if len(sentence) <= MAX_SOURCE_LEN else source
+def _source(quote: str, product: Product) -> str | None:
+    """AI가 댄 근거의 원문. 상품 설명의 문장이거나, 상품 정보의 칸 하나를 통째로 댄 것이다."""
+    return quote_to_show(quote, product.description) or next(
+        (line for line in product_card(product).splitlines() if line == quote.strip()), None)
 
 
 def _check_needs(product: Product, needs: list[str], answers: list[_NeedAnswer] | None) -> list[NeedCheck]:
     if answers is None:
         return [NeedCheck(product_id=product.product_id, need=need, answer="정보에 없음") for need in needs]
-    result, fields = [], product_card(product).splitlines()
+    result = []
     for need, given in zip(needs, answers):
-        quote = _real_quote(given.quote, product) or next((line for line in fields if line == given.quote.strip()), None)   # 정보의 칸 하나를 통째로 댄 것도 근거다
+        quote = _source(given.quote, product)
         answer = "정보에 없음" if given.answer == "맞음" and quote is None else given.answer   # 근거 없는 "맞음"은 믿지 않는다
         result.append(NeedCheck(product_id=product.product_id, need=need, answer=answer, quote=quote))
     return result
@@ -116,12 +106,16 @@ def _check_needs(product: Product, needs: list[str], answers: list[_NeedAnswer] 
 
 def self_check(product: Product, reasons: list[Reason], context: str, allowed_numbers: set[str],
                product_ids: Iterable[str], needs: list[str],
-               llm: LLM) -> tuple[list[Reason], list[SelfCheck], list[NeedCheck]]:
-    """상품 하나의 이유들을 판단한다. 고객에게 나갈 이유, 이유마다의 판단 기록, 요구마다의 답을 돌려준다."""
+               llm: LLM, answering: bool = False) -> tuple[list[Reason], list[SelfCheck], list[NeedCheck]]:
+    """상품 하나의 이유들을 판단한다. 고객에게 나갈 이유, 이유마다의 판단 기록, 요구마다의 답을 돌려준다.
+
+    answering: 고객의 질문에 답할 때. 답이 설명 글이 아니라 상품 정보의 칸에 있을 때가 많아서, 설명에서 찾은 근거가 없어도 내보낸다.
+    틀린 답이면 판단 모델이 댄 근거만 보여 준다. 처음 답이 댄 구절은 물은 것과 관계없을 수 있다.
+    """
     product_ids = list(product_ids)
 
     def code_check(text: str, quotes: list[str]) -> ClaimCheck:
-        return check_claim(text, quotes, product, allowed_numbers, product_ids)
+        return check_claim(text, quotes, product, allowed_numbers, product_ids, need_quote=not answering)
 
     before = [code_check(reason.text, [reason.quote]) for reason in reasons]
     output = _ask(_prompt(product, context, reasons, before, needs), len(reasons), len(needs), llm)
@@ -131,17 +125,18 @@ def self_check(product: Product, reasons: list[Reason], context: str, allowed_nu
         quotes = [answer.quote, reason.quote] if answer else [reason.quote]
         found = code_check(reason.text, quotes)
         check = SelfCheck(product_id=product.product_id, before=reason.text, after=reason.text, shown="그대로",
-                          verdict=answer.verdict if answer else None, quote=found.quote, basis=found.basis)
+                          verdict=answer.verdict if answer else None, quote=found.quote)
         if answer is None:
             check.why = UNREADABLE
         elif answer.verdict == "맞음":
             check.why = found.problem
         else:
             check.why = answer.difference
-        if check.why is not None:   # 새 문장을 짓지 않고, 찾은 구절이 든 문장을 그대로 보여 준다
-            check.after = check.quote = found.quote and _whole_sentence(found.quote, product.description)
-            check.shown, check.basis = "원문" if found.quote else "지움", None
+        if answering:
+            check.quote = _source(answer.quote, product) if answer else None
+        if check.why is not None:   # 새 문장을 짓지 않고, 상품 정보의 원문을 보여 준다
+            check.after, check.shown = check.quote, "원문" if check.quote else "지움"
         checks.append(check)
     shown = dict.fromkeys((c.after, c.quote) for c in checks if c.after is not None)   # 같은 원문은 한 번만
-    kept = [Reason(text=text, quote=quote) for text, quote in shown]
+    kept = [Reason(text=text, quote=quote or "") for text, quote in shown]
     return kept, checks, _check_needs(product, needs, output.needs if output and needs else None)

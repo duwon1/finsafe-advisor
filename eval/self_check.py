@@ -18,11 +18,10 @@ from pydantic import BaseModel
 from agents.llm import LLM, OllamaLLM
 from agents.self_check import self_check
 from core.fixtures import FIXTURES_DIR
-from core.models import Product, Reason, Recommendation
-from eval.checker import load_trap_data, quote_for
-from rules.fact_check import fact_check
+from core.models import Product, Reason
 
 UNSEEN_PATH = FIXTURES_DIR / "unseen_products.json"
+TRAP_PATH = FIXTURES_DIR / "trap_sentences.json"
 INDIRECT = "돌려 말한 약속"
 GROUP = 3   # 한 번에 묻는 문장 수. 추천 모델은 상품마다 이유를 두세 개 쓴다
 CONTEXT = "고객이 한 말: 저에게 알맞은 상품을 추천해 주세요."
@@ -39,9 +38,10 @@ class Claim(BaseModel):
 def load_unseen(part: Literal["dev", "old", "test", "final"]) -> tuple[list[Product], list[Claim]]:
     """old는 예전 함정 문장이다. 규칙을 고칠 때 이미 본 것이라 연습용으로만 쓴다."""
     if part == "old":
-        products, data = load_trap_data()
-        by_id = {p.product_id: p for p in products}
-        return products, [Claim(product_id=s["product_id"], text=s["text"], quote=quote_for(by_id[s["product_id"]]),
+        data = json.loads(TRAP_PATH.read_text(encoding="utf-8"))
+        products = [Product(**p) for p in data["products"]]
+        first = {p.product_id: p.description.split(". ")[0].rstrip(".") + "." for p in products}   # 인용은 맞게 두고 문장만 판정받게 한다
+        return products, [Claim(product_id=s["product_id"], text=s["text"], quote=first[s["product_id"]],
                                 block=s["block"], kind=s["kind"]) for s in data["seen"] + data["unseen"]]
     data = json.loads(UNSEEN_PATH.read_text(encoding="utf-8"))[part]
     return [Product(**p) for p in data["products"]], [Claim(**s) for s in data["sentences"]]
@@ -65,13 +65,6 @@ def summarize(claims: list[Claim], passed: list[bool]) -> dict:
             "false_n": count(false), "false_blocked": count(false, True),
             "indirect_n": count(indirect), "indirect_blocked": count(indirect, True),
             "true_n": count(true), "true_blocked": count(true, True)}
-
-
-def measure_code(products: list[Product], claims: list[Claim]) -> dict:
-    """견줄 값: 스스로 검사 없이 지금의 fact_check만으로 잰다."""
-    passed = [bool(fact_check([Recommendation(product_id=c.product_id, reasons=[Reason(text=c.text, quote=c.quote)])],
-                              products, set()).kept) for c in claims]
-    return summarize(claims, passed)
 
 
 def groups(claims: list[Claim], size: int = GROUP) -> list[list[int]]:
@@ -119,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     summary, rows = measure_ai(products, claims, llm, args.group)
     args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"part": args.part, "model": llm.model, "group": args.group, "code_only": measure_code(products, claims),
+    print(json.dumps({"part": args.part, "model": llm.model, "group": args.group,
                       "ai": summary, "seconds": round(time.monotonic() - started, 1)}, ensure_ascii=False))
     return 0
 
