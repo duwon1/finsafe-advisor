@@ -115,3 +115,9 @@ def test_export_can_be_told_which_model_file_to_use():
     script = open(os.path.join(REPO, "finetune", "export.sh"), encoding="utf-8").read()
     assert 'TEMPLATE_FILE=$HERE/${MODELFILE_TEMPLATE:-Modelfile.template}' in script
     assert script.count('"$TEMPLATE_FILE"') == 3 and script.count("$HERE/Modelfile.template") == 0
+
+
+def test_the_mtp_flag_can_be_left_out_for_gemma():
+    """llama.cpp b13494는 Gemma 4에 --no-mtp를 주면 멈춘다(2026-12-24 연습에서 확인). Qwen에는 그대로 준다."""
+    script = open(os.path.join(REPO, "finetune", "export.sh"), encoding="utf-8").read()
+    assert "CONVERT_FLAGS=${CONVERT_FLAGS---no-mtp}" in script and "    $CONVERT_FLAGS --outtype bf16" in script

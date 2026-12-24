@@ -13,6 +13,7 @@
 #   OLLAMA_MODELS Ollama 모델 폴더   윈도우의 OLLAMA_MODELS, 없으면 %USERPROFILE%\.ollama\models
 #   WORK_DIR      중간 파일을 둘 곳  합친 폴더의 옆
 #   MODELFILE_TEMPLATE  finetune 폴더의 설정 파일  Modelfile.template (Gemma는 Modelfile.gemma)
+#   CONVERT_FLAGS  변환에 더 줄 것      --no-mtp (Gemma는 빈 글)
 #
 # 중간 파일은 다음 단계가 성공하면 지운다. 합친 폴더는 지우지 않는다. 실패하면 같은 명령을 다시 돌린다.
 set -euo pipefail
@@ -53,6 +54,7 @@ STEM=${NAME/:/-}
 BF16=$STEM.bf16.gguf
 Q4=$STEM.q4_k_m.gguf
 MODELFILE=$STEM.Modelfile
+CONVERT_FLAGS=${CONVERT_FLAGS---no-mtp}   # 빈 글로 정하면 주지 않는다. Gemma 4는 이 옵션을 모른다
 TEMPLATE_FILE=$HERE/${MODELFILE_TEMPLATE:-Modelfile.template}
 [ -f "$TEMPLATE_FILE" ] || stop "모델 설정 파일이 없다: $TEMPLATE_FILE"
 
@@ -85,7 +87,7 @@ WORK_NATIVE=$(native "$WORK_DIR")$SEP
 
 echo "=== $(date '+%F %T') 1/3 GGUF로 바꾼다"
 "$LLAMA_PYTHON" -X utf8 "$(native "$LLAMA_SRC")${SEP}convert_hf_to_gguf.py" "$(native "$MERGED")" \
-    --no-mtp --outtype bf16 --outfile "$WORK_NATIVE$BF16"
+    $CONVERT_FLAGS --outtype bf16 --outfile "$WORK_NATIVE$BF16"
 [ -s "$WORK_DIR/$BF16" ] || stop "변환 결과가 없다: $WORK_DIR/$BF16"
 
 echo "=== $(date '+%F %T') 2/3 4비트로 줄인다"
