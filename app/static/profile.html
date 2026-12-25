@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>투자성향 확인 | FinSafe Advisor</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>투자성향 확인 | FinSafe Advisor</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
@@ -10,9 +10,9 @@
   <header><a class="brand" href="/">FinSafe Advisor</a></header>
   <main id="ask" hidden>
     <h1 id="risk"></h1>
-    <p class="lead">그 뒤로 소득이나 재산, 투자 목적처럼 바뀐 것이 있으세요?</p>
-    <dl class="facts"><div><dt>진단받은 날</dt><dd id="day"></dd></div><div><dt>권해 드릴 수 있는 상품</dt><dd id="grades"></dd></div></dl>
-    <div class="acts"><button class="solid" id="same">그대로예요</button><button class="line" id="changed">바뀐 것이 있어요</button></div>
+    <p class="lead">진단받은 뒤로 소득, 재산, 투자 목적 중에 바뀐 게 있으세요?</p>
+    <dl class="facts"><div><dt>진단받은 날</dt><dd id="day"></dd></div><div><dt>추천해 드릴 수 있는 상품</dt><dd id="grades"></dd></div></dl>
+    <div class="acts"><button class="solid" id="same">그대로예요</button><button class="line" id="changed">바뀐 게 있어요</button></div>
     <p class="problem" id="problem" role="alert" style="margin-top:20px" hidden></p>
   </main>
   <main id="stop" hidden>
@@ -30,14 +30,14 @@ const answer = async unchanged => {
   const r = await post('/api/profile', { unchanged }).catch(() => null), got = await r?.json().catch(() => null);
   if (got?.ok) location.href = '/chat' + location.search;
   else if (got?.text) stop(got.text, true);
-  else { $('problem').textContent = got?.detail ?? '잠시 뒤에 다시 시도해 주세요.'; $('problem').hidden = false; }
+  else { $('problem').textContent = got?.detail ?? '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.'; $('problem').hidden = false; }
 };
 const r = await fetch('/api/me');
 if (r.ok) {
   const me = await r.json();
   if (me.guide) stop(me.guide, false);
   else {
-    $('risk').textContent = `${me.risk_type}으로 진단받으셨어요`; $('grades').textContent = `위험 ${me.grades}, 등급이 없는 예금과 보험`;
+    $('risk').textContent = `${me.risk_type}으로 진단받으셨어요`; $('grades').textContent = `위험 ${me.grades}(1등급이 가장 위험), 등급이 없는 예금과 보험`;
     $('day').textContent = new Date(me.diagnosed_on + 'T00:00').toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }); $('ask').hidden = false;
   }
 } else location.href = '/login';

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FinSafe Advisor</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 권하기 전에 자기 말을 다시 읽는 AI 챗봇">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>FinSafe Advisor</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 추천하기 전에 한 번 더 확인하는 AI 챗봇">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
@@ -9,47 +9,52 @@
 <header class="top"><a class="brand" href="/">FinSafe Advisor</a><a class="line" href="/login">로그인</a></header>
 <main>
   <section class="scene in" data-pose="hero"><div class="up">
-    <h1 class="big">권하기 전에<br>자기 말을 다시 읽는 AI</h1>
-    <p class="sub">투자성향에 맞는 금융상품을 찾아 드리는 챗봇이에요. AI가 쓴 말을 상품 설명과 하나씩 견주어 보고 나서 보여 드려요.</p>
+    <h1 class="big">추천하기 전에<br>한 번 더 확인하는 AI</h1>
+    <p class="sub">투자성향에 맞는 금융상품을 찾아 드려요. AI가 쓴 추천 이유는 상품 설명과 맞는지 확인한 뒤에 보여 드려요.</p>
     <div class="acts"><a class="solid" href="/login">상담 시작하기</a></div>
   </div></section>
   <section class="scene" data-pose="ask"><div class="up">
-    <p class="label">예시 대화예요. 미리 정해 둔 글이고, 상품은 가상이에요.</p>
+    <p class="label">미리 준비한 예시 대화예요. 상품은 가상이에요.</p>
     <p class="big said">퇴직금 3천만 원을<br>안전하게 굴리고 싶어요</p>
-    <p class="sub">고객이 이렇게 말하면 AI가 기간과 금액을 되묻고, 투자성향에 맞는 상품만 남겨요.</p>
+    <p class="sub">이렇게 말하면 AI가 맡길 기간처럼 빠진 조건을 물어봐요. 투자성향보다 위험한 상품은 미리 걸러 내요.</p>
   </div></section>
   <section class="scene" data-pose="out"><div class="up">
-    <p class="label">AI가 처음 쓴 말</p>
+    <p class="label">AI가 처음 쓴 문장</p>
     <p class="big"><span class="lie">원금을 잃을 걱정 없이</span><br><span class="lie">맡기셔도 돼요.</span></p>
-    <p class="sub">AI가 상품 설명을 다시 읽고, 자기 말이 설명과 다르다는 것을 찾아요. 이 말은 대화에 나오지 않고, 검사 과정에만 남아요.</p>
+    <p class="sub">AI가 상품 설명을 다시 읽고 틀린 문장을 찾았어요. 이 문장은 답변에서 빠지고 확인 과정에만 남아요.</p>
   </div></section>
   <section class="scene" data-pose="lit"><div class="up">
-    <p class="label">고객이 보는 말</p>
+    <p class="label">고객이 보는 문장</p>
     <q class="big">투자원금의 손실이<br>발생할 수 있다</q>
-    <p class="sub">새로 지어 쓰지 않고, 상품 설명에 적힌 문장을 그대로 보여 드려요.</p>
+    <p class="sub">새로 지어내지 않고, 상품 설명에 있는 문장을 그대로 보여 드려요.</p>
   </div></section>
   <section class="scene how" data-pose="how">
-    <div><h2>추천은 이렇게 걸러져요</h2>
+    <div><h2>이렇게 골라서 추천해요</h2>
       <ol class="rows">
-        <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI에게 맡기지 않고 정해진 규칙으로 빼요. 안정형이면 위험등급이 있는 상품은 6등급만 남아요.</span></li>
-        <li><b>AI가 자기 말을 다시 읽어요</b><span>상품 설명과 다르거나 부풀린 말이면 설명에 적힌 문장으로 바꿔요. AI가 하는 일이라 놓치는 말이 있을 수 있어요.</span></li>
-        <li><b>근거를 함께 보여 줘요</b><span>추천한 까닭마다 상품 설명의 문장이 붙어요. 무엇을 고쳤는지도 볼 수 있어요.</span></li>
+        <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI의 판단에 맡기지 않고 정해진 규칙으로 걸러요. 안정형이라면 위험등급이 있는 상품 중에서는 위험이 가장 낮은 6등급만 남아요.</span></li>
+        <li><b>AI가 쓴 답을 한 번 더 확인해요</b><span>상품 설명과 다르거나 부풀린 문장은 설명에 있는 문장으로 바꾸거나 빼요. 확인도 AI가 하기 때문에 놓칠 때가 있어요.</span></li>
+        <li><b>근거도 같이 보여 드려요</b><span>추천 이유마다 근거가 된 상품 설명을 붙여요. 어떤 문장을 고쳤는지도 볼 수 있어요.</span></li>
       </ol></div>
-    <div><h2>하지 않는 일</h2>
+    <div><h2>이런 일은 하지 않아요</h2>
       <ol class="rows">
-        <li><b>가입과 결제</b><span>추천과 선택 기록까지만 해요.</span></li>
-        <li><b>투자성향 진단</b><span>이미 받은 결과를 써요. 결과가 없으면 먼저 진단을 받아야 해요.</span></li>
+        <li><b>가입과 결제</b><span>상품을 추천하고, 고르신 상품을 기록하는 데까지만 해요.</span></li>
+        <li><b>투자성향 진단</b><span>이미 받으신 진단 결과를 사용해요. 결과가 없으면 먼저 진단을 받으셔야 해요.</span></li>
       </ol></div>
-    <div class="end"><p>수업에서 만든 시연이에요. 고객과 상품은 모두 가상이고, 실제 금융상품을 권하지 않아요.</p><a class="solid" href="/login">상담 시작하기</a></div>
+    <div class="end"><p>수업에서 만든 체험용 서비스예요. 고객과 상품은 모두 가상이고, 실제 금융상품을 권하지 않아요.</p><a class="solid" href="/login">상담 시작하기</a></div>
   </section>
 </main>
 <script type="module">
 import { stage } from '/static/stage.js';
 for (const a of document.querySelectorAll('a[href="/login"]')) a.href += location.search;   // 발표용 주소(?demo)를 챗봇까지 가져간다
-const glass = stage(document.getElementById('stage'), 'hero');
-// 화면 가운데에 온 장면에 맞춰 유리를 옮긴다
-const watch = new IntersectionObserver(list => list.filter(e => e.isIntersecting).forEach(({ target }) => { target.classList.add('in'); glass.fly(target.dataset.pose, target.dataset.pose === 'out' ? 1.8 : 2.6); }), { rootMargin: '-45% 0px -45% 0px' });
-document.querySelectorAll('.scene').forEach(s => watch.observe(s));
+const watchface = stage(document.getElementById('stage'), 'hero');
+// 화면 가운데에 온 장면에 맞춰 시계를 보는 자리를 옮긴다
+const scenes = [...document.querySelectorAll('.scene')], watch = new IntersectionObserver(() => { const s = scenes.findLast(s => s.getBoundingClientRect().top <= innerHeight / 2) ?? scenes[0]; s.classList.add('in'); watchface.fly(s.dataset.pose, s.dataset.pose === 'out' ? 1.8 : 2.6); }, { rootMargin: '-50% 0px -50% 0px' });
+scenes.forEach(s => watch.observe(s));
+matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change', () => location.reload());   // 켜 둔 채 '움직임 줄이기'를 바꾸면 새로 연다
+// 넘기는 동안 글이 밝은 시계 위를 지나가면 시계를 어둡게 하고, 제자리에 오면 다시 밝힌다. 휴대폰에서 긴 글이 화면을 덮으면 시계를 끈다
+const small = matchMedia('(max-aspect-ratio:1/1)'), box = document.getElementById('stage'), parts = [...document.querySelectorAll('.scene .up > :not(.acts)')], long = document.querySelector('.scene.how'), bar = document.querySelector('.top');
+const yield_ = () => { const h = innerHeight, on = small.matches; box.classList.toggle('pass', parts.some(w => { const r = w.getBoundingClientRect(); return r.top < h * (on ? .42 : .30) && r.bottom > 0; })); const top = long.getBoundingClientRect().top; bar.classList.toggle('over', top < 60); watchface.hold(on && top < h * .55); };
+addEventListener('scroll', yield_, { passive: true }); addEventListener('resize', yield_); yield_();
 </script>
 </body>
 </html>

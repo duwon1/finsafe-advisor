@@ -1,5 +1,6 @@
 """서버(app/web.py). 가짜 모델로 로그인부터 선택 기록까지 돌린다."""
 import json
+import re
 import threading
 
 import pytest
@@ -200,6 +201,22 @@ def test_main_page_says_where_the_products_come_from(open_client):
     assert FICTIONAL_NOTE in open_client().get("/").text
     real = TestClient(web.create_app(catalog=Catalog([], None, REAL_NOTE)))
     assert REAL_NOTE in real.get("/").text and FICTIONAL_NOTE not in real.get("/").text
+
+
+def test_every_file_a_page_asks_for_is_served(open_client):
+    """화면 파일이 하나라도 빠지면 배경이 까맣게 되거나 챗봇이 멈춘다."""
+    client = open_client(who="A")
+    todo, seen = ["/", "/login", "/profile", "/chat"], set()
+    todo[1:2] = ["/static/login.html"]   # 로그인한 뒤에는 /login이 /chat으로 넘어간다
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        response = client.get(path)
+        assert response.status_code == 200, path
+        todo += re.findall(r"""["'](/static/[\w./-]+)["']""", response.text) + [f"/static/{name}" for name in re.findall(r"from '\./([\w.-]+)'", response.text)]
+    assert {"/static/stage.js", "/static/chat.js", "/static/style.css"} <= seen
 
 
 def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):
