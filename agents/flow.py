@@ -1,6 +1,7 @@
 """위험 성향 확인 → 조건 추출 → 적합성 검사 → 추천 → 사실 검증 → 판단 기록을 잇는 LangGraph 흐름.
 
 판단 모델(judge_llm)을 넘기면 사실 검증 대신 스스로 검사(agents/self_check.py)를 쓴다.
+pick_only를 켜면 이유를 쓰지 않고 번호로만 고른다(agents/picker.py). 고객 화면이 이 길을 쓴다. 채점(eval/)은 이유를 쓰는 길을 쓴다.
 """
 
 from collections import Counter
@@ -11,7 +12,8 @@ from langgraph.graph import END, START, StateGraph
 
 from agents.extractor import FOLLOW_UP_MESSAGE, condition_numbers, extract_conditions, needs_more_info
 from agents.llm import LLM, LLMOutputError
-from agents.needs import extract_needs
+from agents.needs import check_needs, extract_needs
+from agents.picker import pick
 from agents.recommender import recommend
 from agents.self_check import customer_context, self_check
 from app.decision_log import (
@@ -48,6 +50,7 @@ from search.shortlist import build_shortlist, match_count
 DIAGNOSIS_MESSAGE = "투자성향 진단 결과가 없어 추천할 수 없어요. 먼저 투자성향 진단을 받아 주세요."
 NO_SUITABLE_MESSAGE = "고객님의 투자성향에 맞는 후보 상품이 없어요."
 NO_GROUNDED_MESSAGE = "근거를 확인할 수 있는 추천이 없어요. 상담원에게 문의해 주세요."
+NO_PICK_MESSAGE = "조건에 맞는 상품을 고르지 못했어요. 바라는 점을 조금 다르게 말씀해 주세요."
 ERROR_MESSAGE = "AI의 답을 읽지 못했어요. 다시 시도해 주세요."
 SEARCH_ERROR_MESSAGE = "상품을 찾지 못했어요. 다시 시도해 주세요."
 TOP_K = 10  # 검색으로 추천 단계에 넘기는 후보 수
@@ -67,6 +70,7 @@ class FlowState(TypedDict, total=False):
     shortlist: list[Product]
     exclusions: list[Exclusion]
     selected: list[Recommendation]
+    picked: list[str]
     kept: list[Recommendation]
     removed_sentences: list[RemovedSentence]
     dropped: list[DroppedRecommendation]
@@ -90,7 +94,7 @@ def _model_name(llm: LLM) -> dict:
 
 
 def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K,
-                recommend_llm: LLM | None = None, judge_llm: LLM | None = None):
+                recommend_llm: LLM | None = None, judge_llm: LLM | None = None, pick_only: bool = False):
     recommend_llm = recommend_llm or llm
 
     def check_risk(state: FlowState) -> dict:
@@ -248,14 +252,32 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
             update.update(status="추천 없음", message=NO_GROUNDED_MESSAGE)
         return update
 
+    def select_by_number(state: FlowState) -> dict:
+        try:
+            picked = pick(state["customer"], state["question"], state.get("shortlist", state["allowed"]), recommend_llm)
+        except LLMOutputError:
+            state["log"].add(STEP_RECOMMEND, "오류")
+            return {"status": "오류", "message": ERROR_MESSAGE}
+        state["log"].add(STEP_RECOMMEND, f"추천 {len(picked)}건", detail={"recommended": picked, **_model_name(recommend_llm)})
+        return {"picked": picked} if picked else {"status": "추천 없음", "message": NO_PICK_MESSAGE}
+
+    def look_at_needs(state: FlowState) -> dict:
+        """이유가 없으니 검사할 말도 없다. 고객이 꼭 원하는 것에 맞는지만 본다."""
+        needs = extract_needs(state["question"], judge_llm or llm)
+        state["log"].add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **_model_name(judge_llm or llm)})
+        by_id = {p.product_id: p for p in state["allowed"]}
+        checks = [c for pid in state["picked"] for c in check_needs(by_id[pid], needs, judge_llm or llm)] if needs else []
+        state["log"].approval = "대기"
+        return {"needs": needs, "need_checks": checks, "status": "추천", "message": None}
+
     graph = StateGraph(FlowState)
     graph.add_node("check_risk", check_risk)
     graph.add_node("extract", extract)
     graph.add_node("suitability", suitability)
     if retriever is not None:
         graph.add_node("retrieve", retrieve)
-    graph.add_node("select", select)
-    graph.add_node("verify", verify)
+    graph.add_node("select", select_by_number if pick_only else select)
+    graph.add_node("verify", look_at_needs if pick_only else verify)
     graph.add_edge(START, "check_risk")
     edges = [("check_risk", "extract"), ("extract", "suitability"), ("select", "verify")]
     if retriever is None:
@@ -271,16 +293,17 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
 def consult(customer: Customer, question: str, candidates: list[Product], llm: LLM,
             retriever: Retriever | None = None, top_k: int = TOP_K,
             recommend_llm: LLM | None = None, judge_llm: LLM | None = None,
-            conditions: Conditions | None = None,
+            conditions: Conditions | None = None, pick_only: bool = False,
             on_step: Callable[[LogEntry], None] | None = None) -> ConsultResult:
     """llm은 조건을 읽고, recommend_llm은 상품을 고른다. 뒤의 것이 없으면 llm이 둘 다 한다.
 
     judge_llm을 넘기면 추천 이유를 스스로 검사하고, 없으면 인용, 숫자, 한자만 본다(뜻은 가리지 않는다).
+    pick_only면 이유 없이 고른 상품 번호만 picked에 담는다.
     conditions를 넘기면 조건을 다시 읽지 않고 되묻지 않는다. on_step은 단계가 끝날 때마다 불린다.
     """
     log = DecisionLog(customer_id=customer.customer_id, question=question)
     log._on_step = on_step
-    state = build_graph(llm, retriever, top_k, recommend_llm, judge_llm).invoke(
+    state = build_graph(llm, retriever, top_k, recommend_llm, judge_llm, pick_only).invoke(
         {"customer": customer, "question": question, "candidates": candidates, "log": log,
          "given_conditions": conditions})
     return ConsultResult(
@@ -290,6 +313,7 @@ def consult(customer: Customer, question: str, candidates: list[Product], llm: L
         conditions=state.get("conditions"),
         exclusions=state.get("exclusions", []),
         recommendations=state.get("kept", []),
+        picked=state.get("picked", []),
         removed_sentences=state.get("removed_sentences", []),
         dropped=state.get("dropped", []),
         needs=state.get("needs", []),

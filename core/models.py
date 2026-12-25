@@ -102,6 +102,7 @@ class ConsultResult(BaseModel):
     conditions: Conditions | None = None
     exclusions: list[Exclusion] = []
     recommendations: list[Recommendation] = []
+    picked: list[str] = []            # 이유 없이 번호로만 고른 상품(pick_only)
     removed_sentences: list[RemovedSentence] = []
     dropped: list[DroppedRecommendation] = []
     needs: list[str] = []

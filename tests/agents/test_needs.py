@@ -1,6 +1,6 @@
 from agents.llm import FakeLLM
-from agents.needs import MAX_NEEDS, extract_needs, missing_needs, wants_insurance
-from core.models import ConsultResult, NeedCheck, Reason, Recommendation
+from agents.needs import MAX_NEEDS, check_needs, extract_needs, missing_needs, wants_insurance
+from core.models import ConsultResult, NeedCheck, Product, Reason, Recommendation
 
 
 def test_needs_are_trimmed_and_limited():
@@ -35,3 +35,24 @@ def test_whether_the_customer_wants_insurance_is_read_by_the_model():
     assert wants_insurance("병원비가 걱정돼요", FakeLLM([{"wants_insurance": True}]))
     assert not wants_insurance("예금보험이 되는 예금이요", FakeLLM([{"wants_insurance": False}]))
     assert not wants_insurance("음", FakeLLM(["not json"]))
+
+
+FUND = Product(product_id="N-1", category="증권", product_type="채권형", product_name="펀드", company="", risk_grade=5,
+               description="국채에 투자한다. 언제든 환매할 수 있다. 투자원금의 손실이 발생할 수 있다.")
+
+
+def test_needs_are_checked_with_the_product_information_only():
+    llm = FakeLLM([{"needs": [{"quote": "언제든 환매할 수 있다", "answer": "맞음"}, {"quote": "원금 보장 여부: 보장 아님", "answer": "안 맞음"}]}])
+    got = check_needs(FUND, ["중간에 빼기", "원금 보장"], llm)
+    assert [(n.need, n.answer, n.quote) for n in got] == [("중간에 빼기", "맞음", "언제든 환매할 수 있다."), ("원금 보장", "안 맞음", "원금 보장 여부: 보장 아님")]
+    assert FUND.description in llm.calls[0]["user"] and "고객이 한 말" not in llm.calls[0]["user"]
+
+
+def test_needs_that_could_not_be_checked_are_not_called_met():
+    assert [n.answer for n in check_needs(FUND, ["중간에 빼기"], FakeLLM(["not json"]))] == ["정보에 없음"]
+
+
+def test_a_need_met_by_a_picked_product_is_not_missing():
+    checks = [NeedCheck(product_id="P1", need="원금 보장", answer="맞음"), NeedCheck(product_id="P9", need="중간에 빼기", answer="맞음")]
+    got = ConsultResult(status="추천", customer_id="C", question="q", needs=["원금 보장", "중간에 빼기"], picked=["P1"], need_checks=checks)
+    assert missing_needs(got) == ["중간에 빼기"]

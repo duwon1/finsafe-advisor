@@ -3,7 +3,7 @@
   python -m finetune.pick build --out 폴더 --limit 600          학습 자료 (데이터가 모두 있는 PC에서)
   python -m finetune.pick score --items 파일 --rows 파일 --model 이름 --limit 600
 
-학습할 때와 쓸 때의 글이 다르면 안 되므로 글은 pick_prompt 한 곳에서만 만든다. 화면에는 개수와 점수만 찍는다.
+학습할 때와 쓸 때의 글이 다르면 안 되므로 글은 agents/picker.py 한 곳에서만 만든다. 화면에는 개수와 점수만 찍는다.
 """
 import argparse
 import json
@@ -16,7 +16,9 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from agents import picker
 from agents.llm import LLM, LLMOutputError, OllamaLLM
+from agents.picker import PICK_SYSTEM_PROMPT, PickOutput
 from agents.recommender import MAX_RECOMMENDATIONS
 from core.catalog import aihub_data_dir, load_aihub_securities, normalize_name
 from core.models import Product, RiskType
@@ -30,23 +32,12 @@ from finetune.sft import SftExample, render_prompt
 OPEN_KINDS = ("고객특성", "상품_비교")   # 투자성향이 적혀 있지 않은 증권 문제의 폴더 이름
 SEED = 0   # 전부터 쓰던 문제를 만들 때와 같다
 
-PICK_SYSTEM_PROMPT = (
-    "당신은 금융 상담 보조 도구입니다. 고객의 질문을 읽고, 번호가 붙은 후보 상품 중에서 그 고객에게 가장 잘 맞는 상품을 고르세요.\n"
-    "- 후보가 3개 이상이면 2개나 3개를 고르세요.\n"
-    "- 고른 상품의 번호만 JSON으로 답하세요. 설명은 쓰지 마세요.\n"
-    '- 모양: {"picks": [번호, 번호]}')
-
-
 class PickItem(BaseModel):
     item_id: str
     question: str
     risk_type: RiskType | None   # 질문에 투자성향이 없으면 None
     gold_ids: list[str]
     shown_ids: list[str]         # 보여 주는 순서. 고객이 살 수 없는 상품은 이미 뺐다
-
-
-class PickOutput(BaseModel):
-    picks: list[int]
 
 
 class PickRow(BaseModel):
@@ -62,12 +53,7 @@ class PickRow(BaseModel):
 
 
 def pick_prompt(item: PickItem, by_id: dict[str, Product], limit: int) -> str:
-    lines = [f"고객 투자성향: {item.risk_type or '진단 결과 없음'}", f"고객 질문: {item.question}", "", "후보 상품:"]
-    for number, pid in enumerate(item.shown_ids, 1):
-        p = by_id[pid]
-        lines += [f"{number}번 상품", f"  이름: {p.product_name}", f"  위험등급: {p.risk_grade or '해당 없음'}",
-                  f"  설명: {p.description[:limit]}"]
-    return "\n".join(lines)
+    return picker.pick_prompt(item.question, item.risk_type, [by_id[pid] for pid in item.shown_ids], limit)
 
 
 def format_picks(numbers: list[int]) -> str:

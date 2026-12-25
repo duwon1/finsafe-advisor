@@ -9,8 +9,10 @@ from collections.abc import Iterable
 from pydantic import BaseModel, Field, create_model
 
 from agents.llm import LLM, LLMOutputError
-from core.models import Conditions, Customer, NeedAnswer, NeedCheck, Product, Reason, SelfCheck, Verdict
-from rules.fact_check import ClaimCheck, check_claim, quote_to_show
+from agents.needs import NeedReply, read_replies
+from agents.product_info import product_card, source_of
+from core.models import Conditions, Customer, NeedCheck, Product, Reason, SelfCheck, Verdict
+from rules.fact_check import ClaimCheck, check_claim
 
 UNREADABLE = "판단 모델의 답을 읽지 못함"
 
@@ -43,21 +45,6 @@ class _ReasonAnswer(BaseModel):   # 필드 순서대로 쓰게 해서, 견줘 �
     verdict: Verdict
 
 
-class _NeedAnswer(BaseModel):
-    quote: str
-    answer: NeedAnswer
-
-
-def product_card(product: Product) -> str:
-    """판단 모델에 주는 상품 정보 전부. 추천 모델과 달리 설명을 자르지 않는다."""
-    grade = "없음" if product.risk_grade is None else f"{product.risk_grade}등급 (1등급이 가장 위험, 6등급이 가장 안전)"
-    lines = [f"이름: {product.product_name}", f"구분: {product.category}", f"종류: {product.product_type}",
-             f"위험등급: {grade}", f"원금 보장 여부: {'보장' if product.principal_protected else '보장 아님'}"]
-    if product.total_fee_pct is not None:
-        lines.append(f"총보수: 연 {product.total_fee_pct}%")
-    return "\n".join([*lines, f"설명: {product.description}"])
-
-
 def customer_context(customer: Customer, question: str, conditions: Conditions | None) -> str:
     lines = [f"고객이 한 말: {question}", f"고객: {customer.age}, {customer.job}, 투자성향 {customer.risk_type}"]
     if conditions is not None:
@@ -80,28 +67,11 @@ def _prompt(product: Product, context: str, reasons: list[Reason], found: list[C
 def _ask(prompt: str, n_items: int, n_needs: int, llm: LLM):
     fields = {"checks": (list[_ReasonAnswer], Field(min_length=n_items, max_length=n_items))}
     if n_needs:
-        fields["needs"] = (list[_NeedAnswer], Field(min_length=n_needs, max_length=n_needs))
+        fields["needs"] = (list[NeedReply], Field(min_length=n_needs, max_length=n_needs))
     try:
         return llm.chat_json(SELF_CHECK_SYSTEM_PROMPT, prompt, create_model("SelfCheckOutput", **fields))
     except LLMOutputError:
         return None
-
-
-def _source(quote: str, product: Product) -> str | None:
-    """AI가 댄 근거의 원문. 상품 설명의 문장이거나, 상품 정보의 칸 하나를 통째로 댄 것이다."""
-    return quote_to_show(quote, product.description) or next(
-        (line for line in product_card(product).splitlines() if line == quote.strip()), None)
-
-
-def _check_needs(product: Product, needs: list[str], answers: list[_NeedAnswer] | None) -> list[NeedCheck]:
-    if answers is None:
-        return [NeedCheck(product_id=product.product_id, need=need, answer="정보에 없음") for need in needs]
-    result = []
-    for need, given in zip(needs, answers):
-        quote = _source(given.quote, product)
-        answer = "정보에 없음" if given.answer == "맞음" and quote is None else given.answer   # 근거 없는 "맞음"은 믿지 않는다
-        result.append(NeedCheck(product_id=product.product_id, need=need, answer=answer, quote=quote))
-    return result
 
 
 def self_check(product: Product, reasons: list[Reason], context: str, allowed_numbers: set[str],
@@ -133,10 +103,10 @@ def self_check(product: Product, reasons: list[Reason], context: str, allowed_nu
         else:
             check.why = answer.difference
         if answering:
-            check.quote = _source(answer.quote, product) if answer else None
+            check.quote = source_of(answer.quote, product) if answer else None
         if check.why is not None:   # 새 문장을 짓지 않고, 상품 정보의 원문을 보여 준다
             check.after, check.shown = check.quote, "원문" if check.quote else "지움"
         checks.append(check)
     shown = dict.fromkeys((c.after, c.quote) for c in checks if c.after is not None)   # 같은 원문은 한 번만
     kept = [Reason(text=text, quote=quote or "") for text, quote in shown]
-    return kept, checks, _check_needs(product, needs, output.needs if output and needs else None)
+    return kept, checks, read_replies(product, needs, output.needs if output and needs else None)
