@@ -97,24 +97,44 @@ def check_quote(quote: str, description: str) -> str | None:
     return None
 
 
-MAX_TAIL = 200   # 구절 뒤로 이만큼 안에 마침표가 없으면 문장이 아니라 표나 목록으로 본다
+MAX_REACH = 200   # 구절 앞이나 뒤로 이만큼 안에 마침표가 없으면 문장이 아니라 표나 목록으로 본다
+
+
+def _ends_sentence(description: str, i: int) -> bool:
+    """i번째 글자가 문장을 끝내는 마침표(물음표, 느낌표)인지. 줄이 바뀌며 "0."과 "22%"로 갈라진 숫자의 점은 세지 않는다."""
+    after = description[i + 1:].lstrip()[:1]
+    return description[i] in ".!?" and not (description[i - 1:i].isdigit() and after.isdigit())
+
+
+def _sentence_start(description: str, start: int) -> int:
+    for i in range(start - 1, max(-1, start - 1 - MAX_REACH), -1):
+        if _ends_sentence(description, i):
+            head = description[i + 1:start]
+            return start - len(head.lstrip(" \t\r\n)]\"'\u201d\u2019"))   # 앞 문장을 닫는 괄호나 따옴표는 두고 온다
+    return start if start > MAX_REACH else 0
 
 
 def _sentence_end(description: str, end: int) -> int:
-    """구절 뒤 첫 마침표(물음표, 느낌표)까지. 줄이 바뀌며 "0."과 "22%"로 갈라진 숫자의 점은 세지 않는다."""
     if description[end - 1] in ".!?":
         return end
-    for i in range(end, min(len(description), end + MAX_TAIL)):
-        after = description[i + 1:].lstrip()[:1]
-        if description[i] in ".!?" and not (description[i - 1].isdigit() and after.isdigit()):
+    for i in range(end, min(len(description), end + MAX_REACH)):
+        if _ends_sentence(description, i):
             return i + 1
-    return end if end + MAX_TAIL < len(description) else len(description)
+    return end if end + MAX_REACH < len(description) else len(description)
+
+
+def _one_line(text: str) -> str:
+    """줄이 바뀐 글을 한 줄로 잇는다. 구절과 맞닿은 쪽의 띄어쓰기는 남긴다."""
+    if "\n" not in text:
+        return text
+    return (" " if text[:1].isspace() else "") + _collapse_whitespace(text) + (" " if text[-1:].isspace() else "")
 
 
 def quote_to_show(quote: str, description: str, short: bool = False) -> str | None:
-    """고객에게 보일 원문: 인용한 구절부터 그 문장의 마침표까지. 설명에 없으면 None.
+    """고객에게 보일 원문: 인용한 구절이 든 문장을 처음부터 마침표까지. 설명에 없으면 None.
 
     한국어는 부정이 문장 끝에 온다. AI가 "보호되지만"에서 끊어 베껴도 뜻이 뒤집혀 나가지 않게 끝까지 넓힌다.
+    앞이 잘리면 "금리가 오르면" 같은 조건이 빠지므로 처음까지도 넓힌다.
     실제 설명은 PDF에서 뽑아 낱말 중간에서 줄이 바뀐다. 구절 안이 끊겨 있으면 AI가 이어서 베낀 띄어쓰기를 쓴다.
     short: 근거로 치기에는 짧은 구절도 받는다.
     """
@@ -123,11 +143,11 @@ def quote_to_show(quote: str, description: str, short: bool = False) -> str | No
     part = find_quote(quote, description)
     start = description.index(part)
     end = start + len(part)
-    tail = description[end:_sentence_end(description, end)]
+    head, tail = description[_sentence_start(description, start):start], description[end:_sentence_end(description, end)]
     if "\n" in part:
         same = [ch for ch in quote if not _is_ignored(ch)] == [ch for ch in part if not _is_ignored(ch)]
         part = _collapse_whitespace(quote if same else part)
-    return part + (" " if tail[:1].isspace() else "") + _collapse_whitespace(tail) if "\n" in tail else part + tail
+    return (_one_line(head) + part + _one_line(tail)).strip()
 
 
 def check_numbers(text: str, product: Product, allowed_numbers: set[str],

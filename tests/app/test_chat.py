@@ -13,7 +13,7 @@ from search.index import Retriever, build_index
 
 FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
 LOSS = "투자원금의 손실이 발생할 수 있다"
-WHOLE_LOSS = LOSS + "."
+WHOLE_LOSS = f"예금자보호법에 따라 보호되지 않는 실적배당상품으로, {LOSS}."
 BOND = "자산의 60% 이상을 잔존 만기 1년 이내의 국채와 통안채에 투자한다"
 QUOTES = {"F-001": FEE, "F-002": BOND, "D-1": "예금자보호법에 따라 1억 원까지 보호된다", "P-1": "1 억 원까지 넣을 수 있다"}
 DEPOSIT = Product(product_id="D-1", category="예금", product_type="정기예금", product_name="가상 든든 정기예금", company="가상은행",
@@ -386,7 +386,7 @@ def test_words_cut_by_a_line_break_are_shown_as_the_model_joined_them(searching)
     caught = {"checks": [{"sentence": "s", "quote": "투자원금의 손실이 발생할 수 있습니다", "difference": "위험을 뺌", "verdict": "틀림"}]}
     chat = searching([turn("원하는 것"), FULL], [pick], [{"needs": []}, caught], products=[fund])
     [reason] = chat.say("노후 자금 3천만 원을 3년")[0].cards[0].reasons
-    assert (reason.text, reason.original) == ("투자원금의 손실이 발생할 수 있습니다.", True)
+    assert (reason.text, reason.original) == ("환매수수료는 없으나 이 투자신탁은 투자원금의 손실이 발생할 수 있습니다.", True)
 
 
 def test_a_failed_search_keeps_the_products_shown_before(searching):

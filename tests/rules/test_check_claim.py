@@ -52,7 +52,7 @@ def test_hanja_is_a_problem():
 
 @pytest.mark.parametrize("description, quote, shown", [
     ("환헤지를 하지 않는다. 언제든 판다.", "환헤지를 하지", "환헤지를 하지 않는다."),                       # 첫 마침표까지 넓힌다
-    ("연 1.5%를 주며 나머지는 없다. 끝이다.", "나머지는 없다", "나머지는 없다."),
+    ("연 1.5%를 주며 나머지는 없다. 끝이다.", "나머지는 없다", "연 1.5%를 주며 나머지는 없다."),
     ("보수는 연 1.5%이며 수수료는 없다.", "보수는 연 1", None),                                         # 숫자를 자른 구절은 없는 것으로 친다
     ("보수는 연 0.\n22%이며 수수료는 없다. 끝이다.", "보수는 연", "보수는 연 0. 22%이며 수수료는 없다."),   # 줄이 바뀌며 갈라진 숫자의 점은 문장 끝이 아니다
     ("국채와 통안채에 투자하는", "국채와통안채에 투자", "국채와 통안채에 투자하는"),                        # 마침표가 없으면 끝까지
@@ -60,6 +60,26 @@ def test_hanja_is_a_problem():
 ])
 def test_a_quote_is_shown_to_the_end_of_its_sentence(description, quote, shown):
     assert quote_to_show(quote, description, short=True) == shown
+
+
+@pytest.mark.parametrize("product_id, quote, shown", [
+    ("F-002", "손실이 발생할 수 있다", "원금이 보장되지 않으며, 금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다."),
+    ("F-002", "0.22%이며 환매수수료는 없다", "총보수는 연 0.22%이며 환매수수료는 없다."),   # 소수점은 문장의 끝이 아니다
+    ("F-002", "6등급(매우 낮은 위험)", "투자위험등급 6등급(매우 낮은 위험)."),                 # 글의 첫 문장
+])
+def test_a_quote_is_shown_from_the_start_of_its_sentence(product_by_id, product_id, quote, shown):
+    """앞이 잘리면 "언제"나 "무엇이"가 빠진다."""
+    assert quote_to_show(quote, product_by_id[product_id].description) == shown
+
+
+def test_the_words_before_are_joined_into_one_line():
+    description = "국채에 투자한다. 금리가\n오르면 투자원금의 손실이 발생할 수 있다."
+    assert quote_to_show("투자원금의 손실이 발생할 수 있다", description) == "금리가 오르면 투자원금의 손실이 발생할 수 있다."
+
+
+def test_a_table_before_the_quote_is_not_dragged_in():
+    description = "가나다 " * 100 + "투자원금의 손실이 발생할 수 있다."
+    assert quote_to_show("투자원금의 손실이 발생할 수 있다", description) == "투자원금의 손실이 발생할 수 있다."
 
 
 def test_a_table_without_a_full_stop_is_not_dragged_in():
