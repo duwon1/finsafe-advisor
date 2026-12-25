@@ -65,8 +65,8 @@ FULL = conditions("노후 자금", 36, 30000000)
 def make(customer_by_id, products, tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
-    def build(talk=(), pick=(), judge=(), customer="C-A"):
-        return c.Chat(customer_by_id[customer], products, Ear(list(talk)), FakeLLM(list(pick)), Judge(list(judge)))
+    def build(talk=(), pick=(), judge=(), customer="C-A", visitor="v1"):
+        return c.Chat(customer_by_id[customer], products, Ear(list(talk)), FakeLLM(list(pick)), Judge(list(judge)), visitor=visitor)
     return build
 
 
@@ -174,9 +174,15 @@ def test_recommendation_is_logged_even_if_nothing_is_chosen(make, tmp_path):
 def test_talk_is_kept_for_its_own_customer(make):
     chat = recommended(make)
     make([turn("그 밖")], customer="C-B").say("안녕하세요")
-    [talk] = c.load_talks("C-A")
+    [talk] = c.load_talks("C-A", "v1")
     assert talk.chat_id == chat.chat_id and [m.text for m in talk.messages] == [m.text for m in chat.messages]
-    assert c.load_talks("C-C") == []
+    assert c.load_talks("C-C", "v1") == [] and c.load_talks("C-A", "v2") == []
+
+
+def test_a_talk_without_a_visitor_is_shown_to_nobody(make):
+    """누구의 것인지 적히지 않은 옛 기록이다."""
+    make([turn("그 밖")], visitor="").say("안녕하세요")
+    assert c.load_talks("C-A", "") == [] and c.load_talks("C-A", "v1") == []
 
 
 def test_latest_talk_comes_first(make):
@@ -184,7 +190,7 @@ def test_latest_talk_comes_first(make):
     first.created_at, second.created_at = "2026-12-01T09:00:00+09:00", "2026-12-02T09:00:00+09:00"
     second.say("안녕하세요")
     first.say("안녕하세요")
-    assert [t.chat_id for t in c.load_talks("C-A")] == [second.chat_id, first.chat_id]
+    assert [t.chat_id for t in c.load_talks("C-A", "v1")] == [second.chat_id, first.chat_id]
 
 
 def test_failure_leaves_the_talk_as_it_was(make):
@@ -293,7 +299,7 @@ def test_rejected_answer_never_reaches_the_customer(make):
 def test_a_broken_talk_file_does_not_hide_the_others(make, tmp_path):
     make([turn("그 밖")]).say("안녕하세요")
     (tmp_path / "chats" / "broken.json").write_text("", encoding="utf-8")
-    assert len(c.load_talks("C-A")) == 1
+    assert len(c.load_talks("C-A", "v1")) == 1
 
 
 def test_talk_that_could_not_be_saved_is_taken_back(make, monkeypatch):

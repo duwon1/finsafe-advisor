@@ -136,6 +136,31 @@ def test_choice_is_recorded_and_seen_in_past_talks_of_its_owner_only(open_client
     assert other.get("/api/talks/..%2F..%2Fx").status_code == 404
 
 
+def test_another_browser_with_the_same_account_does_not_see_the_talk(open_client):
+    """계정 네 개를 모두가 함께 쓴다. 계정만 같다고 앞사람의 상담을 보여 주면 안 된다."""
+    mine = open_client(who="A")
+    say(mine)
+    mine.post("/api/chat/new")
+    [talk] = mine.get("/api/talks").json()
+    other = TestClient(mine.app)
+    other.post("/api/login", json=ACCOUNT["A"])
+    other.post("/api/profile", json={"unchanged": True})
+    assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
+    mine.post("/api/logout")   # 같은 브라우저로 다시 들어오면 자기 상담은 그대로 보인다
+    mine.post("/api/login", json=ACCOUNT["A"])
+    mine.post("/api/profile", json={"unchanged": True})
+    assert [t["chat_id"] for t in mine.get("/api/talks").json()] == [talk["chat_id"]]
+
+
+def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
+    client = open_client()
+    client.post("/api/login", json=ACCOUNT["A"])
+    first = client.cookies[web.VISITOR]
+    cookie = next(c for c in client.post("/api/login", json=ACCOUNT["B"]).headers.get_list("set-cookie") if c.startswith(web.VISITOR)).lower()
+    assert len(first) >= 32 and client.cookies[web.VISITOR] == first   # 계정을 바꿔도 브라우저의 표는 그대로다
+    assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=2592000" in cookie
+
+
 def test_server_down_keeps_the_talk_and_allows_another_try(open_client):
     client = open_client(models=lambda: (Down(), Down(), Down()), who="A")
     for _ in range(2):

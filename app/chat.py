@@ -77,6 +77,7 @@ class Talk(BaseModel):
     """저장해 둔 대화 하나. 지난 상담에서 다시 읽는다."""
     chat_id: str
     customer_id: str
+    visitor: str = ""    # 상담한 브라우저의 표. 옛 기록에는 없다
     created_at: str
     messages: list[Message]
 
@@ -85,20 +86,23 @@ def _talks_dir() -> Path:
     return Path(os.environ.get("DECISION_LOG_DIR", DEFAULT_LOG_DIR)) / "chats"
 
 
-def load_talks(customer_id: str) -> list[Talk]:
-    """그 고객의 지난 대화. 최근 것이 먼저다."""
+def load_talks(customer_id: str, visitor: str) -> list[Talk]:
+    """그 고객이 그 브라우저에서 한 지난 대화. 최근 것이 먼저다. 여럿이 같은 계정으로 들어와도 서로의 상담은 보이지 않는다."""
+    if not visitor:
+        return []
     talks = []
     for path in _talks_dir().glob("*.json"):
         try:
             talks.append(Talk.model_validate_json(path.read_text(encoding="utf-8")))
         except ValidationError:   # 쓰다가 꺼진 파일 하나 때문에 다른 대화까지 못 보게 하지 않는다
             continue
-    return sorted((t for t in talks if t.customer_id == customer_id), key=lambda t: t.created_at, reverse=True)
+    return sorted((t for t in talks if (t.customer_id, t.visitor) == (customer_id, visitor)), key=lambda t: t.created_at, reverse=True)
 
 
 class Chat:
     def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM,
-                 retriever: Retriever | None = None):
+                 retriever: Retriever | None = None, visitor: str = ""):
+        self.visitor = visitor
         self.chat_id, self.created_at = uuid4().hex, datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
@@ -124,7 +128,7 @@ class Chat:
     def save(self) -> Path:
         path = _talks_dir() / f"{self.chat_id}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        talk = Talk(chat_id=self.chat_id, customer_id=self.customer.customer_id, created_at=self.created_at, messages=self.messages)
+        talk = Talk(chat_id=self.chat_id, customer_id=self.customer.customer_id, visitor=self.visitor, created_at=self.created_at, messages=self.messages)
         path.write_text(talk.model_dump_json(indent=2), encoding="utf-8")
         return path
 

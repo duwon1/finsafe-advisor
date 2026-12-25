@@ -32,6 +32,8 @@ from rules.suitability import allowed_range
 from search.embedder import SearchError
 
 COOKIE = "finsafe_session"
+VISITOR = "finsafe_visitor"   # 브라우저마다 다른 표. 계정을 여럿이 함께 쓰므로 지난 상담은 이것까지 같아야 보인다
+VISITOR_DAYS = 30
 STATIC = Path(__file__).resolve().parent / "static"
 FONTS = STATIC.parent.parent / "docs" / "assets" / "fonts"
 MODEL_TIMEOUT = 180   # 초. 연결이 끊긴 채 답을 끝없이 기다리지 않게 한다
@@ -77,13 +79,14 @@ class NewProduct(BaseModel):
 class Session:
     customer: Customer
     catalog: Catalog
+    visitor: str
     chat: Chat | None = None
     steps: dict[int, list[dict]] = field(default_factory=dict)   # 몇 번째 말의 검사 과정인지
     busy: threading.Lock = field(default_factory=threading.Lock)
 
     def open(self, models: Models) -> None:
         shelf = self.catalog
-        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever), {}
+        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever, visitor=self.visitor), {}
 
     @contextmanager
     def alone(self) -> Iterator[None]:
@@ -171,8 +174,10 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
             raise HTTPException(401, WRONG)
         sessions.pop(request.cookies.get(COOKIE, ""), None)
         token = secrets.token_urlsafe(32)
-        sessions[token] = Session(get_customer(customer_id), catalog)
+        visitor = request.cookies.get(VISITOR) or secrets.token_urlsafe(32)
+        sessions[token] = Session(get_customer(customer_id), catalog, visitor)
         response.set_cookie(COOKIE, token, httponly=True, samesite="lax")
+        response.set_cookie(VISITOR, visitor, max_age=VISITOR_DAYS * 24 * 60 * 60, httponly=True, samesite="lax")
         return {"ok": True}
 
     @app.post("/api/logout")
@@ -270,11 +275,11 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
     @app.get("/api/talks")
     def talks(session: Talking) -> list[dict]:
         return [{"chat_id": t.chat_id, "created_at": t.created_at, "title": next(m.text for m in t.messages if m.role == "고객")}
-                for t in load_talks(session.customer.customer_id) if t.chat_id != session.chat.chat_id]
+                for t in load_talks(session.customer.customer_id, session.visitor) if t.chat_id != session.chat.chat_id]
 
     @app.get("/api/talks/{chat_id}")
     def talk(chat_id: str, session: Talking) -> dict:
-        found = next((t for t in load_talks(session.customer.customer_id) if t.chat_id == chat_id), None)
+        found = next((t for t in load_talks(session.customer.customer_id, session.visitor) if t.chat_id == chat_id), None)
         if found is None:
             raise HTTPException(404)
         return {"created_at": found.created_at, "messages": [m.model_dump() for m in found.messages]}
