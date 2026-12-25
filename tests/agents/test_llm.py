@@ -88,7 +88,7 @@ def test_last_tokens_none_when_one_count_missing():
 
 def test_default_model(monkeypatch):
     monkeypatch.delenv("OLLAMA_MODEL", raising=False)
-    assert OllamaLLM(client=StubClient([])).model == "qwen3.5:9b"
+    assert OllamaLLM(client=StubClient([])).model == "gemma4:12b"
     monkeypatch.setenv("OLLAMA_MODEL", "other")
     assert OllamaLLM(client=StubClient([])).model == "other"
 

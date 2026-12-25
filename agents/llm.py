@@ -6,7 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 T = TypeVar("T", bound=BaseModel)
 
-DEFAULT_MODEL = "qwen3.5:9b"
+DEFAULT_MODEL = "gemma4:12b"   # 학습하지 않은 Gemma. 상품 고르기만 학습한 모델(RECOMMEND_MODEL)이 한다
 NUM_CTX = 16384   # Ollama 기본 4096은 상품 10개 프롬프트를 자른다
 NUM_PREDICT = 4096   # 같은 말을 되풀이하는 답이 밤새 도는 채점을 멈추지 않게 한다
 
