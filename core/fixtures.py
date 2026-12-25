@@ -2,7 +2,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from core.models import Customer, Product
+from core.models import Customer, Product, Term
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -22,6 +22,10 @@ def load_customers(path: Path | None = None) -> list[Customer]:
         days = d.pop("diagnosed_days_ago", None)
         customers.append(Customer(**d, diagnosed_on=None if days is None else date.today() - timedelta(days=days)))
     return customers
+
+
+def load_terms() -> list[Term]:
+    return [Term(**d) for d in _read(FIXTURES_DIR / "terms.json")]
 
 
 def get_customer(customer_id: str) -> Customer:

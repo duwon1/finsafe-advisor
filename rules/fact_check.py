@@ -168,8 +168,12 @@ FACT_CHECK_BASIS = "금융소비자보호법 제19조 제3항"
 _HANJA_RE = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
+def hanja_in(text: str) -> bool:
+    return bool(_HANJA_RE.search(text))
+
+
 def has_hanja(text: str, product: Product) -> bool:
-    return bool(_HANJA_RE.search(text.replace(product.product_name, "")))
+    return hanja_in(text.replace(product.product_name, ""))
 
 
 class ClaimCheck(BaseModel):

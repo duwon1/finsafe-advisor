@@ -1,0 +1,137 @@
+"""추천한 상품을 견주고 물음에 답하기(agents/explain.py). 근거가 상품 정보나 낱말 풀이에 있는 문장만 내보낸다."""
+import pytest
+
+from agents.explain import ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in
+from agents.llm import FakeLLM
+from core.models import Term
+
+RISE = "금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다"
+WHOLE = f"원금이 보장되지 않으며, {RISE}."
+DURATION = Term(word="듀레이션", meaning="채권에 투자한 돈을 돌려받는 데 걸리는 평균 기간. 길수록 금리가 바뀔 때 채권 값이 크게 움직인다.", source="우체국 금융용어사전, 직접 고침")
+ORDER = "1번이 2번보다 더 위험해요."
+
+
+@pytest.fixture
+def pair(product_by_id):
+    return [product_by_id["F-003"], product_by_id["F-002"]]   # 5등급, 6등급
+
+
+@pytest.fixture
+def hard(pair):
+    """어려운 낱말이 글에 든 상품."""
+    return [pair[0].model_copy(update={"description": pair[0].description + " 듀레이션은 3년 안팎이다."}), pair[1]]
+
+
+def said(text, quote, number=1):
+    return {"product_number": number, "text": text, "quote": quote}
+
+
+def ask(pair, *sentences, where="상품 정보", talk=(), terms=(DURATION,), question="2번 자세히 알려 주세요"):
+    llm = FakeLLM([{"where": where, "sentences": list(sentences)}])
+    return answer(question, pair, ORDER, list(talk), list(terms), llm), llm
+
+
+# ---- 답하기 ----
+
+def test_a_sentence_goes_out_with_the_whole_sentence_it_came_from(pair):
+    got, _ = ask(pair, said("금리가 오르면 손해를 볼 수 있어요.", RISE, 2))
+    assert (got.where, got.dropped) == ("상품 정보", 0)
+    [line] = got.lines
+    assert (line.text, line.source.label, line.source.text) == ("금리가 오르면 손해를 볼 수 있어요.", "2번 상품 설명", WHOLE)
+
+
+@pytest.mark.parametrize("text, quote", [
+    ("수익이 잘 나요.", "수익률이 업계에서 가장 높다"),               # 지어낸 근거
+    ("총보수는 연 0.9%예요.", "총보수는 연 0.22%이며"),               # 상품 정보에 없는 숫자
+    ("金利가 오르면 손해를 볼 수 있어요.", RISE),                      # 한자
+    ("", RISE),
+])
+def test_a_sentence_without_real_ground_is_left_out(pair, text, quote):
+    got, _ = ask(pair, said(text, quote, 2), said("환매수수료는 없어요.", "환매수수료는 없다. 최소 가입 금액은", 2))
+    assert [line.text for line in got.lines] == ["환매수수료는 없어요."] and got.dropped == 1
+
+
+def test_the_ground_must_be_in_the_product_it_talks_about(pair):
+    got, _ = ask(pair, said("환매수수료가 없어요.", "총보수는 연 0.22%이며 환매수수료는 없다", 1))   # 2번의 글이다
+    assert got.lines == [] and got.dropped == 1
+
+
+def test_product_numbers_are_not_taken_for_facts(pair):
+    """"1번"의 1은 상품 정보의 숫자가 아니라 상품을 가리키는 번호다. 견준 상품의 위험등급도 말할 수 있다."""
+    line = "위험등급: 5등급 (1등급이 가장 위험, 6등급이 가장 안전)"
+    got, _ = ask(pair, said("1번은 5등급이고 2번은 6등급이라 1번이 더 위험해요.", line, 1))
+    assert got.dropped == 0 and (got.lines[0].source.label, got.lines[0].source.text) == ("1번 상품 정보", line)
+
+
+def test_a_word_is_explained_from_the_word_list(hard):
+    got, _ = ask(hard, said("돈을 돌려받는 데 걸리는 평균 기간이에요.", "돌려받는 데 걸리는 평균 기간", None), where="낱말 풀이", question="듀레이션이 뭐예요?")
+    [line] = got.lines
+    assert line.source.label == "낱말 풀이: 듀레이션 (우체국 금융용어사전, 직접 고침)" and line.source.text == DURATION.meaning
+
+
+def test_a_word_that_is_not_in_the_products_cannot_be_a_ground(pair):
+    got, _ = ask(pair, said("평균 기간이에요.", "돌려받는 데 걸리는 평균 기간", None), where="낱말 풀이")
+    assert got.lines == [] and got.dropped == 1
+
+
+@pytest.mark.parametrize("where", ["추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"])
+def test_other_answers_carry_no_sentences_of_the_model(pair, where):
+    got, _ = ask(pair, said("제 생각에는 좋아요.", RISE, 2), where=where)
+    assert (got.where, got.lines, got.dropped) == (where, [], 0)
+
+
+def test_an_answer_that_cannot_be_read(pair):
+    assert answer("수수료는요?", pair, ORDER, [], [], FakeLLM(["not json"])).where == "못 읽음"
+
+
+def test_with_one_product_the_number_may_be_left_out(product_by_id):
+    got, _ = ask([product_by_id["F-002"]], said("금리가 오르면 손해를 볼 수 있어요.", RISE, None))
+    assert got.lines[0].source.label == "상품 설명"   # 상품이 하나면 번호를 붙이지 않는다
+
+
+def test_the_model_is_given_everything_it_may_use(hard):
+    _, llm = ask(hard, talk=[("고객", "노후 자금이에요"), ("AI", "두 상품을 찾았어요.")])
+    [call] = llm.calls
+    assert call["system"] == ANSWER_SYSTEM_PROMPT and "절대 지어내지 마세요" in call["system"]
+    for part in (hard[0].description, hard[1].description, ORDER, DURATION.meaning, "고객: 노후 자금이에요", "AI: 두 상품을 찾았어요.", "2번 자세히 알려 주세요"):
+        assert part in call["user"]
+
+
+def test_a_long_talk_keeps_the_latest_words(pair):
+    talk = [("고객", f"{n:02d}" + "가" * 298) for n in range(20)]
+    _, llm = ask(pair, talk=talk)
+    assert "고객: 19가" in llm.calls[0]["user"] and "고객: 00가" not in llm.calls[0]["user"]
+    assert llm.calls[0]["user"].count("가" * 298) == TALK_LIMIT // 300
+
+
+# ---- 견주기 ----
+
+def pairs(*items):
+    return {"products": [{"product_number": n, "invests": {"text": a, "quote": b}, "loses": {"text": c, "quote": d}} for n, (a, b, c, d) in enumerate(items, 1)]}
+
+
+def test_each_product_says_what_it_buys_and_when_it_loses(pair):
+    llm = FakeLLM([pairs(("국고채와 특수채에 투자해요.", "국고채와 특수채에 투자한다", "금리가 오를 때 손해가 커질 수 있어요.", "금리 상승기에는 단기채권 펀드보다 손실 폭이 클 수 있다"),
+                         ("짧은 국채에 투자해요.", "잔존 만기 1년 이내의 국채와 통안채에 투자한다", "금리가 오르면 손해를 볼 수 있어요.", RISE))])
+    got = compare(pair, llm)
+    assert [line.text for line in got.lines["F-003"]] == ["국고채와 특수채에 투자해요.", "금리가 오를 때 손해가 커질 수 있어요."]
+    assert got.lines["F-002"][1].source.text == WHOLE and got.lines["F-002"][1].source.label == "상품 설명" and got.dropped == 0
+    assert llm.calls[0]["system"] == COMPARE_SYSTEM_PROMPT and pair[1].description in llm.calls[0]["user"]
+
+
+def test_what_is_not_written_is_left_empty_and_what_is_made_up_is_left_out(pair):
+    got = compare(pair, FakeLLM([pairs(("국채에 투자해요.", "국고채와 특수채에 투자한다", "", ""), ("안전해요.", "지어낸 구절이라 설명에 없다", "금리가 오르면 손해를 볼 수 있어요.", RISE))]))
+    assert [len(got.lines[p.product_id]) for p in pair] == [1, 1] and got.dropped == 1   # 빈 칸은 뺀 문장으로 세지 않는다
+
+
+def test_products_are_shown_even_if_the_comparison_cannot_be_read(pair):
+    got = compare(pair, FakeLLM(["not json"]))
+    assert got.lines == {"F-003": [], "F-002": []} and got.dropped == 0
+
+
+# ---- 낱말 풀이 ----
+
+def test_only_words_written_in_the_products_are_given(pair):
+    other = Term(word="환헤지", meaning="m", source="직접 씀")
+    spaced = Term(word="환매 수수료", meaning="m", source="직접 씀")
+    assert terms_in(pair, [DURATION, other, spaced]) == [spaced]   # 띄어쓰기는 보지 않는다

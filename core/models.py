@@ -24,6 +24,13 @@ class Product(BaseModel):
     description: str
 
 
+class Term(BaseModel):
+    """고객에게 쉽게 풀어 줄 낱말."""
+    word: str
+    meaning: str
+    source: Literal["우체국 금융용어사전", "우체국 금융용어사전, 직접 고침", "직접 씀"]
+
+
 class DemoQuestion(BaseModel):
     scenario: str
     question: str
