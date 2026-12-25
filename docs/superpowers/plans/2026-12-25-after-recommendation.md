@@ -1,5 +1,9 @@
 # 추천한 뒤의 상담 구현 계획
 
+| 버전 | 날짜 | 상태 | 바뀐 점 |
+| --- | --- | --- | --- |
+| v1.0 | 2026-12-25 | 사용 중 | 첫 판. 만들면서 달라진 것은 설계 문서 13장에 있다 |
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 추천한 상품을 견주어 보여 주고, 앞 대화를 이어 상품 정보 안에서만 답하고, 정하기 전에 이해를 확인하고, 상담을 요약한다. 같은 계정을 쓰는 다른 사람에게 앞사람의 상담이 보이는 문제도 고친다.

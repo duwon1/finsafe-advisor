@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>FinSafe Advisor</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 추천하기 전에 한 번 더 확인하는 AI 챗봇">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>FinSafe Advisor</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 손해를 볼 수 있는 경우를 먼저 알려 주는 AI 챗봇">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
@@ -9,8 +9,8 @@
 <header class="top"><a class="brand" href="/">FinSafe Advisor</a><a class="line" href="/login">로그인</a></header>
 <main>
   <section class="scene in" data-pose="hero"><div class="up">
-    <h1 class="big">추천하기 전에<br>한 번 더 확인하는 AI</h1>
-    <p class="sub">투자성향에 맞는 금융상품을 찾아 드려요. AI가 쓴 추천 이유는 상품 설명과 맞는지 확인한 뒤에 보여 드려요.</p>
+    <h1 class="big">수익보다<br>손해를 먼저 말하는 AI</h1>
+    <p class="sub">투자성향에 맞는 금융상품을 찾아 드려요. 상품 설명에 있는 것만 말하고, 정하시기 전에 손해 볼 수 있는 경우를 아시는지 여쭤봐요.</p>
     <div class="acts"><a class="solid" href="/login">상담 시작하기</a></div>
   </div></section>
   <section class="scene" data-pose="ask"><div class="up">
@@ -19,25 +19,25 @@
     <p class="sub">이렇게 말하면 AI가 맡길 기간처럼 빠진 조건을 물어봐요. 투자성향보다 위험한 상품은 미리 걸러 내요.</p>
   </div></section>
   <section class="scene" data-pose="out"><div class="up">
-    <p class="label">AI가 처음 쓴 문장</p>
-    <p class="big"><span class="lie">원금을 잃을 걱정 없이</span><br><span class="lie">맡기셔도 돼요.</span></p>
-    <p class="sub">AI가 상품 설명을 다시 읽고 틀린 문장을 찾았어요. 이 문장은 답변에서 빠지고 확인 과정에만 남아요.</p>
+    <p class="label">적혀 있지 않은 것을 물으면</p>
+    <p class="big">상품 정보에<br>없어요</p>
+    <p class="sub">비슷한 말로 둘러대지 않고 없다고 말해요. 물어보신 것은 판매사에 물어볼 질문으로 적어 드려요.</p>
   </div></section>
   <section class="scene" data-pose="lit"><div class="up">
-    <p class="label">고객이 보는 문장</p>
-    <q class="big">투자원금의 손실이<br>발생할 수 있다</q>
-    <p class="sub">새로 지어내지 않고, 상품 설명에 있는 문장을 그대로 보여 드려요.</p>
+    <p class="label">상품을 고르시면</p>
+    <p class="big">어떤 때 손해를<br>볼 수 있을까요?</p>
+    <p class="sub">정하시기 전에 하나만 여쭤봐요. 모르셔도 괜찮아요. 상품 설명에 적힌 문장을 보여 드리고 다시 알려 드려요.</p>
   </div></section>
   <section class="scene how" data-pose="how">
     <div><h2>이렇게 골라서 추천해요</h2>
       <ol class="rows">
         <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI의 판단에 맡기지 않고 정해진 규칙으로 걸러요. 안정형이라면 위험등급이 있는 상품 중에서는 위험이 가장 낮은 6등급만 남아요.</span></li>
-        <li><b>AI가 쓴 답을 한 번 더 확인해요</b><span>상품 설명과 다르거나 부풀린 문장은 설명에 있는 문장으로 바꾸거나 빼요. 확인도 AI가 하기 때문에 놓칠 때가 있어요.</span></li>
-        <li><b>근거도 같이 보여 드려요</b><span>추천 이유마다 근거가 된 상품 설명을 붙여요. 어떤 문장을 고쳤는지도 볼 수 있어요.</span></li>
+        <li><b>상품 설명에 있는 것만 말해요</b><span>AI가 쓴 문장마다 근거가 상품 설명에 있는지 찾아보고, 없으면 그 문장은 빼요. AI가 뜻을 잘못 옮길 때도 있어서 근거가 된 문장도 같이 보여 드려요.</span></li>
+        <li><b>상담 내용을 한 장으로 정리해요</b><span>고르신 상품, 꼭 알아 두실 점, 판매사에 물어볼 것을 모아 드려요. 지난 상담에서 다시 볼 수 있어요.</span></li>
       </ol></div>
     <div><h2>이런 일은 하지 않아요</h2>
       <ol class="rows">
-        <li><b>가입과 결제</b><span>상품을 추천하고, 고르신 상품을 기록하는 데까지만 해요.</span></li>
+        <li><b>가입과 결제</b><span>상품을 추천하고, 상담 내용을 정리해 드리는 데까지만 해요.</span></li>
         <li><b>투자성향 진단</b><span>이미 받으신 진단 결과를 사용해요. 결과가 없으면 먼저 진단을 받으셔야 해요.</span></li>
       </ol></div>
     <div class="end"><p>포트폴리오로 만든 서비스예요. 여기 나오는 상품은 실제로 판매하는 상품이 아니에요.</p><a class="solid" href="/login">상담 시작하기</a></div>

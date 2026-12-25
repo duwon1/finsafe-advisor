@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 812" role="img" font-family="'Pretendard Variable', 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif">
 <title>메인에서 상담 기록까지, 고객이 지나는 다섯 화면</title>
-<desc>메인, 로그인, 투자성향 확인, 챗봇, 선택 기록 순서로 이어진다. 투자성향이 없거나 기한이 지났거나 바뀌었으면 진단을 안내하고 추천하지 않는다.</desc>
+<desc>메인, 로그인, 투자성향 확인, 챗봇, 상담 요약 순서로 이어진다. 투자성향이 없거나 기한이 지났거나 바뀌었으면 진단을 안내하고 추천하지 않는다.</desc>
 <rect width="480" height="812" fill="#ffffff"/>
 <rect x="16" y="12" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
 <text x="32" y="38" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">1. 메인 페이지</text>
@@ -36,9 +36,9 @@
 <text x="32" y="573" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">궁금한 것을 더 묻는다</text>
 <path d="M164 585 V622" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M159 621 H169 L164 629 z" fill="#5b6470"/><text x="176" y="611.0" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">이 상품으로 할게요</text>
 <rect x="16" y="629" width="296" height="82" rx="8" fill="#f5f6f9" stroke="#d5d9e0" stroke-width="1.25"/>
-<text x="32" y="655" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">5. 선택 기록</text>
-<text x="32" y="678" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">고른 상품과 추천한 까닭을 남긴다</text>
-<text x="32" y="699" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">“가입은 하지 않아요” 안내</text>
+<text x="32" y="655" font-size="16" fill="#16181d" font-weight="700" text-anchor="start">5. 상담 요약</text>
+<text x="32" y="678" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">고른 상품과 물어볼 것을 정리한다</text>
+<text x="32" y="699" font-size="13" fill="#5b6470" font-weight="400" text-anchor="start">“가입은 하지 않았어요” 안내</text>
 <path d="M312 670 H416 V534 H319" stroke="#5b6470" stroke-width="1.5" fill="none"/><path d="M320 529 V539 L312 534 z" fill="#5b6470"/>
 <text x="406" y="606" font-size="13" fill="#5b6470" font-weight="400" text-anchor="end">더 묻거나</text>
 <text x="406" y="624" font-size="13" fill="#5b6470" font-weight="400" text-anchor="end">새로 상담</text>
