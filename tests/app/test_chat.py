@@ -329,6 +329,7 @@ def test_the_talk_of_the_design_from_start_to_end(make, tmp_path):
     assert last.text == f"맞아요. {WHEN} 손해를 볼 수 있어요. 상담 내용을 정리했어요. 가입은 하지 않았어요."
     assert [s.text for s in last.sources] == [WHOLE_RISE]
     assert (last.summary.name, last.summary.grade, last.summary.understood, last.summary.to_ask) == (BOND, "위험 6등급", "확인함", ["세금은요?"])
+    assert last.summary.note == "손해를 볼 수 있는 경우를 알고 고르셨어요."
     [saved] = tmp_path.glob("*.json")
     entries = [(e["step"], e["result"]) for e in json.loads(saved.read_text(encoding="utf-8"))["entries"]]
     assert entries[-3:] == [("이해 확인", "확인함"), ("고객 선택", BOND), ("고객 승인", "승인")]
@@ -351,18 +352,19 @@ def test_a_second_wrong_answer_does_not_stop_the_customer(make):
     chat.choose("F-002")
     chat.say(q.UNSURE)
     last = chat.say(q.NO_LOSS)[-1]
+    assert last.summary.note == "손해를 볼 수 있는 경우를 아직 확인하지 못했어요. 판매사에서 설명을 다시 들으세요."
     assert last.summary.understood == "확인 못 함" and last.text == f"{WHEN} 손해를 볼 수 있어요. 상담 내용을 정리했어요. 가입은 하지 않았어요."
 
 
 def test_a_spoken_answer_is_read_by_the_model(make):
-    chat = recommended(make, guide=[{"choice": 1}])
+    chat = recommended(make, [turn("상품 질문")], guide=[{"choice": "가"}])
     chat.choose("F-002")
     assert chat.say("이자율이 뛰면 손해겠죠")[-1].summary.understood == "확인함"
     assert chat.explain_llm.calls[-1]["system"] == CHOICE_SYSTEM_PROMPT
 
 
 def test_a_question_in_the_middle_is_answered_and_then_asked_again(make):
-    chat = recommended(make, [turn("상품 질문", 2)], guide=[{"choice": 0}, told((2, "환매수수료는 없어요.", "총보수는 연 0.22%이며 환매수수료는 없다"))])
+    chat = recommended(make, [turn("상품 질문", 2)], guide=[{"choice": "없음"}, told((2, "환매수수료는 없어요.", "총보수는 연 0.22%이며 환매수수료는 없다"))])
     chat.choose("F-002")
     answer, again = chat.say("수수료는 있어요?")
     assert answer.text == "환매수수료는 없어요." and again.options and q.ASK_WHEN in again.text
@@ -371,29 +373,79 @@ def test_a_question_in_the_middle_is_answered_and_then_asked_again(make):
 
 
 def test_changing_to_another_product_starts_over(make):
-    chat = recommended(make, [turn("고름", 1)], guide=[{"choice": 0}])
+    chat = recommended(make, [turn("고름", 1)])
     chat.choose("F-002")
     [asked] = chat.say("아니다 1번으로 할게요")
     assert asked.text.endswith(q.ASK_PRINCIPAL) and chat.say(q.NOT_KEPT)[-1].summary.product_id == "F-001"
 
 
+def test_pressing_a_protected_product_drops_the_question_of_the_other(make):
+    """검토에서 찾음: 앞서 버린 상품의 질문이 남아, 요약을 받은 뒤에도 보기를 고르라고 했다."""
+    chat = make([turn("원하는 것"), FULL, turn("그 밖")], [["F-001", "D-1"]], [NONE])
+    chat.add_product(DEPOSIT)
+    chat.say(WISH)
+    chat.choose("F-001")
+    assert chat.choose("D-1")[-1].summary.product_id == "D-1" and chat.quiz is None
+    assert chat.say("고마워요")[-1].text == c.GUIDE
+
+
+def test_a_product_number_is_not_taken_for_an_option_number(make):
+    """검토에서 찾음: 1번을 묻는 중에 "2번으로 할게요"라고 하면 두 번째 보기로 읽힐 수 있었다."""
+    chat = recommended(make, [turn("고름", 2)], guide=[{"choice": "나"}])
+    chat.choose("F-001")
+    [asked] = chat.say("2번으로 할게요")
+    assert asked.options and asked.summary is None and chat.quiz.product_id == "F-002"
+    assert len(chat.explain_llm.responses) == 1   # 다른 상품을 고른 말이면 보기인지 묻지도 않는다
+
+
 def test_a_new_wish_leaves_the_question(make):
-    chat = recommended(make, [turn("원하는 것"), FULL], [["F-001"]], [NONE], [{"choice": 0}])
+    chat = recommended(make, [turn("원하는 것"), FULL], [["F-001"]], [NONE], [{"choice": "없음"}])
     chat.choose("F-002")
     assert chat.say("다른 상품으로 다시 찾아 주세요")[-1].cards and chat.suggestions() != []
 
 
 def test_no_thanks_leaves_the_question(make):
-    chat = recommended(make, [turn("싫어요"), conditions()], guide=[{"choice": 0}])
+    chat = recommended(make, [turn("싫어요"), conditions()], guide=[{"choice": "없음"}])
     chat.choose("F-002")
     assert chat.say("그만할래요")[-1].text == c.NO_THANKS and chat.quiz is None
 
 
 def test_words_that_answer_nothing_bring_the_options_back(make):
-    chat = recommended(make, [turn("그 밖")], guide=[{"choice": 0}])
+    chat = recommended(make, [turn("그 밖")], guide=[{"choice": "없음"}])
     chat.choose("F-002")
     [again] = chat.say("안녕하세요")
     assert again.text == f"{c.PICK_ONE} {q.ASK_WHEN}" and again.options == [WHEN, q.NO_LOSS, q.UNSURE] and chat.quiz.tries == 0
+
+
+def test_the_summary_says_only_what_was_really_asked(make):
+    """원금이 보장되는지만 물었으면, 언제 손해를 보는지 안다고 적지 않는다."""
+    chat = recommended(make)
+    chat.choose("F-001")
+    assert chat.say(q.NOT_KEPT)[-1].summary.note == "원금을 잃을 수 있다는 것을 알고 고르셨어요."
+
+
+def test_what_is_asked_after_the_summary_is_added_to_it(make):
+    """검토에서 찾음: 요약이 나온 뒤에는 "적어 둘게요"라고만 하고 어디에도 나오지 않았다."""
+    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="없음")] * 2)
+    chat.choose("F-002")
+    chat.say(WHEN)
+    [answer] = chat.say("세금은 얼마예요?")
+    assert answer.text == c.NOT_WRITTEN and answer.summary.product_id == "F-002" and answer.summary.to_ask == ["세금은 얼마예요?"]
+    chat.choose("F-001")   # 마음이 바뀌어 다른 상품을 묻는 중에는 앞의 요약을 다시 내놓지 않는다
+    chat.explain_llm.responses.insert(0, {"choice": "없음"})
+    assert chat.say("가입은 어디서 해요?")[0].summary is None
+
+
+def test_a_question_for_the_seller_says_which_product(make):
+    chat = recommended(make, [turn("상품 질문", 1)], guide=[told(where="없음")])
+    chat.say("1번 세금은 얼마예요?")
+    assert chat.to_ask == [f"1번 세금은 얼마예요? ({MMF})"]
+
+
+def test_what_the_cards_said_is_part_of_the_talk(make):
+    chat = recommended(make, [turn("상품 질문")], guide=[told(where="답할 수 없음")])
+    chat.say("아까 손해 얘기 다시요")
+    assert "AI: 두 상품을 찾았어요. 위험등급은 같아요. 어느 쪽이 궁금하세요? 1번: 손해를 볼 수 있어요. 2번: 손해를 볼 수 있어요." in chat.explain_llm.calls[-1]["user"]
 
 
 def test_a_protected_product_is_not_quizzed(make):

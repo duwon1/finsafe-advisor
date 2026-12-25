@@ -1,4 +1,6 @@
 """정하기 전의 이해 확인에서 뜻을 읽는 일. 질문을 고르고 맞았는지 보는 것은 app/quiz.py와 app/chat.py가 한다."""
+from typing import Literal
+
 from pydantic import BaseModel
 
 from agents.llm import LLM, LLMOutputError
@@ -14,9 +16,10 @@ MOMENT_SYSTEM_PROMPT = (
 )
 
 CHOICE_SYSTEM_PROMPT = (
-    "당신은 고객의 답이 보기 가운데 몇 번인지 가리는 도구입니다.\n"
-    "- choice: 고객의 말과 뜻이 같은 보기의 번호를 쓰세요. 모르겠다는 말은 모르겠다는 보기를 고른 것입니다. "
-    "상품에 대해 묻는 말, 다른 상품으로 바꾸거나 다시 찾아 달라는 말, 그만두겠다는 말처럼 물은 것에 대한 답이 아니면 0을 쓰세요.\n"
+    "당신은 고객의 답이 보기 가운데 어느 것인지 가리는 도구입니다.\n"
+    "- choice: 고객의 말과 뜻이 같은 보기의 글자(가, 나, 다)를 쓰세요. 모르겠다는 말은 모르겠다는 보기를 고른 것입니다. "
+    "상품에 대해 묻는 말, 상품을 고르거나 바꾸는 말, 다시 찾아 달라는 말, 그만두겠다는 말처럼 물은 것에 대한 답이 아니면 \"없음\"을 쓰세요. "
+    "\"1번\", \"2번\"은 상품의 번호이지 보기가 아닙니다.\n"
     "고객의 답이 맞는지 틀리는지는 말하지 마세요.\n"
     "JSON으로만 답하세요."
 )
@@ -26,8 +29,11 @@ class _Moment(BaseModel):
     when: str
 
 
+LETTERS = "가나다"
+
+
 class _Choice(BaseModel):
-    choice: int
+    choice: Literal["가", "나", "다", "없음"]
 
 
 def loss_moment(loss: str, llm: LLM) -> str | None:
@@ -42,9 +48,9 @@ def loss_moment(loss: str, llm: LLM) -> str | None:
 
 def read_choice(text: str, question: str, options: list[str], llm: LLM) -> int | None:
     """고른 보기의 자리(0부터). 보기를 고른 말이 아니면 None."""
-    prompt = "\n".join([f"물은 것: {question}", "보기:", *(f"{n}. {option}" for n, option in enumerate(options, 1)), f"고객의 말: {text}"])
+    prompt = "\n".join([f"물은 것: {question}", "보기:", *(f"{letter}. {option}" for letter, option in zip(LETTERS, options)), f"고객의 말: {text}"])
     try:
         choice = llm.chat_json(CHOICE_SYSTEM_PROMPT, prompt, _Choice).choice
     except LLMOutputError:
         return None
-    return choice - 1 if 1 <= choice <= len(options) else None
+    return None if choice == "없음" else LETTERS.index(choice)

@@ -46,15 +46,17 @@ ANSWER_SYSTEM_PROMPT = (
     "- 답할 수 없음: 앞으로 오를지 내릴지, 어느 것을 사야 하는지, 금융의 원리나 시장 이야기처럼 상품 정보로 답할 것이 아니다.\n"
     "- 어느 상품인지 모름: 대화를 다시 읽어도 어느 상품을 묻는지 정말로 알 수 없다. 추천한 상품 모두에 대해 답할 수 있으면 고르지 마세요.\n"
     "where가 상품 정보나 낱말 풀이면 sentences에 답을 쓰고, 나머지면 sentences를 빈 목록으로 두세요.\n"
+    "- 한 문장에는 상품 하나만 말하세요. 두 상품이 같아도 상품마다 한 문장씩 쓰세요. 어느 상품이 더 위험하거나 안전한지는 [위험등급 비교]를 보고 말하세요.\n"
     "- 자세히 알려 달라고 하면 4~7문장으로 쓰고, 손해를 볼 수 있는 경우를 가장 먼저 쓰세요. 다른 물음에는 한두 문장으로만 답하세요.\n"
     "- " + SENTENCE_RULES +
     "- 상품을 가리킬 때는 \"1번\"처럼 번호로 쓰세요. 어려운 낱말은 낱말 풀이를 보고 풀어 쓰세요.\n"
     "- product_number: 그 문장이 말하는 상품의 번호. 낱말 풀이를 근거로 쓴 문장이면 null\n"
-    "- quote: 그 문장의 근거가 되는 구절을 상품 정보나 낱말 풀이에서 글자 그대로 베낀 것. 위험등급이나 총보수처럼 칸에 적힌 것이면 그 줄을 통째로 베끼세요.\n"
+    "- quote: 그 문장의 근거가 되는 구절을 상품 정보나 낱말 풀이에서 글자 그대로 베낀 것. 위험등급이나 총보수처럼 칸에 적힌 것이면 그 줄을 통째로, 어느 상품이 더 위험한지 말한 문장이면 [위험등급 비교]의 문장을 통째로 베끼세요.\n"
     "JSON으로만 답하세요."
 )
 
-_NUMBERED = re.compile(r"(?<!\d)[1-4]번")   # 상품을 가리키는 번호. 상품 정보의 숫자가 아니다
+# 상품을 가리키는 번호("1번은", "2번보다", "1번 상품"). 상품 정보의 숫자가 아니다. "한 달에 2번"처럼 횟수를 말한 것은 숫자로 센다
+_NAMED = re.compile(r"(?<!\d)(\d{1,2})번(?=은|이(?!나|상)|과|와|도|의|을|보다| 상품)")
 
 Where = Literal["상품 정보", "낱말 풀이", "추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"]
 
@@ -111,17 +113,33 @@ def _shelf(products: list[Product]) -> str:
     return "\n\n".join(f"{n}번 상품\n{product_card(p)}" for n, p in enumerate(products, 1))
 
 
-def _from_product(said: _Pair, product: Product, grades: set[str]) -> Source | None:
-    text = source_of(said.quote, product)
-    if text is None or check_claim(_NUMBERED.sub("", said.text), [said.quote], product, grades, need_quote=False).problem:
+def _grades(said: _Pair, products: list[Product]) -> set[str] | None:
+    """문장이 번호로 가리킨 상품들의 위험등급. 보여 주지 않은 번호를 말했으면 None."""
+    named = {int(n) for n in _NAMED.findall(said.text)}
+    if not named <= set(range(1, len(products) + 1)):
+        return None
+    return {str(products[n - 1].risk_grade) for n in named if products[n - 1].risk_grade is not None}
+
+
+def _from_product(said: _Pair, product: Product, products: list[Product]) -> Source | None:
+    text, grades = source_of(said.quote, product), _grades(said, products)
+    if text is None or grades is None or check_claim(_NAMED.sub("", said.text), [said.quote], product, grades, need_quote=False).problem:
         return None
     return Source(label="상품 설명" if quote_to_show(said.quote, product.description) else "상품 정보", text=text)
+
+
+def _from_order(said: _Pair, order: str, products: list[Product]) -> Source | None:
+    """어느 상품이 더 위험한지는 코드가 등급을 견줘 만든 말이라 그대로 근거가 된다."""
+    same, grades = "".join(said.quote.split()).rstrip(".") == "".join(order.split()).rstrip("."), _grades(said, products)
+    if not order or not same or grades is None or hanja_in(said.text) or not set(extract_numbers(_NAMED.sub("", said.text))) <= grades:
+        return None
+    return Source(label="위험등급 비교", text=order)
 
 
 def _from_terms(said: _Pair, terms: list[Term]) -> Source | None:
     for term in terms:
         known = set(extract_numbers(term.meaning))
-        if quote_to_show(said.quote, term.meaning) and set(extract_numbers(_NUMBERED.sub("", said.text))) <= known and not hanja_in(said.text):
+        if quote_to_show(said.quote, term.meaning) and set(extract_numbers(_NAMED.sub("", said.text))) <= known and not hanja_in(said.text):
             return Source(label=f"낱말 풀이: {term.word} ({term.source})", text=term.meaning)
     return None
 
@@ -134,12 +152,14 @@ def compare(products: list[Product], llm: LLM) -> Compared:
         told = llm.chat_json(COMPARE_SYSTEM_PROMPT, f"[상품 정보]\n{_shelf(products)}", schema).products
     except LLMOutputError:
         return Compared(lines=lines, dropped=0)
-    dropped, grades = 0, _grades(products)
-    for product, one in zip(products, told):
+    dropped, numbers = 0, [one.product_number for one in told]
+    for one in told:   # 답한 순서가 아니라 답에 적힌 번호를 따른다. 없는 번호나 겹친 번호는 어느 상품의 말인지 알 수 없어 버린다
+        known = 1 <= one.product_number <= len(products) and numbers.count(one.product_number) == 1
         for said in (one.invests, one.loses):
             if not said.text.strip():
                 continue
-            source = _from_product(said, product, grades)
+            product = products[one.product_number - 1] if known else None
+            source = _from_product(said, product, products) if product else None
             if source:
                 lines[product.product_id].append(Line(text=said.text.strip(), source=source))
             else:
@@ -162,20 +182,16 @@ def answer(question: str, products: list[Product], order: str, talk: list[tuple[
         return Answer(where="못 읽음")
     if told.where not in ("상품 정보", "낱말 풀이"):
         return Answer(where=told.where)
-    lines, grades = [], _grades(products)
+    lines = []
     for said in told.sentences:
         number = said.product_number or (1 if len(products) == 1 else 0)
-        source = _from_product(said, products[number - 1], grades) if 1 <= number <= len(products) else None
+        source = _from_product(said, products[number - 1], products) if 1 <= number <= len(products) else None
         if source and len(products) > 1:
             source.label = f"{number}번 {source.label}"
-        source = source or _from_terms(said, given)
+        source = source or _from_order(said, order, products) or _from_terms(said, given)
         if source and said.text.strip():
             lines.append(Line(text=said.text.strip(), source=source))
     return Answer(where=told.where, lines=lines, dropped=len(told.sentences) - len(lines))
-
-
-def _grades(products: list[Product]) -> set[str]:
-    return {str(p.risk_grade) for p in products if p.risk_grade is not None}
 
 
 def _latest(talk: list[tuple[str, str]]) -> list[str]:

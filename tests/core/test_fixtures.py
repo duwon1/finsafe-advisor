@@ -38,4 +38,5 @@ def test_terms_are_easy_to_read_and_say_where_they_came_from():
     assert own <= {word for word, t in terms.items() if t.source == "직접 씀"}
     assert "평균 기간" in terms["듀레이션"].meaning and terms["듀레이션"].source.endswith("직접 고침")   # 사전에는 다른 낱말의 풀이가 적혀 있다
     assert "1억 원" in terms["예금자보호"].meaning   # 사전에는 옛 한도(5천만 원)가 적혀 있다
+    assert "40%" in terms["재간접"].meaning   # 사전에는 옛 기준(50%)이 적혀 있다
     assert all(10 <= len(t.meaning) <= 150 for t in terms.values())

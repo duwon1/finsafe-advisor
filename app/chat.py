@@ -1,7 +1,8 @@
 """고객과 주고받는 상담 대화의 상태와 규칙. 화면(app/static)은 이것을 그리기만 한다.
 
 추천하기까지는 docs/specs/2026-12-23-self-judging-chat-design.md, 추천한 뒤는 docs/specs/2026-12-24-after-recommendation-design.md를 따른다.
-AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
+AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
+대신 원문을 함께 보여 준다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
 import os
 from collections.abc import Callable, Iterator
@@ -122,6 +123,7 @@ class Chat:
         self.cautions: dict[str, Cautions] = {}   # 상품마다 찾아 둔 주의할 점. 상품 설명만 보고 정해져 다시 찾지 않는다
         self.quiz: Quiz | None = None      # 답을 기다리는 이해 확인 질문
         self.to_ask: list[str] = []        # 상품 정보에 없어서 판매사에 물어볼 것
+        self.summary: Summary | None = None   # 마지막으로 보여 준 상담 요약
         self.offered: list[Card] = []      # 요구에 맞지 않아, 보여 줄지 먼저 물은 추천
         self.result: ConsultResult | None = None
         self.log: DecisionLog | None = None
@@ -204,16 +206,19 @@ class Chat:
         self.messages.append(Message(role="고객", text=text))
         if self.customer.risk_type is None:
             return self._recommend(text, Conditions(), on_step)
-        if self.quiz:
-            choice = self._chosen_option(text)
-            if choice is not None:
-                return self._mark(choice, on_step)
+        if self.quiz and text in self.quiz.options:   # 버튼을 눌렀다
+            return self._mark(text, on_step)
         turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
-        if self.quiz:   # 보기를 고른 말이 아니다. 틀린 것으로 세지 않고 그 말을 들어준다
+        if self.quiz:
+            asked = [card.product_id for card in self.shown].index(self.quiz.product_id) + 1
+            other = turn.kind == "고름" and turn.product_number not in (None, asked)   # "2번으로 할게요"의 번호를 보기로 읽지 않게 먼저 본다
+            choice = None if other else read_choice(text, self.quiz.question, self.quiz.options, self.explain_llm)
+            if choice is not None:
+                return self._mark(self.quiz.options[choice], on_step)
+            # 보기를 고른 말이 아니다. 틀린 것으로 세지 않고 그 말을 들어준다
             if turn.kind == "상품 질문":
-                return [*self._answer(text, on_step), *self._ask_again()]
-            same = turn.kind == "고름" and self._number(turn) in (None, [c.product_id for c in self.shown].index(self.quiz.product_id) + 1)
-            if same or turn.kind in ("그 밖", "좋아요", "그냥 추천"):
+                return [*self._answer(text, on_step, turn.product_number), *self._ask_again()]
+            if turn.kind in ("그 밖", "좋아요", "그냥 추천") or turn.kind == "고름" and not other:
                 return self._ask_again()
             self.quiz = None
         if self.phase == "보여 줄까요" and turn.kind in ("좋아요", "그냥 추천"):
@@ -229,7 +234,7 @@ class Chat:
             if not self.shown:
                 return self._reply(NOTHING_SHOWN)
             if turn.kind == "상품 질문":
-                return self._answer(text, on_step)
+                return self._answer(text, on_step, turn.product_number)
             number = self._number(turn)
             return self._reply(WHICH_PRODUCT) if number is None else self._choose(self.shown[number - 1], on_step)
         return self._wish(text, turn.kind == "그냥 추천" and bool(self.asked), on_step)   # 묻기도 전에 "하나 추천해 줘"라고 한 것은 그냥 추천이 아니다
@@ -275,7 +280,7 @@ class Chat:
             del self.wishes[-1:]
             return self._reply(result.message)
         self.result, self.log = result, log
-        self.shown, self.offered, self.to_ask, self.phase = [], [], [], "대화"
+        self.shown, self.offered, self.to_ask, self.summary, self.phase = [], [], [], None, "대화"
         if result.status != "추천":
             return self._reply(result.message)
         cards = [self._card(product_id) for product_id in result.picked]
@@ -324,16 +329,21 @@ class Chat:
 
     # ---- 물음에 답하기 ----
 
-    def _answer(self, text: str, on_step) -> list[Message]:
+    def _answer(self, text: str, on_step, number: int | None = None) -> list[Message]:
+        """number는 고객이 말한 상품의 번호다."""
         products = [self._product(card.product_id) for card in self.shown]
-        talk = [(m.role, m.text) for m in self.messages[:-1]]
+        talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in self.messages[:-1]]
         got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
         with self._telling(on_step):
             self.log.add(STEP_ANSWER, got.where, detail={"question": text, "dropped": got.dropped, "lines": [line.model_dump() for line in got.lines],
                                                          **model_name(self.explain_llm)})
         if got.where == "없음":
-            self.to_ask = list(dict.fromkeys([*self.to_ask, text]))
-            return self._reply(NOT_WRITTEN)
+            about = f" ({self.shown[number - 1].name})" if number and len(self.shown) > 1 else ""   # 요약에는 번호가 없다
+            self.to_ask = list(dict.fromkeys([*self.to_ask, text + about]))
+            if self.summary is None or self.quiz:
+                return self._reply(NOT_WRITTEN)
+            self.summary = self.summary.model_copy(update={"to_ask": self.to_ask})   # 이미 준 요약에는 없으므로, 더한 것을 다시 준다
+            return self._reply(NOT_WRITTEN, summary=self.summary)
         if got.where == "추천한 까닭":
             fits = [f"{n}번: {'. '.join(card.fits)}." for n, card in enumerate(self.shown, 1) if card.fits]
             return self._reply(" ".join([*fits, WHY_THESE]))
@@ -346,21 +356,14 @@ class Chat:
     # ---- 이해를 확인하고 정리하기 ----
 
     def _choose(self, card: Card, on_step=None) -> list[Message]:
-        product = self._product(card.product_id)
+        product, self.quiz = self._product(card.product_id), None   # 다른 상품을 두고 묻던 것은 그만둔다
         if product.principal_protected:
-            return self._finish(card, None, on_step)
+            return self._finish(card, on_step)
         self.quiz = make_quiz(product, self.cautions[card.product_id].loss, self.explain_llm)
         return self._reply(f"{BEFORE_CHOOSING} {self.quiz.question}", options=self.quiz.options)
 
     def _ask_again(self) -> list[Message]:
         return self._reply(f"{PICK_ONE} {self.quiz.question}", options=self.quiz.options)
-
-    def _chosen_option(self, text: str) -> str | None:
-        options = self.quiz.options
-        if text in options:   # 버튼을 눌렀다
-            return text
-        n = read_choice(text, self.quiz.question, options, self.explain_llm)
-        return None if n is None else options[n]
 
     def _mark(self, choice: str, on_step) -> list[Message]:
         quiz, right = self.quiz, choice == self.quiz.answer
@@ -372,11 +375,16 @@ class Chat:
             return self._reply(f"{quiz.lesson} {ONCE_MORE} {quiz.question}", sources=[quiz.source], options=self.quiz.options)
         self.quiz = None
         card = next(card for card in self.shown if card.product_id == quiz.product_id)
-        return self._finish(card, "확인함" if right else "확인 못 함", on_step, f"맞아요. {quiz.lesson} " if right else f"{quiz.lesson} ", [quiz.source])
+        return self._finish(card, on_step, quiz, right)
 
-    def _finish(self, card: Card, understood: str | None, on_step, lead: str = "", sources: list[Source] = []) -> list[Message]:
+    def _finish(self, card: Card, on_step, quiz: Quiz | None = None, right: bool = False) -> list[Message]:
+        understood, note, lead, sources = None, None, "", []
+        if quiz:
+            understood, sources = "확인함" if right else "확인 못 함", [quiz.source]
+            note = f"{quiz.topic} 알고 고르셨어요." if right else f"{quiz.topic} 아직 확인하지 못했어요. 판매사에서 설명을 다시 들으세요."
+            lead = f"맞아요. {quiz.lesson} " if right else f"{quiz.lesson} "
         with self._telling(on_step):
             self.log.add(STEP_CHOICE, card.name, detail={"product_id": card.product_id, "understood": understood, "to_ask": self.to_ask})
             self.log.record_approval(True)
-        summary = Summary(product_id=card.product_id, name=card.name, grade=card.grade, cautions=card.cautions, understood=understood, to_ask=self.to_ask)
-        return self._reply(lead + SUMMED, sources=sources, summary=summary)
+        self.summary = Summary(product_id=card.product_id, name=card.name, grade=card.grade, cautions=card.cautions, understood=understood, note=note, to_ask=self.to_ask)
+        return self._reply(lead + SUMMED, sources=sources, summary=self.summary)

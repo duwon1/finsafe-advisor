@@ -28,8 +28,9 @@ def test_an_answer_that_cannot_be_read_is_no_moment():
     assert loss_moment(LOSS, FakeLLM(["not json"])) is None
 
 
-@pytest.mark.parametrize("answer, index", [({"choice": 1}, 0), ({"choice": 3}, 2), ({"choice": 0}, None), ({"choice": 9}, None), ("not json", None)])
+@pytest.mark.parametrize("answer, index", [({"choice": "가"}, 0), ({"choice": "다"}, 2), ({"choice": "없음"}, None), ("not json", None)])
 def test_a_spoken_answer_is_read_as_one_of_the_options(answer, index):
     llm = FakeLLM([answer])
     assert read_choice("이자율이 뛰면요?", "어떤 때 손해를 볼 수 있을까요?", OPTIONS, llm) == index
-    assert "1. 금리가 오를 때" in llm.calls[0]["user"] and "이자율이 뛰면요?" in llm.calls[0]["user"]
+    assert "가. 금리가 오를 때" in llm.calls[0]["user"] and "이자율이 뛰면요?" in llm.calls[0]["user"]
+    assert "상품의 번호" in llm.calls[0]["system"]   # "2번으로 할게요"의 2번은 보기가 아니다

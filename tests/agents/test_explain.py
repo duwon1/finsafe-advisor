@@ -63,6 +63,35 @@ def test_product_numbers_are_not_taken_for_facts(pair):
     assert got.dropped == 0 and (got.lines[0].source.label, got.lines[0].source.text) == ("1번 상품 정보", line)
 
 
+@pytest.mark.parametrize("quote, label, text", [
+    (ORDER, "위험등급 비교", ORDER),
+    ("위험등급: 6등급", "2번 상품 정보", "위험등급: 6등급 (1등급이 가장 위험, 6등급이 가장 안전)"),
+])
+def test_which_is_safer_can_be_answered(pair, quote, label, text):
+    """검토에서 찾음: 화면이 권하는 "둘 중 뭐가 더 안전해요?"의 맞는 답이 빠졌다."""
+    got, _ = ask(pair, said("2번이 1번보다 더 안전해요.", quote, 2))
+    assert got.dropped == 0 and (got.lines[0].source.label, got.lines[0].source.text) == (label, text)
+
+
+def test_half_of_a_field_is_not_a_ground(pair):
+    got, _ = ask(pair, said("원금이 보장돼요.", "원금 보장 여부: 보장", 2))   # "보장 아님"의 앞부분이다
+    assert got.lines == []
+
+
+@pytest.mark.parametrize("text", [
+    "한 달에 1번 환매할 수 있어요.",     # 횟수는 상품 번호가 아니다
+    "3번이 가장 안전해요.",              # 보여 준 상품은 둘뿐이다
+    "1번은 6등급이에요.",                # 6등급은 2번이다
+])
+def test_a_number_that_only_looks_like_a_product_is_checked(pair, text):
+    got, _ = ask(pair, said(text, "국고채와 특수채에 투자한다", 1))
+    assert got.lines == [] and got.dropped == 1
+
+
+def test_the_model_is_told_to_speak_of_one_product_at_a_time():
+    assert "한 문장에는 상품 하나만" in ANSWER_SYSTEM_PROMPT
+
+
 def test_a_word_is_explained_from_the_word_list(hard):
     got, _ = ask(hard, said("돈을 돌려받는 데 걸리는 평균 기간이에요.", "돌려받는 데 걸리는 평균 기간", None), where="낱말 풀이", question="듀레이션이 뭐예요?")
     [line] = got.lines
@@ -122,6 +151,17 @@ def test_each_product_says_what_it_buys_and_when_it_loses(pair):
 def test_what_is_not_written_is_left_empty_and_what_is_made_up_is_left_out(pair):
     got = compare(pair, FakeLLM([pairs(("국채에 투자해요.", "국고채와 특수채에 투자한다", "", ""), ("안전해요.", "지어낸 구절이라 설명에 없다", "금리가 오르면 손해를 볼 수 있어요.", RISE))]))
     assert [len(got.lines[p.product_id]) for p in pair] == [1, 1] and got.dropped == 1   # 빈 칸은 뺀 문장으로 세지 않는다
+
+
+def test_each_introduction_goes_to_the_product_it_names(pair):
+    """검토에서 찾음: 순서를 바꾸어 답하면 다른 상품의 위험을 알려 줄 수 있었다."""
+    swapped = pairs(("짧은 국채에 투자해요.", "잔존 만기 1년 이내의 국채와 통안채에 투자한다", "", ""), ("국고채에 투자해요.", "국고채와 특수채에 투자한다", "", ""))
+    for one, number in zip(swapped["products"], (2, 1)):
+        one["product_number"] = number
+    got = compare(pair, FakeLLM([swapped]))
+    assert [got.lines[p.product_id][0].text for p in pair] == ["국고채에 투자해요.", "짧은 국채에 투자해요."]
+    swapped["products"][0]["product_number"] = 1   # 두 번 나온 번호는 어느 쪽이 맞는지 알 수 없다
+    assert compare(pair, FakeLLM([swapped])).lines == {"F-003": [], "F-002": []}
 
 
 def test_products_are_shown_even_if_the_comparison_cannot_be_read(pair):

@@ -21,6 +21,7 @@ class Quiz(BaseModel):
     question: str
     options: list[str]
     answer: str
+    topic: str       # 무엇을 물었는지. 요약에 물은 것만 적기 위해 남긴다
     lesson: str      # 맞혔을 때 확인해 주고, 틀렸을 때 다시 설명하는 말
     source: Source
     tries: int = 0
@@ -38,8 +39,9 @@ def make_quiz(product: Product, loss: str | None, llm: LLM, shuffle: Callable[[l
     options = _mixed([when, NO_LOSS] if when else [KEPT, NOT_KEPT], shuffle)
     if when:
         return Quiz(product_id=product.product_id, question=ASK_WHEN, options=options, answer=when,
-                    lesson=f"{when} 손해를 볼 수 있어요.", source=Source(label="상품 설명", text=loss))
-    return Quiz(product_id=product.product_id, question=ASK_PRINCIPAL, options=options, answer=NOT_KEPT, lesson=PRINCIPAL_LESSON, source=PRINCIPAL_SOURCE)
+                    topic="손해를 볼 수 있는 경우를", lesson=f"{when} 손해를 볼 수 있어요.", source=Source(label="상품 설명", text=loss))
+    return Quiz(product_id=product.product_id, question=ASK_PRINCIPAL, options=options, answer=NOT_KEPT,
+                topic="원금을 잃을 수 있다는 것을", lesson=PRINCIPAL_LESSON, source=PRINCIPAL_SOURCE)
 
 
 def once_more(quiz: Quiz) -> Quiz:

@@ -3,7 +3,7 @@ import { el, still } from './el.js';
 import { check, correct, fold, living } from './live.js';
 const $ = id => document.getElementById(id);
 const [app, log, chips, text, send, scroll] = ['app', 'log', 'chips', 'text', 'send', 'scroll'].map($);
-let busy = false, glass = { stop() {} };
+let busy = false, seen = { suggestions: [], choosable: [] }, glass = { stop() {} };
 
 async function call(url, body) {
   const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -56,12 +56,11 @@ function cards(list) {
   return box;
 }
 // 상담 요약: 대화에서 나온 것을 모은 종이 한 장
-const KNOWN = { '확인함': '손해를 볼 수 있는 경우를 알고 고르셨어요.', '확인 못 함': '손해를 볼 수 있는 경우를 아직 확인하지 못했어요. 판매사에서 설명을 다시 들으세요.' };
 function receipt(s) {
   const more = el('button', 'line', '더 물어보기'), again = el('button', 'solid', '새 상담');
   more.onclick = () => text.focus();
   again.onclick = guard(fresh);
-  const known = s.understood ? el('section', s.understood === '확인함' ? '' : 'unsure', el('h4', '', '이해 확인'), el('p', '', KNOWN[s.understood])) : null;
+  const known = s.understood ? el('section', s.understood === '확인함' ? '' : 'unsure', el('h4', '', '이해 확인'), el('p', '', s.note)) : null;
   const ask = s.to_ask.length ? el('section', '', el('h4', '', '판매사에 물어보실 것'), el('ul', '', ...s.to_ask.map(words => el('li', '', words)))) : null;
   return el('article', 'card receipt', el('header', '', el('p', '', '상담 요약'), el('h3', '', s.name), grade(s.grade)), known || ask ? el('div', 'notes', known, ask) : null, warn(s), el('div', 'acts', more, again));
 }
@@ -104,6 +103,7 @@ function show(m) {
   return box;
 }
 function after(view) {
+  seen = view;
   log.classList.toggle('first', !log.querySelector('.me'));   // 고객이 말하기 전에는 인사말을 크게 보여 준다
   // 고를 수 있는 것은 마지막에 권한 상품뿐이다
   const last = latest('.cards'), asked = latest('.say')?.querySelector('.options');
@@ -176,10 +176,17 @@ async function say(words) {
     after(last);
     fold(live, box, () => { box.after(...others); if (box.offsetHeight < scroll.clientHeight) down(); else mine.scrollIntoView(); });
     if (box.querySelector('.receipt')) print(box);
-  } else { live.clear(); lock(false); mine.remove(); notice(last.text, true); if (!text.value) { text.value = words; grow(); } relight().catch(() => {}); }
+  } else { live.clear(); mine.remove(); if (!await recover(last.text) && !text.value) { text.value = words; grow(); } }
   text.focus();
 }
-async function relight() { after(await (await call('/api/chat')).json()); }
+// 실패한 뒤에는 서버의 대화를 통째로 다시 그린다. 서버는 이미 들었는데 답만 끊겼을 수도 있다. 서버에 닿지 않으면 마지막으로 본 모습대로 버튼을 다시 연다
+async function recover(problem) {
+  const count = log.querySelectorAll('.me').length;
+  try { await load(); } catch { lock(false); after(seen); }
+  const heard = log.querySelectorAll('.me').length > count;
+  if (!heard) notice(problem, true);
+  return heard;
+}
 // 고른 상품이 영수증처럼 말풍선 아래로 나온다
 function print(box) { if (!still()) box.querySelector('.receipt').animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0 0 0 0)'], transform: ['translateY(-26px)', 'none'] }, { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' }); }
 async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
@@ -192,7 +199,7 @@ async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어
     live.clear(); lock(false);
     const boxes = view.messages.slice(1).map(show);   // 첫 말은 이미 그린 고객의 말이다
     after(view); down(); boxes.filter(b => b.querySelector('.receipt')).forEach(print);
-  } catch (error) { live.clear(); lock(false); mine.remove(); notice(told(error), true); relight().catch(() => {}); }
+  } catch (error) { live.clear(); mine.remove(); await recover(told(error)); }
 }
 function grow() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; }
 function menu(open) { for (const e of document.querySelectorAll('.bar, .scroll, .foot')) e.inert = open; app.classList.toggle('open', open); $('menu').setAttribute('aria-expanded', open); if (open) $('side').focus(); }

@@ -11,19 +11,16 @@ def preferred_grades(risk_type: RiskType, preference: RiskPreference) -> set[int
     return set(allowed[:n] if preference == "높게" else allowed[-n:])
 
 
-def fits_preference(product: Product, preference: RiskPreference | None, risk_type: RiskType) -> bool:
-    """위험등급을 모르는 상품은 위험 선호에 맞지 않는다. 다만 원금이 보장되면 "낮게"에 맞는다."""
-    if preference is None:
-        return False
-    if product.risk_grade is None:
-        return preference == "낮게" and product.principal_protected
-    return product.risk_grade in preferred_grades(risk_type, preference)
-
-
 def match_count(product: Product, conditions: Conditions, risk_type: RiskType) -> int:
-    """상품이 맞는 조건 수(0~2)."""
-    same_kind = conditions.product_type is not None and product.product_type == conditions.product_type
-    return same_kind + fits_preference(product, conditions.risk_preference, risk_type)
+    """상품이 맞는 조건 수(0~2). 위험등급을 모르는 상품은 위험 선호에 맞지 않는다. 다만 원금이 보장되면 "낮게"에 맞는다."""
+    count = 0
+    if conditions.product_type is not None and product.product_type == conditions.product_type:
+        count += 1
+    if product.risk_grade is None:
+        count += conditions.risk_preference == "낮게" and product.principal_protected
+    elif conditions.risk_preference is not None:
+        count += product.risk_grade in preferred_grades(risk_type, conditions.risk_preference)
+    return count
 
 
 def build_shortlist(ranked: list[Product], conditions: Conditions, risk_type: RiskType,

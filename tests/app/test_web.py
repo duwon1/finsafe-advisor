@@ -317,7 +317,7 @@ def test_the_steps_go_with_the_answer_not_with_the_question_asked_again(open_cli
 def test_main_page_tells_what_the_service_does_now(open_client):
     """추천 이유를 쓰고 다시 읽어 고치는 일은 없어졌다. 하지 않는 일을 한다고 적으면 안 된다."""
     page = open_client().get("/").text
-    for gone in ("한 번 더 확인하는", "다시 읽고", "처음 쓴 문장", "고쳤는지", "추천 이유"):
+    for gone in ("AI가 쓴 문장마다", "한 번 더 확인하는", "다시 읽고", "처음 쓴 문장", "고쳤는지", "추천 이유"):
         assert gone not in page, gone
     for now in ("손해를 먼저 말하는", "상품 정보에", "어떤 때 손해를", "판매사에 물어볼"):
         assert now in page, now
