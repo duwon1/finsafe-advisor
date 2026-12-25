@@ -73,7 +73,7 @@ def test_sign_in_and_out(open_client):
     cookie = client.post("/api/login", json=ACCOUNT["A"]).headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie
     me = client.get("/api/me").json()
-    assert (me["label"], me["risk_type"], me["state"], me["grades"]) == ("가상 고객 A", "안정형", "있음", "6등급")
+    assert (me["label"], me["risk_type"], me["state"], me["grades"]) == ("김순영", "안정형", "있음", "6등급")
     for leave in (lambda: client.post("/api/login", json=ACCOUNT["B"]), lambda: client.post("/api/logout")):
         old = client.cookies[web.COOKIE]
         leave()
@@ -217,6 +217,16 @@ def test_every_file_a_page_asks_for_is_served(open_client):
         assert response.status_code == 200, path
         todo += re.findall(r"""["'](/static/[\w./-]+)["']""", response.text) + [f"/static/{name}" for name in re.findall(r"from '\./([\w.-]+)'", response.text)]
     assert {"/static/stage.js", "/static/chat.js", "/static/style.css"} <= seen
+
+
+def test_screens_look_like_a_real_service(open_client):
+    """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
+    client = open_client(who="A")
+    pages = [client.get(path).text for path in ("/", "/static/login.html", "/profile", "/chat")]
+    shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]
+    for words in pages + shown:
+        assert not re.search("가상|체험|수업", words), words[:80]
+    assert "실제로 판매하는 상품이 아니에요" in pages[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
 
 
 def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):

@@ -1,7 +1,7 @@
 [
   {
     "customer_id": "C-A",
-    "label": "가상 고객 A",
+    "label": "김순영",
     "gender": "여성",
     "age": "60대",
     "job": "은퇴",
@@ -20,7 +20,7 @@
   },
   {
     "customer_id": "C-B",
-    "label": "가상 고객 B",
+    "label": "정우진",
     "gender": "남성",
     "age": "40대",
     "job": "회사원",
@@ -39,7 +39,7 @@
   },
   {
     "customer_id": "C-C",
-    "label": "가상 고객 C",
+    "label": "강민재",
     "gender": "남성",
     "age": "30대",
     "job": "개발자",
@@ -58,7 +58,7 @@
   },
   {
     "customer_id": "C-D",
-    "label": "가상 고객 D",
+    "label": "윤서연",
     "gender": "여성",
     "age": "20대",
     "job": "대학원생",

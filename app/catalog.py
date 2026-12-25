@@ -11,8 +11,8 @@ from search.build import open_retriever
 from search.embedder import OllamaEmbedder
 from search.index import Retriever
 
-FICTIONAL_NOTE = "고객과 상품은 모두 가상이고, 실제 금융상품을 권하지 않아요."
-REAL_NOTE = "고객은 모두 가상이고, 상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」예요. 실제 가입을 권하지 않아요."
+FICTIONAL_NOTE = "여기 나오는 상품은 실제로 판매하는 상품이 아니에요."
+REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」예요. 추천까지만 하고, 실제로 가입되지는 않아요."
 EMBED_TIMEOUT = 60   # 초
 
 
@@ -23,10 +23,14 @@ class Catalog:
     note: str   # 메인 화면에 적는 상품의 출처
 
 
+def _on_screen(product: Product) -> Product:
+    """자료(fixtures)에는 진짜 상품과 헷갈리지 않게 "가상"을 붙여 둔다. 고객이 보는 이름에서는 뗀다."""
+    return product.model_copy(update={"product_name": product.product_name.removeprefix("가상 "), "company": product.company.removeprefix("가상")})
+
+
 def open_catalog() -> Catalog:
     if not os.environ.get("PRODUCT_INDEX_PATH"):
-        products = load_products()
-        return Catalog(products, None, FICTIONAL_NOTE)
+        return Catalog([_on_screen(p) for p in load_products()], None, FICTIONAL_NOTE)
     import ollama
     products, retriever = open_retriever(OllamaEmbedder(client=ollama.Client(timeout=EMBED_TIMEOUT)))
     return Catalog(products, retriever, REAL_NOTE)
