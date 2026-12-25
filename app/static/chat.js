@@ -26,9 +26,13 @@ function source(words, label = '근거') {
   more.onclick = () => { line.classList.remove('cut'); more.remove(); };
   return el('div', '', line, more);
 }
-function reasons(card) {
-  return el('ul', 'reasons', ...card.reasons.map(r => r.original   // AI의 말이 아니라 상품 설명의 문장이다
-    ? el('li', 'original', el('small', '', '상품 설명 원문'), source(r.text, '')) : el('li', '', el('p', '', r.text), source(r.quote))));
+const tuck = (words, ...inside) => el('details', 'proof', el('summary', '', words), ...inside);
+const lines = card => el('ul', 'reasons', ...card.lines.map(l => el('li', '', el('p', '', l.text), tuck('근거 보기', source(l.source.text, l.source.label)))));
+const fits = card => card.fits.length ? el('section', 'fits', el('h4', '', '맞는 점'), el('ul', '', ...card.fits.map(words => el('li', '', words)))) : null;
+// 답의 근거가 된 원문. 많으면 접어 둔다
+function grounds(list) {
+  const all = list.map(s => source(s.text, s.label));
+  return all.length > 2 ? [tuck(`근거 원문 ${all.length}개 보기`, ...all)] : all;
 }
 const warn = card => card.cautions?.length ? el('section', 'warn', el('h4', '', '꼭 알아 두세요'), ...card.cautions.map(words => el('q', '', words))) : null;
 const RISK = ['매우 높은 위험', '높은 위험', '다소 높은 위험', '보통 위험', '낮은 위험', '매우 낮은 위험'];   // 1등급부터 6등급까지의 공식 이름
@@ -43,20 +47,31 @@ function cardBox(card, number) {
   const needs = card.needs.length ? el('ul', 'needs', ...card.needs.map(n => el('li', n.answer === '맞음' ? 'met' : 'unmet', `${n.need}: ${n.answer === '정보에 없음' ? '확인 못 함' : n.answer}`))) : null;
   const pick = el('button', 'line pick', '이 상품으로 할게요');
   pick.dataset.id = card.product_id;
-  pick.onclick = () => choose(card.product_id);
-  return el('article', 'card', el('h3', '', el('span', '', `${number}.`), ' ', el('span', '', card.name)), grade(card.grade), el('div', 'because', needs, reasons(card)), warn(card), el('div', 'take', pick));
+  pick.onclick = () => choose(card.product_id, number);
+  return el('article', 'card', el('h3', '', el('span', '', `${number}번`), ' ', el('span', '', card.name)), grade(card.grade), el('div', 'because', needs, lines(card), fits(card)), warn(card), el('div', 'take', pick));
 }
 function cards(list) {
   const box = el('div', 'cards' + (list.length === 1 ? ' one' : ''), ...list.map((c, i) => cardBox(c, i + 1)));
   box.style.setProperty('--n', list.length);
   return box;
 }
-function receipt(card) {
+// 상담 요약: 대화에서 나온 것을 모은 종이 한 장
+const KNOWN = { '확인함': '손해를 볼 수 있는 경우를 알고 고르셨어요.', '확인 못 함': '손해를 볼 수 있는 경우를 아직 확인하지 못했어요. 판매사에서 설명을 다시 들으세요.' };
+function receipt(s) {
   const more = el('button', 'line', '더 물어보기'), again = el('button', 'solid', '새 상담');
   more.onclick = () => text.focus();
   again.onclick = guard(fresh);
-  return el('article', 'card receipt', el('header', '', el('p', '', '선택하신 상품'), el('h3', '', card.name), grade(card.grade)), reasons(card), warn(card), el('div', 'acts', more, again));
+  const known = s.understood ? el('section', s.understood === '확인함' ? '' : 'unsure', el('h4', '', '이해 확인'), el('p', '', KNOWN[s.understood])) : null;
+  const ask = s.to_ask.length ? el('section', '', el('h4', '', '판매사에 물어보실 것'), el('ul', '', ...s.to_ask.map(words => el('li', '', words)))) : null;
+  return el('article', 'card receipt', el('header', '', el('p', '', '상담 요약'), el('h3', '', s.name), grade(s.grade)), known || ask ? el('div', 'notes', known, ask) : null, warn(s), el('div', 'acts', more, again));
 }
+// 이해 확인의 보기. 답하면 잠기고, 고른 것이 표시된다
+function options(list, question) {
+  const box = el('div', 'options', ...list.map(words => { const b = el('button', '', words); b.type = 'button'; b.onclick = () => say(words); return b; }));
+  box.setAttribute('role', 'group'); box.setAttribute('aria-label', question);
+  return box;
+}
+const latest = (selector, root = log) => [...root.querySelectorAll(selector)].at(-1);
 // AI가 고친 말의 흔적과, 누르면 열리는 검사 과정
 function look(steps) {
   const fixed = steps.flatMap(s => s.checks).filter(c => c.shown !== '그대로').length;
@@ -76,27 +91,32 @@ function look(steps) {
 }
 function show(m) {
   const mine = m.role === '고객';
-  if (mine) { const box = el('div', 'say me', el('p', '', m.text)); log.append(box); return box; }
-  const [trace, process] = m.steps?.length ? look(m.steps) : [null, null];
+  if (mine) {
+    for (const b of latest('.options')?.children ?? []) { b.disabled = true; if (latest('.say')?.contains(b)) b.classList.toggle('chosen', b.textContent === m.text); }
+    const box = el('div', 'say me', el('p', '', m.text)); log.append(box); return box;
+  }
+  const [trace, process] = m.steps?.length && !m.options.length ? look(m.steps) : [null, null];   // 묻는 말에는 보기만 둔다
   const box = el('div', m.cards.length ? 'say wide' : 'say', el('div', 'pane',
-    el('div', 'lead', el('p', '', m.text), m.cards.length ? trace : null), m.quote && !m.text.includes(m.quote) ? source(m.quote) : null, m.cards.length ? null : trace, process,
-    m.cards.length ? cards(m.cards) : null), m.receipt ? receipt(m.receipt) : null);
-  if (m.receipt) for (const b of [...log.querySelectorAll('.cards')].at(-1)?.querySelectorAll('.pick') ?? []) b.closest('.card').classList.toggle('chosen', b.dataset.id === m.receipt.product_id);
+    el('div', 'lead', el('p', '', m.text), m.cards.length ? trace : null), ...grounds(m.sources), m.options.length ? options(m.options, m.text) : null, m.cards.length ? null : trace, process,
+    m.cards.length ? cards(m.cards) : null), m.summary ? receipt(m.summary) : null);
+  if (m.summary) for (const b of latest('.cards')?.querySelectorAll('.pick') ?? []) b.closest('.card').classList.toggle('chosen', b.dataset.id === m.summary.product_id);
   log.append(box);
   return box;
 }
 function after(view) {
   log.classList.toggle('first', !log.querySelector('.me'));   // 고객이 말하기 전에는 인사말을 크게 보여 준다
   // 고를 수 있는 것은 마지막에 권한 상품뿐이다
-  const last = [...log.querySelectorAll('.cards')].at(-1);
+  const last = latest('.cards'), asked = latest('.say')?.querySelector('.options');
   for (const b of log.querySelectorAll('.pick')) b.disabled = !(last?.contains(b) && view.choosable.includes(b.dataset.id));
+  for (const b of log.querySelectorAll('.options button')) b.disabled = b.parentElement !== asked;   // 마지막 말이 묻고 있을 때만 고를 수 있다
+  for (const b of asked?.children ?? []) b.classList.remove('chosen');
   chips.replaceChildren(...view.suggestions.map(words => { const b = el('button', '', words); b.type = 'button'; b.onclick = () => say(words); return b; }));
 }
 function lock(on) {
   busy = on;
   app.classList.toggle('busy', on);
   for (const b of [send, $('new'), $('add'), ...chips.children, ...log.querySelectorAll('.receipt button')]) b.disabled = on;
-  if (on) for (const b of log.querySelectorAll('.pick')) b.disabled = true;
+  if (on) for (const b of log.querySelectorAll('.pick, .options button')) b.disabled = true;
 }
 
 // ---- 하는 일 ----
@@ -124,6 +144,7 @@ async function past(t, button) {
   log.classList.remove('first');
   log.replaceChildren(el('p', 'notice', `${day(talk.created_at)} 상담 기록이에요. 보기만 할 수 있어요.`)); talk.messages.forEach(show);
   for (const b of log.querySelectorAll('.take, .receipt .acts')) b.remove();
+  for (const b of log.querySelectorAll('.options button')) b.disabled = true;
   for (const b of $('talks').children) b.removeAttribute('aria-current');
   button.setAttribute('aria-current', 'true');
   $('foot').hidden = true; $('back').hidden = false; scroll.scrollTop = 0; menu(false);
@@ -161,11 +182,17 @@ async function say(words) {
 async function relight() { after(await (await call('/api/chat')).json()); }
 // 고른 상품이 영수증처럼 말풍선 아래로 나온다
 function print(box) { if (!still()) box.querySelector('.receipt').animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0 0 0 0)'], transform: ['translateY(-26px)', 'none'] }, { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' }); }
-async function choose(id) {
+async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
   if (busy) return;
-  lock(true);
-  try { const view = await (await call('/api/chat/choose', { product_id: id })).json(); lock(false); const boxes = view.messages.map(show); after(view); down(); boxes.filter(b => b.querySelector('.receipt')).forEach(print); }
-  catch (error) { lock(false); notice(told(error), true); }
+  const mine = show({ role: '고객', text: `${number}번으로 할게요` }), live = living('고르신 상품을 확인하고 있어요', app, down);
+  log.querySelectorAll('.notice.problem').forEach(n => n.remove());
+  mine.classList.add('new'); live.box.classList.add('new'); log.append(live.box); lock(true); down();
+  try {
+    const view = await (await call('/api/chat/choose', { product_id: id })).json();
+    live.clear(); lock(false);
+    const boxes = view.messages.slice(1).map(show);   // 첫 말은 이미 그린 고객의 말이다
+    after(view); down(); boxes.filter(b => b.querySelector('.receipt')).forEach(print);
+  } catch (error) { live.clear(); lock(false); mine.remove(); notice(told(error), true); relight().catch(() => {}); }
 }
 function grow() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; }
 function menu(open) { for (const e of document.querySelectorAll('.bar, .scroll, .foot')) e.inert = open; app.classList.toggle('open', open); $('menu').setAttribute('aria-expanded', open); if (open) $('side').focus(); }

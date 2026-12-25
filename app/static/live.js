@@ -5,10 +5,9 @@ import { el, still } from './el.js';
 const OUT = 'cubic-bezier(.2,.8,.2,1)', LINE = 'cubic-bezier(.6,0,.3,1)';
 const rest = ms => new Promise(done => setTimeout(done, ms));
 const move = (node, frames, ms, more) => still() ? null : node.animate(frames, { duration: ms, easing: OUT, fill: 'backwards', ...more });
-const AGAIN = '추천 이유가 상품 설명과 맞는지 다시 확인하고 있어요';
 const DOING = {   // 한 단계가 끝나면 다음에 하는 일
-  '투자성향': '말씀하신 기간과 금액을 확인하고 있어요', '읽은 조건': '투자성향에 맞는 상품을 추리고 있어요', '투자성향에 맞는 등급만 남김': '상품을 고르고 추천 이유를 쓰고 있어요',
-  'AI가 상품을 고름': '꼭 원하시는 조건이 있는지 확인하고 있어요', '꼭 원하는 것': AGAIN, 'AI가 자기 말을 다시 검사': AGAIN, '근거 확인': '꼭 알아 두실 점을 찾고 있어요' };
+  '투자성향': '말씀하신 기간과 금액을 확인하고 있어요', '읽은 조건': '투자성향에 맞는 상품을 추리고 있어요', '투자성향에 맞는 등급만 남김': '맞는 상품을 고르고 있어요', '상품 검색 (RAG)': '맞는 상품을 고르고 있어요',
+  'AI가 상품을 고름': '꼭 원하시는 조건이 있는지 확인하고 있어요', '꼭 원하는 것': '꼭 알아 두실 점을 찾고 있어요', '주의할 점 찾기': '상품을 견주고 있어요' };
 const PATIENCE = 4500;   // 답이 다 온 뒤에 고치는 모습을 보여 주느라 더 기다리게 하는 시간의 끝
 
 // ---- 검사한 말 한 줄 ----
