@@ -17,12 +17,12 @@ from core.models import Product  # noqa: E402
 from search.embedder import SearchError  # noqa: E402
 
 ACCOUNT = {a["login_id"][-1].upper(): {"login_id": a["login_id"], "password": a["password"]} for a in demo_accounts()}
-FEE = "총보수는 연 0.15%이며 환매수수료는 없다"
 LIE = "수수료가 없어서 원금 걱정이 없어요."
+LOSS = "투자원금의 손실이 발생할 수 있다"
 WISH = {"kind": "원하는 것", "product_number": None}
 FULL = {"purpose": "노후 자금", "period_months": 36, "amount_won": 30000000, "product_type": None, "risk_preference": None}
-PICK = {"recommendations": [{"product_id": "F-001", "reasons": [{"text": LIE, "quote": FEE}]}]}
-CAUGHT = {"checks": [{"sentence": LIE, "quote": "투자원금의 손실이 발생할 수 있다", "difference": "손실이 날 수 있음", "verdict": "틀림"}]}
+CAUTIONS = {"lose_money": LOSS, "leave_early": "", "not_protected": "", "can_change": ""}
+COMPARED = {"products": [{"product_number": 1, "invests": {"text": LIE, "quote": "원금을 보장하는 상품이다"}, "loses": {"text": "손해를 볼 수 있어요.", "quote": LOSS}}]}
 DEPOSIT = {"name": "가상 든든 정기예금", "category": "예금", "kind": "정기예금", "grade": None, "protected": True, "description": "연 3.0% 이자를 준다."}
 
 
@@ -36,7 +36,7 @@ def open_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
     def build(models=None, who=None, confirm=True):
-        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([PICK]), FakeLLM([{"needs": []}, CAUGHT, {"lose_money": "", "leave_early": "", "not_protected": "", "can_change": ""}])))))
+        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), FakeLLM([COMPARED, {"when": ""}])))))
         if who:
             assert client.post("/api/login", json=ACCOUNT[who]).status_code == 200
             if confirm:
@@ -108,14 +108,15 @@ def test_expired_diagnosis_cannot_open_a_talk(open_client, monkeypatch):
     assert client.get("/api/me").json()["guide"] and client.get("/api/chat").status_code == 403
 
 
-def test_steps_come_first_and_the_lie_stays_in_the_steps(open_client):
+def test_steps_come_first_and_a_sentence_without_ground_never_goes_out(open_client):
     client = open_client(who="A")
     lines = say(client)
     assert [line["type"] for line in lines] == ["step"] * (len(lines) - 1) + ["done"] and len(lines) > 5
     [message] = lines[-1]["messages"]
-    assert "투자원금의 손실" in message["cards"][0]["reasons"][0]["text"]
-    assert LIE not in json.dumps({k: v for k, v in message.items() if k != "steps"}, ensure_ascii=False)
-    assert LIE in json.dumps(message["steps"], ensure_ascii=False)
+    [line] = message["cards"][0]["lines"]
+    assert line["text"] == "손해를 볼 수 있어요." and LOSS in line["source"]["text"]
+    assert LIE not in json.dumps(message, ensure_ascii=False)
+    assert "근거를 찾지 못한 문장 1개는 뺐어요." in [step["note"] for step in message["steps"]]   # 뺐다는 것은 숨기지 않는다
     again = client.get("/api/chat").json()   # 새로 고쳐도 그대로다
     assert again["messages"][-1] == message and again["suggestions"] == lines[-1]["suggestions"] and again["choosable"] == ["F-001"]
 
@@ -123,14 +124,16 @@ def test_steps_come_first_and_the_lie_stays_in_the_steps(open_client):
 def test_choice_is_recorded_and_seen_in_past_talks_of_its_owner_only(open_client):
     client = open_client(who="A")
     say(client)
-    chosen = client.post("/api/chat/choose", json={"product_id": "F-001"}).json()["messages"][-1]
-    assert chosen["receipt"]["product_id"] == "F-001"
+    said, asked = client.post("/api/chat/choose", json={"product_id": "F-001"}).json()["messages"]
+    assert (said["role"], said["text"]) == ("고객", "1번으로 할게요") and len(asked["options"]) == 3
+    summary = say(client, "아니요, 원금을 잃을 수 있어요")[-1]["messages"][-1]["summary"]
+    assert (summary["product_id"], summary["understood"]) == ("F-001", "확인함")
     assert client.post("/api/chat/choose", json={"product_id": "F-999"}).status_code == 409
     assert client.get("/api/talks").json() == []   # 지금 하는 대화는 지난 상담이 아니다
     client.post("/api/chat/new")
     [talk] = client.get("/api/talks").json()
     assert talk["title"] == "노후 자금 3천만 원을 3년 맡기고 싶어요"
-    assert client.get(f"/api/talks/{talk['chat_id']}").json()["messages"][-1]["receipt"]["product_id"] == "F-001"
+    assert client.get(f"/api/talks/{talk['chat_id']}").json()["messages"][-1]["summary"]["product_id"] == "F-001"
     other = open_client(who="B")
     assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
     assert other.get("/api/talks/..%2F..%2Fx").status_code == 404
@@ -162,10 +165,22 @@ def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
 
 
 def test_server_down_keeps_the_talk_and_allows_another_try(open_client):
-    client = open_client(models=lambda: (Down(), Down(), Down()), who="A")
+    client = open_client(models=lambda: (Down(),) * 4, who="A")
     for _ in range(2):
         assert say(client) == [{"type": "error", "text": web.SERVER_DOWN}]
     assert len(client.get("/api/chat").json()["messages"]) == 1
+
+
+def test_server_down_while_choosing_says_so_and_allows_another_try(open_client):
+    client = open_client(who="A")
+    say(client)
+    chat = next(iter(client.app.state.sessions.values())).chat
+    works, chat.explain_llm = chat.explain_llm, Down()
+    before = len(client.get("/api/chat").json()["messages"])
+    down = client.post("/api/chat/choose", json={"product_id": "F-001"})
+    assert (down.status_code, down.json()["detail"]) == (503, web.SERVER_DOWN) and len(client.get("/api/chat").json()["messages"]) == before
+    chat.explain_llm = works
+    assert client.post("/api/chat/choose", json={"product_id": "F-001"}).status_code == 200
 
 
 def test_second_message_waits_for_the_first(open_client):
@@ -176,7 +191,7 @@ def test_second_message_waits_for_the_first(open_client):
             entered.set()
             leave.wait(10)
             raise ConnectionError("꺼짐")
-    client = open_client(models=lambda: (Slow(), Slow(), Slow()), who="A")
+    client = open_client(models=lambda: (Slow(),) * 4, who="A")
     first = threading.Thread(target=say, args=(client,))
     first.start()
     assert entered.wait(10)
@@ -274,3 +289,26 @@ def test_talks_about_real_products_are_kept_apart(monkeypatch):
     web.main()
     assert web.os.environ["DECISION_LOG_DIR"] == "logs/real"
 
+
+
+def test_each_model_can_be_set_on_its_own(monkeypatch):
+    monkeypatch.setattr("ollama.Client", lambda **_: None)
+    for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL", "EXPLAIN_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    assert len({llm.model for llm in web._models()}) == 1   # 따로 정하지 않으면 모두 같은 모델이다
+    monkeypatch.setenv("RECOMMEND_MODEL", "고르는 모델")
+    monkeypatch.setenv("EXPLAIN_MODEL", "설명하는 모델")
+    reads, picks, judges, explains = [llm.model for llm in web._models()]
+    assert (picks, explains) == ("고르는 모델", "설명하는 모델") and reads == judges
+
+
+def test_the_steps_go_with_the_answer_not_with_the_question_asked_again(open_client):
+    """이해 확인 중에 물으면 답과 질문이 함께 나간다. 확인 과정은 답의 것이다."""
+    ask = {"kind": "상품 질문", "product_number": 1}
+    models = (FakeLLM([WISH, FULL, {"wants_insurance": False}, ask]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]),
+              FakeLLM([COMPARED, {"when": ""}, {"choice": 0}, {"where": "답할 수 없음", "sentences": []}]))
+    client = open_client(models=lambda: models, who="A")
+    say(client)
+    client.post("/api/chat/choose", json={"product_id": "F-001"})
+    answer, again = say(client, "오를까요?")[-1]["messages"]
+    assert [s["title"] for s in answer["steps"]] == ["질문에 답하기"] and again["options"] and again["steps"] == []

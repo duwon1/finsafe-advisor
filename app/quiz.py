@@ -26,13 +26,21 @@ class Quiz(BaseModel):
     tries: int = 0
 
 
-def make_quiz(product: Product, loss: str | None, llm: LLM, shuffle: Callable[[list], None] = random.shuffle) -> Quiz:
+def _mixed(options: list[str], shuffle: Callable[[list], None] | None) -> list[str]:
+    """"잘 모르겠어요"는 늘 맨 뒤에 둔다. 찾기 쉽고, 자리로 정답을 짐작하게 하지도 않는다."""
+    (shuffle or random.shuffle)(options)
+    return [*options, UNSURE]
+
+
+def make_quiz(product: Product, loss: str | None, llm: LLM, shuffle: Callable[[list], None] | None = None) -> Quiz:
     """원금이 보장되지 않는 상품에만 쓴다. loss는 상품 설명에서 찾은 손해 문장이다."""
     when = loss_moment(loss, llm) if loss else None
-    options = [when, NO_LOSS] if when else [KEPT, NOT_KEPT]
-    shuffle(options)
-    options.append(UNSURE)   # 늘 맨 뒤에 둔다. 찾기 쉽고, 자리로 정답을 짐작하게 하지도 않는다
+    options = _mixed([when, NO_LOSS] if when else [KEPT, NOT_KEPT], shuffle)
     if when:
         return Quiz(product_id=product.product_id, question=ASK_WHEN, options=options, answer=when,
                     lesson=f"{when} 손해를 볼 수 있어요.", source=Source(label="상품 설명", text=loss))
     return Quiz(product_id=product.product_id, question=ASK_PRINCIPAL, options=options, answer=NOT_KEPT, lesson=PRINCIPAL_LESSON, source=PRINCIPAL_SOURCE)
+
+
+def once_more(quiz: Quiz) -> Quiz:
+    return quiz.model_copy(update={"tries": quiz.tries + 1, "options": _mixed(quiz.options[:-1], None)})

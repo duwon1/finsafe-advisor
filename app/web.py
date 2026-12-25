@@ -45,7 +45,7 @@ NO_DIAGNOSIS = {"없음": "투자성향 진단 결과가 없어요. 먼저 진�
 BUSY = "아직 답을 만들고 있어요."
 SERVER_DOWN = "지금은 상담할 수 없어요. 잠시 뒤에 다시 시도해 주세요."
 
-Models = tuple[LLM, LLM, LLM]   # 말과 조건을 읽는 모델, 상품을 고르는 모델, 스스로 검사하는 모델
+Models = tuple[LLM, LLM, LLM, LLM]   # 말과 조건을 읽는 모델, 상품을 고르는 모델, 주의할 점과 꼭 원하는 것을 보는 모델, 설명하는 모델
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -105,10 +105,10 @@ class Session:
 
 
 def _models() -> Models:
-    """따로 정하지 않으면 셋이 같은 모델이다."""
+    """따로 정하지 않으면 넷이 같은 모델이다."""
     import ollama
     client = ollama.Client(timeout=MODEL_TIMEOUT)
-    return tuple(OllamaLLM(model=os.environ.get(name), client=client) for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL"))
+    return tuple(OllamaLLM(model=os.environ.get(name), client=client) for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL", "EXPLAIN_MODEL"))
 
 
 def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None) -> FastAPI:
@@ -232,7 +232,7 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
             last = {"type": "error", "text": SERVER_DOWN}
             try:
                 new = chat.say(body.text, on_step)
-                session.steps[len(chat.messages) - 1] = seen
+                session.steps[len(chat.messages) - len(new)] = seen
                 last = {"type": "done", **session.view(len(chat.messages) - len(new))}
             except Exception as error:   # 모델 서버가 꺼져 있어도 화면은 살아 있어야 한다
                 print(f"상담 오류: {type(error).__name__}: {error!a}")
@@ -257,6 +257,9 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
                 new = session.chat.choose(body.product_id)
             except ValueError as error:
                 raise HTTPException(409, str(error)) from None
+            except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
+                print(f"상담 오류: {type(error).__name__}: {error!a}")
+                raise HTTPException(503, SERVER_DOWN) from None
             return session.view(len(session.chat.messages) - len(new))
 
     @app.post("/api/chat/product")

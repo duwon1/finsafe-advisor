@@ -87,7 +87,7 @@ def _end(state: FlowState) -> str:
     return END if "status" in state else "next"
 
 
-def _model_name(llm: LLM) -> dict:
+def model_name(llm: LLM) -> dict:
     """판단 기록에 남길 모델 이름. 테스트용 가짜 LLM에는 이름이 없다."""
     name = getattr(llm, "model", None)
     return {"model": name} if name else {}
@@ -114,7 +114,7 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
             return {"status": "오류", "message": ERROR_MESSAGE}
         dumped = conditions.model_dump()
         count = sum(v is not None for v in dumped.values())
-        state["log"].add(STEP_EXTRACT, f"조건 {count}개", detail={"conditions": dumped, **_model_name(llm)})
+        state["log"].add(STEP_EXTRACT, f"조건 {count}개", detail={"conditions": dumped, **model_name(llm)})
         if given is None and needs_more_info(conditions):
             return {"conditions": conditions, "status": "추가 질문", "message": FOLLOW_UP_MESSAGE}
         return {"conditions": conditions}
@@ -190,14 +190,14 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
             state["log"].add(STEP_RECOMMEND, "오류")
             return {"status": "오류", "message": ERROR_MESSAGE}
         state["log"].add(STEP_RECOMMEND, f"추천 {len(selected)}건",
-                         detail={"recommended": [r.product_id for r in selected], **_model_name(recommend_llm)})
+                         detail={"recommended": [r.product_id for r in selected], **model_name(recommend_llm)})
         return {"selected": selected}
 
     def judge(state: FlowState, products: list[Product], numbers: set[str]) -> tuple[FactCheckResult, dict]:
         """판단 모델이 추천한 상품마다 정보를 다시 읽고 이유를 판단한다."""
         log, question = state["log"], state["question"]
         needs = extract_needs(question, judge_llm)
-        log.add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **_model_name(judge_llm)})
+        log.add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **model_name(judge_llm)})
         by_id = {p.product_id: p for p in products}
         context = customer_context(state["customer"], question, state["conditions"])
         result = FactCheckResult(kept=[], removed_sentences=[], dropped=[])
@@ -212,7 +212,7 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
             shown = Counter(check.shown for check in checks)
             log.add(STEP_SELF_CHECK, ", ".join(f"{name} {shown[name]}건" for name in ("그대로", "원문", "지움")),
                     detail={"product_id": rec.product_id, "checks": _dump(checks), "needs": _dump(answers),
-                            **_model_name(judge_llm)})
+                            **model_name(judge_llm)})
             self_checks += checks
             need_checks += answers
             result.removed_sentences += [
@@ -258,13 +258,13 @@ def build_graph(llm: LLM, retriever: Retriever | None = None, top_k: int = TOP_K
         except LLMOutputError:
             state["log"].add(STEP_RECOMMEND, "오류")
             return {"status": "오류", "message": ERROR_MESSAGE}
-        state["log"].add(STEP_RECOMMEND, f"추천 {len(picked)}건", detail={"recommended": picked, **_model_name(recommend_llm)})
+        state["log"].add(STEP_RECOMMEND, f"추천 {len(picked)}건", detail={"recommended": picked, **model_name(recommend_llm)})
         return {"picked": picked} if picked else {"status": "추천 없음", "message": NO_PICK_MESSAGE}
 
     def look_at_needs(state: FlowState) -> dict:
         """이유가 없으니 검사할 말도 없다. 고객이 꼭 원하는 것에 맞는지만 본다."""
         needs = extract_needs(state["question"], judge_llm or llm)
-        state["log"].add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **_model_name(judge_llm or llm)})
+        state["log"].add(STEP_NEEDS, ", ".join(needs) or "없음", detail={"needs": needs, **model_name(judge_llm or llm)})
         by_id = {p.product_id: p for p in state["allowed"]}
         checks = [c for pid in state["picked"] for c in check_needs(by_id[pid], needs, judge_llm or llm)] if needs else []
         state["log"].approval = "대기"
