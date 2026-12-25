@@ -32,13 +32,18 @@ class _Cautions(BaseModel):   # 한꺼번에 고르게 하니 빠뜨렸다. 물�
     can_change: str
 
 
-def pick_cautions(product: Product, llm: LLM) -> list[str]:
+class Cautions(BaseModel):
+    lines: list[str]             # 고객에게 보일 주의할 점
+    loss: str | None = None      # 그 가운데 돈을 잃을 수 있다고 알리는 문장. 이해 확인 질문을 만들 때 쓴다
+
+
+def find_cautions(product: Product, llm: LLM) -> Cautions:
     fixed = [] if product.principal_protected else [NOT_PROTECTED]
     try:
-        picked = [text for _, text in llm.chat_json(CAUTION_SYSTEM_PROMPT, f"[상품 설명]\n{product.description}", _Cautions) if text.strip()]
+        told = llm.chat_json(CAUTION_SYSTEM_PROMPT, f"[상품 설명]\n{product.description}", _Cautions)
     except LLMOutputError:
-        return [*fixed, READ_THE_DOCUMENT]
-    shown = [quote_to_show(text, product.description, short=True) for text in picked]
-    found = [text for text in shown if text and len(text) <= MAX_LEN]
+        return Cautions(lines=[*fixed, READ_THE_DOCUMENT])
+    picked = {name: quote_to_show(text, product.description, short=True) for name, text in told if text.strip()}
+    found = {name: text for name, text in picked.items() if text and len(text) <= MAX_LEN}
     missed = [READ_THE_DOCUMENT] if len(found) < len(picked) else []
-    return [*fixed, *{"".join(text.split()): text for text in found}.values(), *missed]
+    return Cautions(lines=[*fixed, *{"".join(text.split()): text for text in found.values()}.values(), *missed], loss=found.get("lose_money"))

@@ -12,7 +12,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ValidationError
 
 from agents.answer import answer_question
-from agents.caution import pick_cautions
+from agents.caution import find_cautions
 from agents.extractor import extract_conditions
 from agents.flow import consult
 from agents.llm import LLM, LLMOutputError
@@ -252,7 +252,7 @@ class Chat:
         for card in cards:
             product = next(p for p in self.products if p.product_id == card.product_id)
             if card.product_id not in self.cautions:
-                self.cautions[card.product_id] = pick_cautions(product, self.judge_llm)
+                self.cautions[card.product_id] = find_cautions(product, self.judge_llm).lines
             card.cautions = self.cautions[card.product_id]
             card.reasons = [r for r in card.reasons if not any(find_quote(r.text, w) for w in card.cautions)] or card.reasons
             self.log.add(STEP_CAUTION, f"{len(card.cautions)}개", detail={"product_id": card.product_id, "cautions": card.cautions})
