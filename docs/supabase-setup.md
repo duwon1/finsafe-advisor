@@ -2,6 +2,7 @@
 
 | 버전 | 날짜 | 상태 | 바뀐 점 |
 | --- | --- | --- | --- |
+| v1.5 | 2026-12-28 | 사용 중 | 구글에 등록한 앱 이름을 한글 "핀세이프"로 바꿈 |
 | v1.4 | 2026-12-28 | 사용 중 | 등록하지 않은 다른 구글 계정으로도 로그인되는 것을 확인함 |
 | v1.3 | 2026-12-27 | 사용 중 | 구글의 비밀번호가 필요 없는 방식으로 바꾸고, 모두 끝낸 것을 적음 |
 | v1.2 | 2026-12-27 | 사용 중 | 구글의 앱 정보를 등록하고, 게시 상태와 구글 화면에 보이는 이름을 더함 |
@@ -21,7 +22,7 @@
 
 1. [Google Cloud 콘솔](https://console.cloud.google.com)에서 프로젝트를 만들고 Google Auth Platform을 연다. 앱 이름과 이메일을 적고, 대상(Audience)은 External로 한다(프로젝트 `finsafe`). 이메일은 로그인하는 사람에게도 보인다.
    - 게시 상태가 "테스트 중"이어도 이름, 이메일, 프로필만 받으면 누구나 로그인할 수 있다([구글 도움말](https://support.google.com/cloud/answer/15549945)의 예외). 콘솔 화면에는 테스트 사용자만 된다고 적혀 있지만, 등록하지 않은 계정으로도 경고 없이 로그인됐다(2026-12-28).
-   - 구글 화면에 앱 이름 "FinSafe Advisor"가 나오는 것을 확인했다. 로고까지 나오려면 브랜드 인증을 받아야 한다.
+   - 앱 이름은 한글 "핀세이프"로 등록했고, 구글 화면에 그대로 나오는 것을 확인했다. 카카오와 네이버를 붙일 때도 같은 이름으로 등록한다. 로고까지 나오려면 브랜드 인증을 받아야 한다.
 2. Clients → Create client → Web application. Authorized redirect URIs에 `http://localhost:7860/auth/callback`을 넣는다. 만들 때 나오는 비밀번호(Client secret)는 쓰지 않으므로 적어 두지 않는다.
 3. 나온 Client ID만 Supabase의 Authentication → Sign In / Providers → Google의 Client IDs에 넣고 켠다. Client Secret은 비워 두고, "Skip nonce checks"는 켜지 않는다.
 4. 같은 화면에서 Email을 끈다(2026-12-27에 끔). 소셜 로그인만 쓰기로 했는데, 켜 두면 누구나 이메일로 가입할 수 있다.

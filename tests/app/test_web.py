@@ -279,6 +279,13 @@ def test_every_file_a_page_asks_for_is_served(open_client):
     assert {"/static/stage.js", "/static/chat.js", "/static/style.css"} <= seen
 
 
+@pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy"])
+def test_every_screen_carries_the_korean_name(open_client, name):
+    """사이트 이름은 한글 "핀세이프"다. FinSafe Advisor는 프로젝트 이름이라 고객 화면에 나오지 않는다 (작성자 결정 2026-12-28)."""
+    page = open_client().get(f"/static/{name}.html").text
+    assert re.search("<title>[^<]*핀세이프</title>", page) and re.search('class="brand"[^>]*>핀세이프<', page) and "FinSafe" not in page
+
+
 def test_screens_look_like_a_real_service(open_client):
     """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
     client = open_client(who="A")
