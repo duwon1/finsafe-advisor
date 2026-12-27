@@ -41,10 +41,14 @@ def today() -> date:
     return datetime.now(KOREA).date()
 
 
+def _mixed(nonce: str) -> str:
+    return hashlib.sha256(nonce.encode()).hexdigest()
+
+
 def google_address(client_id: str, nonce: str, back: str) -> str:
     """구글의 확인 화면. 구글에는 무작위 값을 섞은 것만 보내고, ID 토큰에 그것이 그대로 적혀 온다."""
     return f"{GOOGLE}?" + urlencode({"client_id": client_id, "redirect_uri": back, "response_type": "id_token", "scope": "openid email profile",
-                                     "nonce": hashlib.sha256(nonce.encode()).hexdigest(), "prompt": "select_account"})
+                                     "nonce": _mixed(nonce), "prompt": "select_account"})
 
 
 class PasswordDoor:
@@ -103,7 +107,9 @@ class GoogleDoor:
         try:
             if not nonce or not id_token:   # nonce가 없는데 물으면, nonce 없이 만든 남의 토큰이 통한다
                 raise SignedOut(error or ("ID 토큰 없음" if nonce else "시작한 브라우저가 아님"))
-            request.state.keys = self.base.sign_in(id_token, nonce)
+            if claims(id_token).get("nonce") != _mixed(nonce):   # Supabase도 보지만, 거기 설정 하나로 꺼질 수 있어서 여기서도 본다
+                raise SignedOut("다른 브라우저에서 시작한 로그인")
+            request.state.keys = self.base.sign_in(id_token, nonce)   # 서명과 우리 앱의 것인지는 Supabase가 본다
         except (SignedOut, Unreachable) as error:   # 고객에게는 다시 해 달라고만 하고, 까닭은 서버에 남긴다
             print(f"로그인 오류: {error!r}")
             return False

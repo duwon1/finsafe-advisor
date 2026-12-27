@@ -31,6 +31,7 @@ class FakeSupabase:
         self.tables = {"profiles": [], "talks": []}
         self.requests: list[httpx.Request] = []
         self.life = 3600       # 접근 토큰의 수명(초)
+        self.skip_nonce = False   # Supabase 화면의 "Skip nonce checks"
         self.down = False      # 켜면 모든 요청이 실패한다
         self.lose = 0          # 표에 쓰는 요청 가운데 몇 번째의 대답을 잃을지. 일은 되었는데 대답만 끊긴 것이다
         self.http = httpx.Client(transport=httpx.MockTransport(self._answer))
@@ -82,6 +83,8 @@ class FakeSupabase:
                 member, audience, mixed = self.id_tokens.get(body["id_token"], (None, None, None))
                 if body["provider"] != "google" or member is None or audience != CLIENT:
                     return httpx.Response(400, json={"error": "invalid request", "error_description": "Unacceptable audience in id_token"})
+                if self.skip_nonce:
+                    return self._tokens(member)
                 if bool(mixed) != bool(body.get("nonce")) or mixed and hashlib.sha256(body["nonce"].encode()).hexdigest() != mixed:
                     return httpx.Response(400, json={"error": "invalid nonce", "error_description": "Nonces mismatch"})
                 return self._tokens(member)

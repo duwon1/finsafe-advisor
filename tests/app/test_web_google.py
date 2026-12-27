@@ -117,6 +117,24 @@ def test_a_login_link_made_by_someone_else_does_not_work(fake, site):
     assert arrive(victim, link).json() == {"to": "/login?again"} and victim.get("/api/me").status_code == 401
 
 
+def test_the_link_is_refused_even_if_supabase_stops_checking(fake, site):
+    """Supabase 화면에서 "Skip nonce checks"가 켜져도, 우리 서버가 스스로 막는다."""
+    fake.skip_nonce = True
+    stranger, victim = TestClient(site()), TestClient(site())
+    link = fake.google(goes(stranger, "/auth/google"), "나쁜 사람")
+    victim.get("/auth/google", follow_redirects=False)
+    assert arrive(victim, link).json() == {"to": "/login?again"} and victim.get("/api/me").status_code == 401
+
+
+def test_a_failed_login_keeps_who_is_signed_in(fake, site, member):
+    """남이 보낸 링크를 눌렀다고 로그아웃되거나 하던 상담이 사라지지 않는다."""
+    client, stranger = member(), TestClient(site())
+    say(client)
+    before = kept_by_browser(client)
+    assert arrive(client, fake.google(goes(stranger, "/auth/google"), "나쁜 사람")).json() == {"to": "/login?again"}
+    assert kept_by_browser(client) == before and client.get("/api/me").json()["label"] == "김회원" and len(client.get("/api/chat").json()["messages"]) == 3
+
+
 @pytest.mark.parametrize("body", [{}, {"error": "access_denied"}, {"id_token": ""}, {"id_token": "x"}])
 def test_a_login_that_did_not_finish_goes_back_to_the_login_page(site, body):
     client = TestClient(site())
@@ -131,7 +149,7 @@ def test_the_page_that_google_returns_to_takes_the_token_out_of_the_address(site
 
 
 def test_the_login_starts_at_the_address_it_comes_back_to(site):
-    """127.0.0.1로 열고 localhost로 돌아오면 검증값 쿠키가 따라오지 않는다. 시작하기 전에 옮긴다."""
+    """127.0.0.1로 열고 localhost로 돌아오면 무작위 값 쿠키가 따라오지 않는다. 시작하기 전에 옮긴다."""
     client = TestClient(site(), base_url="http://127.0.0.1:7860")
     moved = goes(client, "/auth/google")
     assert moved == f"{SITE}/auth/google?moved" and kept_by_browser(client) == set()
@@ -329,11 +347,13 @@ def test_keys_that_cannot_be_renewed_sign_the_member_out(member, fake):
 
 def test_why_a_login_failed_is_written_for_the_operator(fake, site, capsys):
     client = TestClient(site())
-    for body in ({"id_token": "x"}, {"error": "access_denied\n가짜 줄"}):
-        client.get("/auth/google", follow_redirects=False)
-        client.post("/auth/callback", json=body)
+    other_app = fake.google(goes(client, "/auth/google").replace(CLIENT, "2-other.apps.googleusercontent.com"))
+    arrive(client, other_app)
+    client.get("/auth/google", follow_redirects=False)
+    client.post("/auth/callback", json={"error": "access_denied\n가짜 줄"})
     out = capsys.readouterr().out
     assert "Unacceptable audience" in out and "access_denied" in out and out.count("\n") == 2   # 줄바꿈을 넣어도 기록이 갈라지지 않는다
+    assert other_app.split("#id_token=")[1].split("&")[0] not in out   # 까닭만 남기고 토큰은 남기지 않는다
 
 
 def test_when_supabase_is_away_nobody_is_signed_out(member, fake):

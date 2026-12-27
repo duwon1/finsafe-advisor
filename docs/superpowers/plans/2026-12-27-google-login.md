@@ -11,7 +11,7 @@
 
 **Architecture:** 서버가 요청마다 상담 상태를 불러와 이어 가고 다시 저장한다(기억을 갖지 않는다). 로그인하는 문(`app/door.py`)과 상담 보관함(`app/talks.py`)을 갈아 끼운다: 설정이 있으면 Supabase, 없으면 전부터 쓰던 비밀번호와 파일. Supabase는 라이브러리 없이 REST로 부른다(`app/supabase.py`, httpx).
 
-**Tech Stack:** FastAPI, httpx, pydantic, Supabase Auth(PKCE)와 PostgREST, PostgreSQL RLS, 라이브러리 없는 JS
+**Tech Stack:** FastAPI, httpx, pydantic, Supabase Auth(ID 토큰)와 PostgREST, PostgreSQL RLS, 라이브러리 없는 JS
 
 **Spec:** `docs/specs/2026-12-27-members-and-hosting-design.md` 3장의 1차례
 

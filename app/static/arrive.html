@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
-<div class="gate"><header><span class="brand">FinSafe Advisor</span></header><main><p class="lead" role="status">로그인하고 있어요</p></main></div>
+<div class="gate"><header><span class="brand">FinSafe Advisor</span></header><main><p class="lead" role="status">로그인하고 있어요</p><p class="small">오래 걸리면 <a href="/login">다시 로그인해 주세요</a></p><noscript><p class="problem">이 브라우저에서는 로그인할 수 없어요. 자바스크립트를 켜 주세요.</p></noscript></main></div>
 <script type="module">
 // 구글이 주소의 # 뒤에 붙여 준 것을 꺼내 서버에 낸다. 주소창과 뒤로 가기에 남지 않게 먼저 지운다(브라우저의 방문 기록에는 남는다. 이 토큰만으로는 들어올 수 없다)
 const got = new URLSearchParams(location.hash.slice(1));
