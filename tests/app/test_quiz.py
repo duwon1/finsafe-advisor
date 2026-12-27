@@ -11,8 +11,8 @@ def swap(items):
 
 def test_asks_when_money_can_be_lost(product_by_id):
     quiz = q.make_quiz(product_by_id["F-002"], LOSS, FakeLLM([{"when": "금리가 오를 때"}]), shuffle=swap)
-    assert quiz.question == "이 상품은 어떤 때 손해를 볼 수 있을까요?" and quiz.options == ["손해 볼 일이 없어요", "금리가 오를 때", "잘 모르겠어요"]
-    assert (quiz.answer, quiz.lesson) == ("금리가 오를 때", "금리가 오를 때 손해를 볼 수 있어요.")
+    assert quiz.question == "이 상품은 언제 손해가 날 수 있을까요?" and quiz.options == ["손해가 나지 않아요", "금리가 오를 때", "잘 모르겠어요"]
+    assert (quiz.answer, quiz.lesson) == ("금리가 오를 때", "금리가 오를 때 손해가 날 수 있어요.")
     assert (quiz.source.label, quiz.source.text, quiz.tries) == ("상품 설명", LOSS, 0)
 
 

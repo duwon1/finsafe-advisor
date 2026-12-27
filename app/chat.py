@@ -37,34 +37,34 @@ TERMS = load_terms()
 
 MAX_QUESTIONS = 2
 QUESTIONS = {   # 물을 차례대로. 키는 Conditions의 칸
-    "period_months": "얼마 동안 넣어 두실 생각이세요?",
-    "amount_won": "얼마 정도를 넣으실 생각이세요?",
-    "purpose": "어디에 쓰실 돈인지 알려 주시겠어요?",
+    "period_months": "얼마 동안 넣어 두실 거예요?",
+    "amount_won": "금액은 얼마 정도 생각하세요?",
+    "purpose": "어디에 쓰실 돈이에요?",
 }
 REPLIES = {     # 물은 것마다 눌러서 답할 말
     "period_months": ["1년", "3년", "5년", "잘 모르겠어요"],
     "amount_won": ["500만 원", "1천만 원", "3천만 원", "잘 모르겠어요"],
     "purpose": ["노후 자금", "목돈 마련", "여유 자금", "잘 모르겠어요"],
 }
-FIRST_WORDS = ["안전하게 굴릴 상품을 찾고 있어요", "퇴직금 3천만 원을 3년 맡기고 싶어요", "원금 보장되는 걸로 주세요", "주식형 펀드 넣어 주세요"]
+FIRST_WORDS = ["위험이 낮은 상품 추천해 주세요", "퇴직금 3천만 원을 3년 넣고 싶어요", "원금 보장되는 상품으로 추천해 주세요", "주식형 펀드 추천해 주세요"]
 SHOW_OR_NOT = ["네, 보여 주세요", "아니요, 괜찮아요"]
-GREETING = "안녕하세요. 어떤 금융상품을 찾으세요? 기간이나 금액, 바라는 점을 편하게 말씀해 주세요."
-FOUND = {1: "상품 하나를 찾았어요.", 2: "두 상품을 찾았어요.", 3: "세 상품을 찾았어요.", 4: "네 상품을 찾았어요."}
-ASK_WHICH = {1: "궁금한 점을 편하게 물어보세요.", 2: "어느 쪽이 궁금하세요?"}
+GREETING = "안녕하세요, 핀세이프예요. 어떤 상품을 찾으세요? 금액과 기간을 알려 주시면 추천해 드릴게요."
+FOUND = {1: "이 상품을 추천해요.", 2: "이 두 상품을 추천해요.", 3: "이 세 상품을 추천해요.", 4: "이 네 상품을 추천해요."}
+ASK_WHICH = {1: "궁금한 점은 바로 물어보세요.", 2: "어느 쪽이 더 궁금하세요?"}
 AMONG = {2: "둘", 3: "셋", 4: "넷"}
-GUIDE = "저는 금융상품 상담만 도와드릴 수 있어요. 찾는 상품이나 추천받은 상품에 대해 말씀해 주세요."
-TRY_AGAIN = "말씀을 제대로 이해하지 못했어요. 조금 다르게 말씀해 주시겠어요?"
-NOTHING_SHOWN = "아직 추천해 드린 상품이 없어요. 어떤 상품을 찾으시는지 먼저 말씀해 주세요."
-WHICH_PRODUCT = "추천해 드린 상품 가운데 몇 번째 상품을 말씀하시는 건가요?"
-NO_THANKS = "알겠습니다. 바라는 점을 다르게 말씀해 주시면 다시 찾아볼게요."
-NOT_WRITTEN = "상품 정보에 없어요. 판매사에 물어보실 것에 적어 둘게요."
-CANNOT_ANSWER = "그건 제가 답할 수 없어요. 상품 정보에 있는 것만 말씀드려요."
-NOT_CHECKED = "지금은 확인하지 못했어요. 다시 한번 물어봐 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
-WHY_THESE = "조건에 맞는 후보 가운데 AI가 골랐어요. 고른 까닭을 따로 적지는 않아요."
-BEFORE_CHOOSING = "정하시기 전에 하나만 여쭤볼게요."
-ONCE_MORE = "상품에 적힌 글을 보시고 한 번만 더 골라 주세요."
-PICK_ONE = "보기 가운데 하나를 골라 주세요."
-SUMMED = "상담 내용을 정리했어요. 가입은 하지 않았어요."
+GUIDE = "금융상품에 대해서만 답할 수 있어요. 찾는 상품이나 추천받은 상품에 대해 물어봐 주세요."
+TRY_AGAIN = "잘 이해하지 못했어요. 조금 다르게 말씀해 주시겠어요?"
+NOTHING_SHOWN = "아직 추천한 상품이 없어요. 어떤 상품을 찾으시는지 먼저 알려 주세요."
+WHICH_PRODUCT = "추천한 상품 중에서 몇 번 상품인지 알려 주세요."
+NO_THANKS = "알겠어요. 조건을 바꿔서 말씀해 주시면 다시 찾아볼게요."
+NOT_WRITTEN = "상품 설명에는 없는 내용이에요. 금융회사에 물어볼 목록에 적어 둘게요."
+CANNOT_ANSWER = "그건 답하기 어려워요. 상품 설명에 있는 내용만 알려 드릴 수 있어요."
+NOT_CHECKED = "지금은 확인하지 못했어요. 다시 물어봐 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
+WHY_THESE = "조건에 맞는 상품 중에서 AI가 골랐어요. 더 자세한 이유는 알려 드리기 어려워요."
+BEFORE_CHOOSING = "고르기 전에 하나만 확인할게요."
+ONCE_MORE = "상품 설명을 보고 다시 답해 주세요."
+PICK_ONE = "보기에서 하나를 골라 주세요."
+SUMMED = "상담 내용을 정리했어요. 핀세이프에서는 가입할 수 없어요."
 
 
 class Message(BaseModel):
@@ -121,7 +121,7 @@ class Chat:
         self.shown: list[Card] = []        # 고객에게 보여 준 추천
         self.cautions: dict[str, Cautions] = {}   # 상품마다 찾아 둔 주의할 점. 상품 설명만 보고 정해져 다시 찾지 않는다
         self.quiz: Quiz | None = None      # 답을 기다리는 이해 확인 질문
-        self.to_ask: list[str] = []        # 상품 정보에 없어서 판매사에 물어볼 것
+        self.to_ask: list[str] = []        # 상품 정보에 없어서 금융회사에 물어볼 것
         self.summary: Summary | None = None   # 마지막으로 보여 준 상담 요약
         self.offered: list[Card] = []      # 요구에 맞지 않아, 보여 줄지 먼저 물은 추천
         self.result: ConsultResult | None = None
@@ -292,8 +292,7 @@ class Chat:
         if missing:
             self.offered, self.phase = cards, "보여 줄까요"
             names = ", ".join(f"'{need}'" for need in missing)
-            return self._reply(f"제가 고른 상품 가운데 {names}에 맞는다고 확인된 것이 없어요. "
-                               "꼭 필요하시면 다른 상품은 맞지 않을 수 있어요. 그래도 보여 드릴까요?")
+            return self._reply(f"{names} 조건에 맞는 상품은 찾지 못했어요. 조건에 맞지 않는 상품이라도 보여 드릴까요?")
         return self._show(cards, on_step)
 
     def _card(self, product_id: str) -> Card:
@@ -317,7 +316,7 @@ class Chat:
         for card, product in zip(cards, products):
             card.lines = compared.lines[card.product_id] or [kind_line(product)]
         self.shown, self.offered, self.phase = cards, [], "대화"
-        words = [self._refused_kind() + FOUND[len(cards)], risk_order(products), ASK_WHICH.get(len(cards), "어느 상품이 궁금하세요?")]
+        words = [self._refused_kind() + FOUND[len(cards)], risk_order(products), ASK_WHICH.get(len(cards), "어느 상품이 더 궁금하세요?")]
         return self._reply(" ".join(word for word in words if word), cards=cards)
 
     def _refused_kind(self) -> str:
@@ -326,8 +325,7 @@ class Chat:
         of_kind = [p for p in self.products if p.product_type == kind]
         if not of_kind or any(is_suitable(self.customer.risk_type, p) for p in of_kind):
             return ""
-        return (f"말씀하신 {kind} 상품은 고객님의 투자성향({self.customer.risk_type})보다 위험해서 권해 드릴 수 없어요. "
-                "대신 성향에 맞는 ")
+        return (f"{kind} 상품은 고객님 투자성향({self.customer.risk_type})보다 위험해서 추천할 수 없어요. 대신 ")
 
     # ---- 물음에 답하기 ----
 
@@ -383,7 +381,7 @@ class Chat:
         understood, note, lead, sources = None, None, "", []
         if quiz:
             understood, sources = "확인함" if right else "확인 못 함", [quiz.source]
-            note = f"{quiz.topic} 알고 고르셨어요." if right else f"{quiz.topic} 아직 확인하지 못했어요. 판매사에서 설명을 다시 들으세요."
+            note = f"{quiz.topic} 확인했어요." if right else f"{quiz.topic} 아직 확인하지 못했어요. 가입하기 전에 금융회사에서 설명을 다시 들으세요."
             lead = f"맞아요. {quiz.lesson} " if right else f"{quiz.lesson} "
         with self._telling(on_step):
             self.log.add(STEP_CHOICE, card.name, detail={"product_id": card.product_id, "understood": understood, "to_ask": self.to_ask})

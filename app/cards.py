@@ -30,7 +30,7 @@ class Summary(BaseModel):
     cautions: list[str]
     understood: Literal["확인함", "확인 못 함"] | None   # 이해 확인 결과. 원금이 보장되는 상품은 묻지 않는다
     note: str | None                                     # 그 결과를 고객에게 하는 말. 물은 것만 적는다
-    to_ask: list[str]                                    # 판매사에 물어볼 것. 고객이 한 말 그대로
+    to_ask: list[str]                                    # 금융회사에 물어볼 것. 고객이 한 말 그대로
 
 
 def grade_words(product: Product) -> str:
@@ -58,13 +58,13 @@ def risk_order(products: list[Product]) -> str:
 def fit_points(product: Product, conditions: Conditions, risk_type: RiskType) -> list[str]:
     points = []
     if product.risk_grade is not None and is_suitable(risk_type, product):
-        points.append(f"투자성향({risk_type})에 맞는 위험등급이에요")
+        points.append(f"투자성향({risk_type})에 맞는 등급이에요")
     if product.principal_protected:
-        points.append("원금이 보장되는 상품이에요")
+        points.append("원금이 보장돼요")
     if conditions.product_type is not None and conditions.product_type == product.product_type:
         points.append(f"말씀하신 {product.product_type} 상품이에요")
     if conditions.risk_preference == "낮게" and (product.principal_protected or product.risk_grade in SAFER):
-        points.append("위험이 낮은 상품을 바라신 말씀에 맞아요")
+        points.append("말씀하신 대로 위험이 낮은 편이에요")
     if conditions.risk_preference == "높게" and product.risk_grade in RISKIER:
-        points.append("위험을 더 감수하겠다는 말씀에 맞아요")
+        points.append("말씀하신 대로 위험이 높은 편이에요")
     return points

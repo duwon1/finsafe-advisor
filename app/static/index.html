@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>핀세이프</title><meta name="description" content="투자성향에 맞는 금융상품을 찾고, 손해를 볼 수 있는 경우를 먼저 알려 주는 AI 챗봇">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>금융상품 추천 AI | 핀세이프</title><meta name="description" content="내 투자성향에 맞는 예금, 펀드, 보험을 추천하는 AI, 핀세이프">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
@@ -9,38 +9,40 @@
 <header class="top"><a class="brand" href="/">핀세이프</a><a class="line" href="/login">로그인</a></header>
 <main>
   <section class="scene in" data-pose="hero"><div class="up">
-    <h1 class="big">수익보다<br>손해를 먼저 말하는 AI</h1>
-    <p class="sub">투자성향에 맞는 금융상품을 찾아 드려요. 상품 설명에 있는 것만 말하고, 정하시기 전에 손해 볼 수 있는 경우를 아시는지 여쭤봐요.</p>
-    <div class="acts"><a class="solid" href="/login">상담 시작하기</a></div>
+    <h1 class="big">내게 맞는 금융상품을<br>AI가 추천해 드려요</h1>
+    <p class="sub">예금, 펀드, 보험 중에서 내 투자성향에 맞는 상품을 찾아 드려요. 금액과 기간을 알려 주세요.</p>
+    <div class="acts"><a class="solid" href="/login">추천받기</a></div>
   </div></section>
   <section class="scene" data-pose="ask"><div class="up">
-    <p class="label">상담 예시</p>
-    <p class="big said">퇴직금 3천만 원을<br>안전하게 굴리고 싶어요</p>
-    <p class="sub">이렇게 말하면 AI가 맡길 기간처럼 빠진 조건을 물어봐요. 투자성향보다 위험한 상품은 미리 걸러 내요.</p>
+    <p class="label">이렇게 말해 보세요</p>
+    <p class="big said">퇴직금 3천만 원을<br>3년 동안 넣고 싶어요</p>
+    <p class="sub">조건을 다 적지 않아도 괜찮아요. 더 필요한 건 AI가 물어봐요.</p>
   </div></section>
   <section class="scene" data-pose="out"><div class="up">
-    <p class="label">적혀 있지 않은 것을 물으면</p>
-    <p class="big">상품 정보에<br>없어요</p>
-    <p class="sub">비슷한 말로 둘러대지 않고 없다고 말해요. 물어보신 것은 판매사에 물어볼 질문으로 적어 드려요.</p>
+    <p class="label">추천받은 상품이 궁금하면</p>
+    <p class="big">수수료는 얼마고<br>중간에 해지하면?</p>
+    <p class="sub">상품 설명에서 찾아 바로 답해 드려요. 설명에 없는 내용은 금융회사에 물어볼 목록으로 정리해 드리고요.</p>
   </div></section>
   <section class="scene" data-pose="lit"><div class="up">
-    <p class="label">상품을 고르시면</p>
-    <p class="big">어떤 때 손해를<br>볼 수 있을까요?</p>
-    <p class="sub">정하시기 전에 하나만 여쭤봐요. 모르셔도 괜찮아요. 상품 설명에 적힌 문장을 보여 드리고 다시 알려 드려요.</p>
+    <p class="label">상품을 고르기 전에</p>
+    <p class="big">언제 손해가 나는지도<br>확인하세요</p>
+    <p class="sub">펀드는 원금을 잃을 수 있어요. 어떤 때 손해가 나는지 질문 하나로 확인하고, 헷갈리면 다시 설명해 드려요.</p>
   </div></section>
   <section class="scene how" data-pose="how">
-    <div><h2>이렇게 골라서 추천해요</h2>
+    <div><h2>추천받는 순서</h2>
       <ol class="rows">
-        <li><b>투자성향보다 위험한 상품은 빼요</b><span>AI의 판단에 맡기지 않고 정해진 규칙으로 걸러요. 안정형이라면 위험등급이 있는 상품 중에서는 위험이 가장 낮은 6등급만 남아요.</span></li>
-        <li><b>상품 설명에 있는 것만 말해요</b><span>AI가 답한 문장마다 근거가 상품 설명에 있는지 찾아보고, 없으면 그 문장은 빼요. AI가 뜻을 잘못 옮길 때도 있어서 근거가 된 문장도 같이 보여 드려요.</span></li>
-        <li><b>상담 내용을 한 장으로 정리해요</b><span>고르신 상품, 꼭 알아 두실 점, 판매사에 물어볼 것을 모아 드려요. 지난 상담에서 다시 볼 수 있어요.</span></li>
+        <li><b>투자성향 확인</b><span>결과를 알면 고르고, 모르면 질문 11개로 알아봐요.</span></li>
+        <li><b>조건 말하기</b><span>금액과 기간, 원하는 상품을 말해 주세요.</span></li>
+        <li><b>상품 비교</b><span>투자성향보다 위험한 상품은 빼고 추천해요. 무엇에 투자하는지, 언제 손해가 나는지 비교해 드려요.</span></li>
+        <li><b>상담 요약</b><span>고른 상품과 주의할 점, 금융회사에 물어볼 것을 한 장으로 정리해 드려요.</span></li>
       </ol></div>
-    <div><h2>이런 일은 하지 않아요</h2>
+    <div><h2>알아 두세요</h2>
       <ol class="rows">
-        <li><b>가입과 결제</b><span>상품을 추천하고, 상담 내용을 정리해 드리는 데까지만 해요.</span></li>
-        <li><b>공식 투자성향 진단</b><span>11가지 질문으로 성향을 알아볼 수 있지만, 금융회사의 진단을 대신하지는 못해요.</span></li>
+        <li><b>가입과 결제는 하지 않아요</b><span>핀세이프는 추천과 상담까지만 해요.</span></li>
+        <li><b>AI 답변은 틀릴 수 있어요</b><span>답변에 붙은 상품 설명을 꼭 함께 확인하세요.</span></li>
+        <li><b>투자성향 결과는 참고용이에요</b><span>금융회사에서 가입할 때는 다시 진단받아야 해요.</span></li>
       </ol></div>
-    <div class="end"><p>포트폴리오로 만든 서비스예요. 여기 나오는 상품은 실제로 판매하는 상품이 아니에요. <a href="/privacy">개인정보 안내</a></p><a class="solid" href="/login">상담 시작하기</a></div>
+    <div class="end"><p>개인이 만든 서비스예요. 여기 나오는 상품은 실제로 판매하는 상품이 아니에요. <a href="/privacy">개인정보 처리방침</a></p><a class="solid" href="/login">추천받기</a></div>
   </section>
 </main>
 <script type="module">

@@ -326,6 +326,14 @@ def test_screens_look_like_a_real_service(open_client):
     assert "실제로 판매하는 상품이 아니에요" in pages[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
 
 
+def test_the_waiting_words_follow_the_steps(open_client):
+    """화면은 끝난 단계의 이름을 보고 다음에 하는 일을 말한다. 단계의 이름만 바꾸면 말이 멈춘다."""
+    from app.steps import TITLES
+    doing = re.search(r"const DOING = \{(.*?)\};", open_client().get("/static/live.js").text, re.S)[1]
+    named = re.findall(r"'([^']+)': '", doing)
+    assert named and set(named) <= set(TITLES.values())
+
+
 def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):
     client = open_client(who="A")
     monkeypatch.setattr(web.Chat, "add_product", lambda self, product: (_ for _ in ()).throw(SearchError("꺼짐")))
@@ -369,7 +377,7 @@ def test_the_steps_go_with_the_answer_not_with_the_question_asked_again(open_cli
     say(client)
     client.post("/api/chat/choose", json={"product_id": "F-001"})
     answer, again = say(client, "오를까요?")[-1]["messages"]
-    assert [s["title"] for s in answer["steps"]] == ["질문에 답하기"] and again["options"] and again["steps"] == []
+    assert [s["title"] for s in answer["steps"]] == ["답변"] and again["options"] and again["steps"] == []
 
 
 def test_main_page_tells_what_the_service_does_now(open_client):
@@ -377,5 +385,5 @@ def test_main_page_tells_what_the_service_does_now(open_client):
     page = open_client().get("/").text
     for gone in ("AI가 쓴 문장마다", "한 번 더 확인하는", "다시 읽고", "처음 쓴 문장", "고쳤는지", "추천 이유"):
         assert gone not in page, gone
-    for now in ("손해를 먼저 말하는", "상품 정보에", "어떤 때 손해를", "판매사에 물어볼"):
+    for now in ("금융상품 추천 AI", "투자성향에 맞는 상품", "언제 손해가 나는지", "금융회사에 물어볼", "질문 11개"):
         assert now in page, now

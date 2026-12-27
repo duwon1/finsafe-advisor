@@ -10,23 +10,24 @@
   <header><a class="brand" href="/">핀세이프</a></header>
   <main id="ask" hidden>
     <h1 id="risk"></h1>
-    <p class="lead">그 뒤로 소득, 재산, 투자 목적 중에 바뀐 게 있으세요?</p>
-    <dl class="facts"><div><dt>정한 날</dt><dd id="day"></dd></div><div><dt>추천해 드릴 수 있는 상품</dt><dd id="grades"></dd></div></dl>
-    <div class="acts"><button class="solid" id="same">그대로예요</button><button class="line" id="changed">바뀐 게 있어요</button></div>
+    <p class="lead">그사이 소득이나 재산, 투자 목적이 바뀌었나요?</p>
+    <dl class="facts"><div><dt>확인한 날</dt><dd id="day"></dd></div><div><dt>추천받을 수 있는 상품</dt><dd id="grades"></dd></div></dl>
+    <p class="small">위험등급은 숫자가 작을수록 위험해요.</p>
+    <div class="acts"><button class="solid" id="same">그대로예요</button><button class="line" id="changed">바뀌었어요</button></div>
   </main>
   <main id="pick" hidden>
-    <h1>투자성향을 골라 주세요</h1>
-    <p class="lead" id="guide">은행이나 증권사에서 진단받은 적이 있으면 그 결과를 고르세요. 두 가지 사이에서 고민되면 위에 있는 쪽이 더 안전해요.</p>
-    <a class="line unsure" id="unsure" href="/survey">잘 모르겠어요, 질문에 답할게요</a>
+    <h1>투자성향을 알려 주세요</h1>
+    <p class="lead" id="guide">은행이나 증권사에서 받은 결과가 있으면 그대로 고르세요.</p>
+    <a class="line unsure" id="unsure" href="/survey">모르면 질문 11개로 알아보기</a>
     <form id="form">
       <fieldset class="types"><legend>투자성향</legend>
-        <label><input type="radio" name="risk" value="안정형" required><span><b>안정형</b>원금을 잃고 싶지 않아요. 예금 이자 정도면 돼요.</span></label>
-        <label><input type="radio" name="risk" value="안정추구형" required><span><b>안정추구형</b>손해는 되도록 피하면서 예금보다 조금 더 벌고 싶어요.</span></label>
-        <label><input type="radio" name="risk" value="위험중립형" required><span><b>위험중립형</b>예금보다 더 벌 수 있다면 어느 정도의 손해는 괜찮아요.</span></label>
-        <label><input type="radio" name="risk" value="적극투자형" required><span><b>적극투자형</b>손해를 볼 수 있어도 높은 수익을 바라요.</span></label>
-        <label><input type="radio" name="risk" value="공격투자형" required><span><b>공격투자형</b>크게 잃을 수 있어도 훨씬 높은 수익을 바라요.</span></label>
+        <label><input type="radio" name="risk" value="안정형" required><span><b>안정형</b>예금 이자 정도면 충분해요. 원금은 지키고 싶어요.</span></label>
+        <label><input type="radio" name="risk" value="안정추구형" required><span><b>안정추구형</b>큰 손해는 싫지만 예금보다는 더 받고 싶어요.</span></label>
+        <label><input type="radio" name="risk" value="위험중립형" required><span><b>위험중립형</b>수익이 더 난다면 어느 정도 손해는 괜찮아요.</span></label>
+        <label><input type="radio" name="risk" value="적극투자형" required><span><b>적극투자형</b>손해를 보더라도 높은 수익을 바라요.</span></label>
+        <label><input type="radio" name="risk" value="공격투자형" required><span><b>공격투자형</b>원금을 많이 잃을 수 있어도 큰 수익을 원해요.</span></label>
       </fieldset>
-      <div class="acts"><button class="solid">이 성향으로 시작하기</button><button class="line" type="button" id="back" hidden>취소</button></div>
+      <div class="acts"><button class="solid">시작하기</button><button class="line" type="button" id="back" hidden>취소</button></div>
     </form>
   </main>
   <p class="problem" id="problem" role="alert" hidden></p>
@@ -61,7 +62,7 @@ if (r?.ok) {
   if (me.state === '기한 지남') $('guide').textContent = me.guide;
   if (me.guide || asked.has('change')) pick(!me.guide);
   else {
-    $('risk').textContent = `투자성향은 ${me.risk_type}이에요`; $('grades').textContent = `위험 ${me.grades}(1등급이 가장 위험), 등급이 없는 예금과 보험`;
+    $('risk').textContent = `투자성향은 ${me.risk_type}이에요`; $('grades').textContent = `위험등급 ${me.grades} 상품, 예금, 보험`;
     $('day').textContent = new Date(me.diagnosed_on + 'T00:00').toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }); $('ask').hidden = false;
   }
 } else if (r?.status === 401) location.href = '/login';

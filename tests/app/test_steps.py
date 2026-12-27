@@ -11,11 +11,11 @@ from app.steps import step_view
     (LogEntry(step="위험 성향 확인", result="진단 없음"), "투자성향", ["진단 없음"]),
     (LogEntry(step="조건 추출", result="조건 2개", detail={"conditions": {
         "purpose": None, "period_months": 36, "amount_won": 30000000, "product_type": "채권형", "risk_preference": None}}),
-     "읽은 조건", ["3년", "3,000만 원", "채권형"]),
-    (LogEntry(step="조건 추출", result="조건 0개", detail={"conditions": {"purpose": None}}), "읽은 조건", ["읽은 조건 없음"]),
+     "원하는 조건", ["3년", "3,000만 원", "채권형"]),
+    (LogEntry(step="조건 추출", result="조건 0개", detail={"conditions": {"purpose": None}}), "원하는 조건", ["말씀하신 조건 없음"]),
     (LogEntry(step="적합성 검사", result="허용 3건, 제외 9건", basis="금융소비자보호법 제17조 제3항"),
-     "투자성향에 맞는 등급만 남김", ["3건", "9건"]),
-    (LogEntry(step="꼭 원하는 것", result="원금 보장"), "꼭 원하는 것", ["원금 보장"]),
+     "위험등급 확인", ["3건", "9건"]),
+    (LogEntry(step="꼭 원하는 것", result="원금 보장"), "꼭 필요한 조건", ["원금 보장"]),
 ])
 def test_each_step_is_told_in_plain_words(entry, title, words):
     view = s.step_view(entry, {})
@@ -30,11 +30,11 @@ def test_checks_keep_what_was_said_first_and_what_went_out():
 
 
 @pytest.mark.parametrize("where, words", [
-    ("상품 정보", "상품 정보에서 찾음"), ("낱말 풀이", "낱말 풀이에서 찾음"), ("추천한 까닭", "말씀하신 조건에 맞는 점을 보여 줌"), ("없음", "상품 정보에 없음"),
-    ("답할 수 없음", "상품 정보로 답할 수 없는 물음"), ("어느 상품인지 모름", "어느 상품인지 다시 물음"), ("못 읽음", "AI의 답을 읽지 못함")])
+    ("상품 정보", "상품 정보에서 찾음"), ("낱말 풀이", "낱말 풀이에서 찾음"), ("추천한 까닭", "조건에 맞는 점을 보여 줌"), ("없음", "상품 정보에 없음"),
+    ("답할 수 없음", "상품 정보로 답할 수 없는 질문"), ("어느 상품인지 모름", "어느 상품인지 다시 확인"), ("못 읽음", "AI의 답을 읽지 못함")])
 def test_an_answer_says_where_it_was_found(where, words):
     view = s.step_view(LogEntry(step="질문에 답하기", result=where, detail={"question": "q", "dropped": 0, "lines": []}), {})
-    assert (view["title"], view["text"], view["note"], view["checks"]) == ("질문에 답하기", words, None, [])
+    assert (view["title"], view["text"], view["note"], view["checks"]) == ("답변", words, None, [])
 
 
 def test_sentences_left_out_are_not_hidden():
@@ -46,7 +46,7 @@ def test_sentences_left_out_are_not_hidden():
 def test_products_are_told_by_name():
     names = {"F-001": "한빛 MMF", "F-002": "누리 채권"}
     picked = s.step_view(LogEntry(step="추천 선택", result="추천 2건", detail={"recommended": ["F-002", "F-001"]}), names)
-    assert (picked["title"], picked["text"]) == ("AI가 상품을 고름", "누리 채권, 한빛 MMF")
+    assert (picked["title"], picked["text"]) == ("AI 추천", "누리 채권, 한빛 MMF")
     assert s.step_view(LogEntry(step="추천 선택", result="오류"), names)["text"] == "오류"
     assert s.step_view(LogEntry(step="상품 견주기", result="2개", detail={"products": ["F-001", "F-002"], "dropped": 0}), names)["text"] == "한빛 MMF, 누리 채권"
     assert s.step_view(LogEntry(step="주의 문장", result="2개", detail={"product_id": "F-001"}), names)["text"] == "한빛 MMF: 2개"
@@ -54,7 +54,7 @@ def test_products_are_told_by_name():
 
 def test_the_understanding_check_tells_the_result():
     view = s.step_view(LogEntry(step="이해 확인", result="다시 설명함", detail={"product_id": "F-001"}), {"F-001": "한빛 MMF"})
-    assert (view["title"], view["text"]) == ("이해 확인", "다시 설명함")
+    assert (view["title"], view["text"]) == ("손실 위험 확인", "다시 설명함")
 
 
 @pytest.mark.parametrize("months, text", [(36, "3년"), (6, "6개월"), (18, "1년 6개월")])
@@ -71,8 +71,8 @@ def test_search_step_says_how_many_were_searched_and_found():
     entry = LogEntry(step=STEP_RETRIEVE, result="후보 10건", detail={"searched": 7404, "shortlist": list("abcdefghij"), "matched": [2] * 9 + [1],
                                                                  "product_type": "주식형", "risk_preference": "높게"})
     view = step_view(entry, {})
-    assert view["title"] == "상품 검색 (RAG)" and view["text"] == "7,404개에서 10개를 찾음"
-    assert "찾은 10개 가운데 말씀하신 상품 종류와 위험 정도에 맞는 것은 9개" in view["note"]
+    assert view["title"] == "상품 검색" and view["text"] == "7,404개 중 10개 찾음"
+    assert "찾은 10개 중 9개가 말씀하신 상품 종류와 위험 정도에 맞아요" in view["note"]
 
 
 def test_search_step_without_stated_conditions_only_tells_the_order():

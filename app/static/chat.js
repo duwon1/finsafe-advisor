@@ -21,20 +21,20 @@ const LONG = 130;   // 이보다 긴 원문은 몇 줄만 보여 준다
 function source(words, label = '근거') {
   const q = el('q', '', words), line = el('p', 'source', label ? el('b', '', label) : null, q);
   if (words.length <= LONG) return line;
-  const more = el('button', 'more', '모두 보기');
+  const more = el('button', 'more', '더 보기');
   more.type = 'button'; line.classList.add('cut');
   more.onclick = () => { line.classList.remove('cut'); more.remove(); };
   return el('div', '', line, more);
 }
 const tuck = (words, ...inside) => el('details', 'proof', el('summary', '', words), ...inside);
-const lines = card => el('ul', 'reasons', ...card.lines.map(l => el('li', '', el('p', '', l.text), tuck('근거 보기', source(l.source.text, l.source.label)))));
-const fits = card => card.fits.length ? el('section', 'fits', el('h4', '', '맞는 점'), el('ul', '', ...card.fits.map(words => el('li', '', words)))) : null;
+const lines = card => el('ul', 'reasons', ...card.lines.map(l => el('li', '', el('p', '', l.text), tuck('상품 설명 보기', source(l.source.text, l.source.label)))));
+const fits = card => card.fits.length ? el('section', 'fits', el('h4', '', '조건에 맞는 점'), el('ul', '', ...card.fits.map(words => el('li', '', words)))) : null;
 // 답의 근거가 된 원문. 많으면 접어 둔다
 function grounds(list) {
   const all = list.map(s => source(s.text, s.label));
-  return all.length > 2 ? [tuck(`근거 원문 ${all.length}개 보기`, ...all)] : all;
+  return all.length > 2 ? [tuck(`상품 설명 ${all.length}개 보기`, ...all)] : all;
 }
-const warn = card => card.cautions?.length ? el('section', 'warn', el('h4', '', '꼭 알아 두세요'), ...card.cautions.map(words => el('q', '', words))) : null;
+const warn = card => card.cautions?.length ? el('section', 'warn', el('h4', '', '꼭 확인하세요'), ...card.cautions.map(words => el('q', '', words))) : null;
 const RISK = ['매우 높은 위험', '높은 위험', '다소 높은 위험', '보통 위험', '낮은 위험', '매우 낮은 위험'];   // 1등급부터 6등급까지의 공식 이름
 function grade(words) {   // 위험등급이 있으면 여섯 칸 가운데 어디인지도 그린다. 1등급이 가장 위험하다
   const [, n] = /^위험 ([1-6])등급$/.exec(words) ?? [], row = el('div', 'grade', el('b', '', n ? `${RISK[n - 1]} (${n}등급)` : words));
@@ -45,7 +45,7 @@ function grade(words) {   // 위험등급이 있으면 여섯 칸 가운데 어�
 }
 function cardBox(card, number) {
   const needs = card.needs.length ? el('ul', 'needs', ...card.needs.map(n => el('li', n.answer === '맞음' ? 'met' : 'unmet', `${n.need}: ${n.answer === '정보에 없음' ? '확인 못 함' : n.answer}`))) : null;
-  const pick = el('button', 'line pick', '이 상품으로 할게요');
+  const pick = el('button', 'line pick', '이 상품 선택');
   pick.dataset.id = card.product_id;
   pick.onclick = () => choose(card.product_id, number);
   return el('article', 'card', el('h3', '', el('span', '', `${number}번`), ' ', el('span', '', card.name)), grade(card.grade), el('div', 'because', needs, lines(card), fits(card)), warn(card), el('div', 'take', pick));
@@ -60,8 +60,8 @@ function receipt(s) {
   const more = el('button', 'line', '더 물어보기'), again = el('button', 'solid', '새 상담');
   more.onclick = () => text.focus();
   again.onclick = guard(fresh);
-  const known = s.understood ? el('section', s.understood === '확인함' ? '' : 'unsure', el('h4', '', '이해 확인'), el('p', '', s.note)) : null;
-  const ask = s.to_ask.length ? el('section', '', el('h4', '', '판매사에 물어보실 것'), el('ul', '', ...s.to_ask.map(words => el('li', '', words)))) : null;
+  const known = s.understood ? el('section', s.understood === '확인함' ? '' : 'unsure', el('h4', '', '손실 위험'), el('p', '', s.note)) : null;
+  const ask = s.to_ask.length ? el('section', '', el('h4', '', '금융회사에 물어볼 것'), el('ul', '', ...s.to_ask.map(words => el('li', '', words)))) : null;
   return el('article', 'card receipt', el('header', '', el('p', '', '상담 요약'), el('h3', '', s.name), grade(s.grade)), known || ask ? el('div', 'notes', known, ask) : null, warn(s), el('div', 'acts', more, again));
 }
 // 이해 확인의 보기. 답하면 잠기고, 고른 것이 표시된다
@@ -74,7 +74,7 @@ const latest = (selector, root = log) => [...root.querySelectorAll(selector)].at
 // AI가 고친 말의 흔적과, 누르면 열리는 검사 과정
 function look(steps) {
   const fixed = steps.flatMap(s => s.checks).filter(c => c.shown !== '그대로').length;
-  const mark = el('i', 'mark'), summary = el('summary', '', fixed ? mark : null, fixed ? `AI가 고친 문장 ${fixed}개` : '확인 과정 보기'), trace = el('details', 'look' + (fixed ? ' some' : ''), summary);
+  const mark = el('i', 'mark'), summary = el('summary', '', fixed ? mark : null, fixed ? `AI가 고친 문장 ${fixed}개` : '답변 과정 보기'), trace = el('details', 'look' + (fixed ? ' some' : ''), summary);
   mark.setAttribute('aria-hidden', 'true');
   const checked = steps.filter(s => s.checks.length), plain = steps.filter(s => !s.checks.length);
   const process = el('div', 'process',
@@ -130,7 +130,7 @@ async function load() {
     if (view.pending) { show({ role: '고객', text: view.pending }); waiting = { words: view.pending, said }; }
     log.classList.remove('first'); log.append(living('답변을 준비하고 있어요', app, down).box); watch();
   } else if (waiting) {
-    if (said <= waiting.said) giveBack(waiting.words, '답을 만들지 못했어요. 다시 보내 주세요.');
+    if (said <= waiting.said) giveBack(waiting.words, '답변하지 못했어요. 다시 보내 주세요.');
     waiting = null;
   }
   down();
@@ -158,7 +158,7 @@ async function past(t, button) {
   if (busy) return;
   const talk = await (await call(`/api/talks/${t.chat_id}`)).json();
   log.classList.remove('first');
-  log.replaceChildren(el('p', 'notice', `${day(talk.created_at)} 상담 기록이에요. 보기만 할 수 있어요.`)); talk.messages.forEach(show);
+  log.replaceChildren(el('p', 'notice', `${day(talk.created_at)}에 한 상담이에요`)); talk.messages.forEach(show);
   for (const b of log.querySelectorAll('.take, .receipt .acts')) b.remove();
   for (const b of log.querySelectorAll('.options button')) b.disabled = true;
   for (const b of $('talks').children) b.removeAttribute('aria-current');
@@ -174,7 +174,7 @@ async function say(words) {
   if (busy || !words) return;
   const typed = text.value === '' || text.value.trim() === words;
   glass.stop();
-  const mine = show({ role: '고객', text: words, cards: [] }), live = living('말씀하신 내용을 읽고 있어요', app, down);
+  const mine = show({ role: '고객', text: words, cards: [] }), live = living('조건을 확인하고 있어요', app, down);
   log.querySelectorAll('.notice.problem').forEach(n => n.remove());
   log.classList.remove('first'); mine.classList.add('new'); live.box.classList.add('new'); log.append(live.box); if (typed) { text.value = ''; grow(); } lock(true); down();
   let last = { type: 'error', text: '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.' };
@@ -206,7 +206,7 @@ async function recover(words) {
 function print(box) { if (!still()) box.querySelector('.receipt').animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0 0 0 0)'], transform: ['translateY(-26px)', 'none'] }, { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' }); }
 async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
   if (busy) return;
-  const words = `${number}번으로 할게요`, mine = show({ role: '고객', text: words }), live = living('고르신 상품을 확인하고 있어요', app, down);
+  const words = `${number}번으로 할게요`, mine = show({ role: '고객', text: words }), live = living('선택한 상품을 확인하고 있어요', app, down);
   log.querySelectorAll('.notice.problem').forEach(n => n.remove());
   mine.classList.add('new'); live.box.classList.add('new'); log.append(live.box); lock(true); down();
   try {

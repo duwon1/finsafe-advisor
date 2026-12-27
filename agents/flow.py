@@ -48,10 +48,10 @@ from search.index import Retriever
 from search.shortlist import build_shortlist, match_count
 
 DIAGNOSIS_MESSAGE = "투자성향 진단 결과가 없어 추천할 수 없어요. 먼저 투자성향 진단을 받아 주세요."
-NO_SUITABLE_MESSAGE = "고객님의 투자성향에 맞는 후보 상품이 없어요."
+NO_SUITABLE_MESSAGE = "고객님 투자성향에 맞는 상품이 없어요."
 NO_GROUNDED_MESSAGE = "근거를 확인할 수 있는 추천이 없어요. 상담원에게 문의해 주세요."
-NO_PICK_MESSAGE = "조건에 맞는 상품을 고르지 못했어요. 바라는 점을 조금 다르게 말씀해 주세요."
-ERROR_MESSAGE = "AI의 답을 읽지 못했어요. 다시 시도해 주세요."
+NO_PICK_MESSAGE = "조건에 맞는 상품을 찾지 못했어요. 조건을 바꿔서 말씀해 주세요."
+ERROR_MESSAGE = "답변하지 못했어요. 다시 시도해 주세요."
 SEARCH_ERROR_MESSAGE = "상품을 찾지 못했어요. 다시 시도해 주세요."
 TOP_K = 10  # 검색으로 추천 단계에 넘기는 후보 수
 EXCLUSION_TOP_K = 5  # 화면에 보여 주는 제외 상품 수

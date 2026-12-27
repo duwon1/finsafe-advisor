@@ -3,11 +3,11 @@ from app.chat import STEP_ANSWER, STEP_CHOICE, STEP_COMPARE, STEP_QUIZ
 from app.decision_log import (
     STEP_APPROVAL, STEP_CAUTION, STEP_EXTRACT, STEP_FACT, STEP_NEEDS, STEP_RECOMMEND, STEP_RETRIEVE, STEP_RISK, STEP_SELF_CHECK, STEP_SUITABILITY, LogEntry)
 
-FOUND_IN = {"상품 정보": "상품 정보에서 찾음", "낱말 풀이": "낱말 풀이에서 찾음", "추천한 까닭": "말씀하신 조건에 맞는 점을 보여 줌", "없음": "상품 정보에 없음",
-            "답할 수 없음": "상품 정보로 답할 수 없는 물음", "어느 상품인지 모름": "어느 상품인지 다시 물음", "못 읽음": "AI의 답을 읽지 못함"}
-TITLES = {STEP_RISK: "투자성향", STEP_EXTRACT: "읽은 조건", STEP_SUITABILITY: "투자성향에 맞는 등급만 남김",
-          STEP_RETRIEVE: "상품 검색 (RAG)", STEP_RECOMMEND: "AI가 상품을 고름", STEP_NEEDS: "꼭 원하는 것", STEP_SELF_CHECK: "AI가 자기 말을 다시 검사",
-          STEP_FACT: "근거 확인", STEP_CAUTION: "주의할 점 찾기", STEP_COMPARE: "상품 견주기", STEP_ANSWER: "질문에 답하기", STEP_QUIZ: "이해 확인", STEP_CHOICE: "고객이 고른 상품", STEP_APPROVAL: "고객 승인"}
+FOUND_IN = {"상품 정보": "상품 정보에서 찾음", "낱말 풀이": "낱말 풀이에서 찾음", "추천한 까닭": "조건에 맞는 점을 보여 줌", "없음": "상품 정보에 없음",
+            "답할 수 없음": "상품 정보로 답할 수 없는 질문", "어느 상품인지 모름": "어느 상품인지 다시 확인", "못 읽음": "AI의 답을 읽지 못함"}
+TITLES = {STEP_RISK: "투자성향", STEP_EXTRACT: "원하는 조건", STEP_SUITABILITY: "위험등급 확인",
+          STEP_RETRIEVE: "상품 검색", STEP_RECOMMEND: "AI 추천", STEP_NEEDS: "꼭 필요한 조건", STEP_SELF_CHECK: "답변 다시 확인",
+          STEP_FACT: "근거 확인", STEP_CAUTION: "주의할 점", STEP_COMPARE: "상품 비교", STEP_ANSWER: "답변", STEP_QUIZ: "손실 위험 확인", STEP_CHOICE: "선택한 상품", STEP_APPROVAL: "선택 확인"}
 RISK_WORDS = {"높게": "위험을 감수함", "낮게": "안전하게"}
 
 
@@ -27,16 +27,16 @@ def _conditions(found: dict) -> str:
     parts = [found.get("purpose"), period(found["period_months"]) if found.get("period_months") else None,
              money(found["amount_won"]) if found.get("amount_won") else None, found.get("product_type"),
              RISK_WORDS.get(found.get("risk_preference"))]
-    return ", ".join(part for part in parts if part) or "읽은 조건 없음"
+    return ", ".join(part for part in parts if part) or "말씀하신 조건 없음"
 
 
 def _search(detail: dict) -> tuple[str, str]:
     stated = [word for key, word in (("product_type", "상품 종류"), ("risk_preference", "위험 정도")) if detail[key] is not None]
-    note = "투자성향에 맞는 상품 가운데 말씀하신 조건에 맞는 것을 먼저, 그다음 말씀과 뜻이 비슷한 순서로 찾았어요."
+    note = "투자성향에 맞는 상품 중에서 말씀하신 조건과 가까운 순서로 찾았어요."
     if stated:
         fits = sum(m == len(stated) for m in detail["matched"])
-        note += f" 찾은 {len(detail['shortlist'])}개 가운데 말씀하신 {'와 '.join(stated)}에 맞는 것은 {fits}개예요."
-    return f"{detail['searched']:,}개에서 {len(detail['shortlist'])}개를 찾음", note
+        note += f" 찾은 {len(detail['shortlist'])}개 중 {fits}개가 말씀하신 {'와 '.join(stated)}에 맞아요."
+    return f"{detail['searched']:,}개 중 {len(detail['shortlist'])}개 찾음", note
 
 
 def _names(ids: list[str], names: dict[str, str]) -> str:
