@@ -1,6 +1,4 @@
 """고객 대화(app/chat.py). 가짜 모델로 되묻기부터 상담 요약까지 돌린다."""
-import json
-
 import pytest
 
 from agents.caution import CAUTION_SYSTEM_PROMPT, NOT_PROTECTED
@@ -10,6 +8,7 @@ from agents.needs import INSURANCE_SYSTEM_PROMPT
 from agents.understanding import CHOICE_SYSTEM_PROMPT, MOMENT_SYSTEM_PROMPT
 from app import chat as c
 from app import quiz as q
+from app.chat import TalkState
 from core.fixtures import load_products
 from core.models import Product
 from search.embedder import FakeEmbedder, SearchError
@@ -100,8 +99,8 @@ def in_order(monkeypatch):
 def make(customer_by_id, products, tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
-    def build(talk=(), pick=(), judge=(), guide=(), customer="C-A", visitor="v1"):
-        return c.Chat(customer_by_id[customer], products, Ear(list(talk)), Picker(list(pick)), Judge(list(judge)), Guide(list(guide)), visitor=visitor)
+    def build(talk=(), pick=(), judge=(), guide=(), customer="C-A"):
+        return c.Chat(customer_by_id[customer], products, Ear(list(talk)), Picker(list(pick)), Judge(list(judge)), Guide(list(guide)))
     return build
 
 
@@ -316,7 +315,7 @@ def test_answers_the_code_writes(make, where, words):
 
 # ---- 이해 확인과 상담 요약 ----
 
-def test_the_talk_of_the_design_from_start_to_end(make, tmp_path):
+def test_the_talk_of_the_design_from_start_to_end(make):
     """설계 3장의 대화."""
     chat = recommended(make, [turn("상품 질문", 2), turn("상품 질문"), turn("고름", 2)],
                        guide=[told((2, "금리가 오르면 손해를 볼 수 있어요.", RISE)), told(where="없음")])
@@ -330,11 +329,8 @@ def test_the_talk_of_the_design_from_start_to_end(make, tmp_path):
     assert [s.text for s in last.sources] == [WHOLE_RISE]
     assert (last.summary.name, last.summary.grade, last.summary.understood, last.summary.to_ask) == (BOND, "위험 6등급", "확인함", ["세금은요?"])
     assert last.summary.note == "손해를 볼 수 있는 경우를 알고 고르셨어요."
-    [saved] = tmp_path.glob("*.json")
-    entries = [(e["step"], e["result"]) for e in json.loads(saved.read_text(encoding="utf-8"))["entries"]]
-    assert entries[-3:] == [("이해 확인", "확인함"), ("고객 선택", BOND), ("고객 승인", "승인")]
-    [talk] = c.load_talks("C-A", "v1")
-    assert talk.messages[-1].summary == last.summary   # 지난 상담에서도 볼 수 있다
+    assert [(e.step, e.result) for e in chat.log.entries][-3:] == [("이해 확인", "확인함"), ("고객 선택", BOND), ("고객 승인", "승인")]
+    assert chat.state().messages[-1].summary == last.summary   # 지난 상담에서도 볼 수 있다
 
 
 @pytest.mark.parametrize("wrong", [q.NO_LOSS, q.UNSURE])
@@ -462,15 +458,14 @@ def test_the_button_leaves_the_customers_words_in_the_talk(make):
     assert (said.role, said.text) == ("고객", "2번으로 할게요") and asked.options
 
 
-def test_the_talk_goes_on_after_choosing_and_the_choice_can_change(make, tmp_path):
+def test_the_talk_goes_on_after_choosing_and_the_choice_can_change(make):
     chat = recommended(make, [turn("그 밖")])
     chat.choose("F-002")
     chat.say(WHEN)
     assert chat.say("고마워요")[-1].text == c.GUIDE
     chat.choose("F-001")
     chat.say(q.NOT_KEPT)
-    [saved] = tmp_path.glob("*.json")
-    assert [e["result"] for e in json.loads(saved.read_text(encoding="utf-8"))["entries"] if e["step"] == "고객 선택"] == [BOND, MMF]
+    assert [e.result for e in chat.log.entries if e.step == c.STEP_CHOICE] == [BOND, MMF]
 
 
 def test_nothing_to_choose_yet(make):
@@ -485,39 +480,71 @@ def test_choosing_without_saying_which(make):
     assert chat.say("그걸로 할게요")[-1].text == c.WHICH_PRODUCT and chat.quiz is None
 
 
-# ---- 저장과 되돌리기 ----
+# ---- 꺼내고 넣기, 되돌리기 ----
 
-def test_recommendation_is_logged_even_if_nothing_is_chosen(make, tmp_path):
-    recommended(make)
-    assert len(list(tmp_path.glob("*.json"))) == 1
+def again(chat, make):
+    """저장했다가 다른 서버에서 이어 가는 것과 같게, JSON으로 바꿨다가 새 대화에 넣는다."""
+    fresh = make()
+    fresh.resume(TalkState.model_validate_json(chat.state().model_dump_json()))
+    fresh.llm, fresh.recommend_llm, fresh.judge_llm, fresh.explain_llm = chat.llm, chat.recommend_llm, chat.judge_llm, chat.explain_llm
+    return fresh
 
 
-def test_talk_is_kept_for_its_own_customer(make):
+def test_a_talk_goes_on_from_what_was_saved_while_asking_back(make):
+    chat = make([turn("원하는 것"), conditions(), turn("원하는 것"), conditions(months=36), turn("원하는 것"), conditions(months=36, won=30000000)], [["F-001"]], [NONE])
+    chat.say("안전한 거 추천해 주세요")
+    chat = again(chat, make)
+    assert chat.suggestions() == c.REPLIES["period_months"] and chat.say("3년이요")[-1].text == c.QUESTIONS["amount_won"]
+    chat = again(chat, make)
+    assert chat.say("3천만 원이요")[-1].cards and chat.result.question == "안전한 거 추천해 주세요\n3년이요\n3천만 원이요"
+
+
+def test_a_talk_goes_on_while_asking_whether_to_show(make):
+    chat = make([turn("원하는 것"), FULL, turn("좋아요")], [["F-001"]], [{"needs": ["원금 보장"]}, need("안 맞음")])
+    chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")
+    chat = again(chat, make)
+    assert chat.suggestions() == c.SHOW_OR_NOT and chat.say("네 보여 주세요")[-1].cards[0].cautions == [NOT_PROTECTED, WHOLE_LOSS]
+
+
+def test_a_talk_goes_on_in_the_middle_of_the_question_and_after_the_summary(make):
+    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="없음")] * 2)
+    chat.say("세금은요?")
+    chat.choose("F-002")
+    chat = again(chat, make)
+    assert chat.say(q.UNSURE)[-1].options
+    chat = again(chat, make)
+    last = chat.say(WHEN)[-1]
+    assert last.summary.to_ask == ["세금은요?"] and [e.step for e in chat.log.entries][-3:] == [c.STEP_QUIZ, c.STEP_CHOICE, "고객 승인"]
+    chat = again(chat, make)
+    assert chat.say("가입은 어디서 해요?")[-1].summary.to_ask == ["세금은요?", "가입은 어디서 해요?"]
+
+
+def test_a_product_added_to_the_talk_comes_back_with_it(make):
+    chat = make([turn("원하는 것"), FULL], [["D-1"]], [NONE])
+    chat.add_product(DEPOSIT)
+    chat = again(chat, make)
+    assert [card.product_id for card in chat.say(WISH)[-1].cards] == ["D-1"] and chat.state().added == [DEPOSIT]
+
+
+def test_a_talk_remembers_the_risk_type_it_was_held_for(make):
+    """투자성향이 바뀌면 서버가 이 상담을 잇지 않는다. 예전 성향으로 권한 상품을 고를 수 없게."""
+    assert make().state().risk_type == "안정형" and make(customer="C-D").state().risk_type is None
+
+
+def test_what_was_saved_does_not_change_when_the_talk_goes_on(make):
+    chat = recommended(make, [turn("그 밖")])
+    kept = chat.state()
+    before = kept.model_dump_json()
+    chat.say("고마워요")
+    assert kept.model_dump_json() == before and chat.state().title == WISH and make().state().title is None
+
+
+def test_the_talk_itself_writes_no_files(make, tmp_path):
+    """어디에 두는지는 보관함(app/talks.py)이 정한다. 버셀에는 파일을 쓸 수 없다."""
     chat = recommended(make)
-    make([turn("그 밖")], customer="C-B").say("안녕하세요")
-    [talk] = c.load_talks("C-A", "v1")
-    assert talk.chat_id == chat.chat_id and [m.text for m in talk.messages] == [m.text for m in chat.messages]
-    assert c.load_talks("C-C", "v1") == [] and c.load_talks("C-A", "v2") == []
-
-
-def test_a_talk_without_a_visitor_is_shown_to_nobody(make):
-    """누구의 것인지 적히지 않은 옛 기록이다."""
-    make([turn("그 밖")], visitor="").say("안녕하세요")
-    assert c.load_talks("C-A", "") == [] and c.load_talks("C-A", "v1") == []
-
-
-def test_latest_talk_comes_first(make):
-    first, second = make([turn("그 밖")]), make([turn("그 밖")])
-    first.created_at, second.created_at = "2026-12-01T09:00:00+09:00", "2026-12-02T09:00:00+09:00"
-    second.say("안녕하세요")
-    first.say("안녕하세요")
-    assert [t.chat_id for t in c.load_talks("C-A", "v1")] == [second.chat_id, first.chat_id]
-
-
-def test_a_broken_talk_file_does_not_hide_the_others(make, tmp_path):
-    make([turn("그 밖")]).say("안녕하세요")
-    (tmp_path / "chats" / "broken.json").write_text("", encoding="utf-8")
-    assert len(c.load_talks("C-A", "v1")) == 1
+    chat.choose("F-002")
+    chat.say(WHEN)
+    assert list(tmp_path.rglob("*")) == []
 
 
 class Down:
@@ -549,14 +576,6 @@ def test_failure_while_choosing_leaves_the_talk_as_it_was(make):
     assert state(chat) == before
     chat.explain_llm = works
     assert chat.choose("F-002")[-1].options   # 켜지면 다시 누를 수 있다
-
-
-def test_talk_that_could_not_be_saved_is_taken_back(make, monkeypatch):
-    chat = make([turn("그 밖")])
-    monkeypatch.setattr(c.Chat, "save", lambda self: (_ for _ in ()).throw(OSError("꽉 참")))
-    with pytest.raises(OSError):
-        chat.say("안녕하세요")
-    assert len(chat.messages) == 1
 
 
 def test_steps_are_told_as_they_happen(make):

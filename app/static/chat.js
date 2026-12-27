@@ -125,6 +125,7 @@ const told = error => error instanceof TypeError || !error.message ? '연결이 
 async function load() {
   const view = await (await call('/api/chat')).json();
   log.replaceChildren(); view.messages.forEach(show); after(view); lock(view.busy);
+  if (view.pending) show({ role: '고객', text: view.pending });   // 아직 답하지 못한 말
   if (view.busy) { log.classList.remove('first'); log.append(living('답변을 준비하고 있어요', app, down).box); setTimeout(guard(load), 1500); }   // 답을 만드는 동안 새로 고친 화면
   down();
   $('foot').hidden = false; $('back').hidden = true;
@@ -214,6 +215,9 @@ $('menu').onclick = e => { e.stopPropagation(); menu(!app.classList.contains('op
 app.addEventListener('click', e => { if (!$('side').contains(e.target)) menu(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && app.classList.contains('open')) { menu(false); $('menu').focus(); } });
 
+$('leave').onclick = () => $('leaving').showModal();
+$('leaving').onclose = guard(async () => { if ($('leaving').returnValue !== 'ok') return; menu(false); await call('/api/leave', {}); location.href = '/'; });
+
 // ---- 발표용: 주소 뒤에 ?demo를 붙였을 때만 새 상품을 넣을 수 있다 ----
 if (new URLSearchParams(location.search).has('demo')) {
   $('add').hidden = false;
@@ -228,11 +232,14 @@ if (new URLSearchParams(location.search).has('demo')) {
   };
 }
 
-const me = await (await call('/api/me')).json();
-$('name').textContent = me.label;
-$('risk').textContent = `투자성향: ${me.risk_type}`;
-await load();
-text.focus();
+try {
+  const me = await (await call('/api/me')).json();
+  $('name').textContent = me.label;
+  $('risk').textContent = `투자성향: ${me.risk_type}`;
+  $('leave').hidden = !me.member;   // 여럿이 함께 쓰는 계정은 지울 수 없다
+  await load();
+  text.focus();
+} catch (error) { notice(told(error), true); }   // 회원 정보를 불러오지 못해도 까닭은 보여 준다
 // 시계는 두 번 그리고 멈춘다: 밝은 모습과, 빛을 낮춘 모습. 멈추면 그림 두 장으로 바꾸고 그래픽 카드를 놓아준다. 답을 만드는 모델이 같은 그래픽 카드를 쓴다.
 // AI가 자기 말을 버리는 동안(.dark) 막힌 그림이, 설명서의 말이 놓이면(.lit) 빛이 드는 그림이 보인다
 $('stage').addEventListener('rest', () => {

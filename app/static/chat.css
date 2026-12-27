@@ -22,6 +22,7 @@
 
 .side { position:absolute; inset:0 auto 0 0; z-index:3; width:min(340px,86vw); display:flex; flex-direction:column; gap:14px; padding:26px 24px; background:#101113; box-shadow:0 0 0 100vmax #000000aa; visibility:hidden; opacity:0; transform:translateX(-24px); transition:opacity .2s, transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s .28s; }
 .app > .side { position:absolute; } .side:focus { outline:0; } .app.open .side { visibility:visible; opacity:1; transform:none; transition-delay:0s; }
+.mine { display:grid; justify-items:start; padding-top:12px; border-top:1px solid var(--rule); } .mine > * { display:inline-flex; align-items:center; min-height:44px; color:var(--dust); font-size:16px; text-decoration:none; } .mine > :hover { color:var(--ink); }
 .who { display:flex; justify-content:space-between; align-items:center; gap:12px; padding-bottom:18px; border-bottom:1px solid var(--rule); }
 .who b { font-weight:700; font-size:20px; } .who button { min-height:44px; color:var(--dust); font-size:16px; text-decoration:underline; text-underline-offset:4px; }
 .side h2 { margin-top:8px; font-size:16px; color:var(--dust); }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>개인정보 안내 | FinSafe Advisor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<div class="stage dim" id="stage"></div>
+<div class="gate">
+  <header><a class="brand" href="/">FinSafe Advisor</a></header>
+  <main class="doc">
+    <h1>개인정보 안내</h1>
+    <p class="lead">무엇을 받아서 어디에 두고 언제 지우는지 적었어요. 2026년 12월 27일부터 이렇게 다뤄요.</p>
+    <dl>
+      <div><dt>로그인</dt><dd>구글에서 이름, 이메일, 프로필 사진 주소를 받아요. 로그인하는 데만 쓰고, 화면에는 이름만 나와요. 구글 비밀번호는 받지 않아요.</dd></div>
+      <div><dt>투자성향</dt><dd>고르신 투자성향과 고른 날짜를 저장해요. 맞는 위험등급의 상품만 권해 드리려고 써요.</dd></div>
+      <div><dt>상담</dt><dd>나눈 대화와 상품을 추천한 기록을 저장해요. 하던 상담을 잇고 지난 상담을 다시 보여 드리려고 써요. 주민등록번호나 계좌번호는 적지 말아 주세요.</dd></div>
+      <div><dt>두는 곳</dt><dd>로그인 정보와 상담은 Supabase의 서울 서버에 있어요. 답을 만드는 AI는 운영자의 컴퓨터에서 돌아가고, 상담 내용을 다른 AI 회사에 보내지 않아요.</dd></div>
+      <div><dt>볼 수 있는 사람</dt><dd>다른 회원은 볼 수 없어요. 운영자는 고장을 고칠 때 볼 수 있어요. 광고에 쓰거나 팔지 않아요.</dd></div>
+      <div><dt>지우는 때</dt><dd>상담 화면의 메뉴에서 탈퇴하면 로그인 정보, 투자성향, 상담을 바로 지워요. 언제 접속했는지 적힌 기록은 Supabase에 잠시 더 남을 수 있어요.</dd></div>
+      <div><dt>쿠키</dt><dd>로그인을 유지하고 하던 상담을 잇는 데만 써요. 로그아웃하면 지워져요.</dd></div>
+      <div><dt>물어볼 곳</dt><dd><a href="https://github.com/duwon1/finsafe-advisor/issues">GitHub의 문의 게시판</a>에 남겨 주세요. 누구나 볼 수 있는 곳이라 개인정보는 적지 말아 주세요.</dd></div>
+    </dl>
+  </main>
+</div>
+<script type="module">
+import { stage } from '/static/stage.js';
+stage(document.getElementById('stage'), 'gate', true);
+</script>
+</body>
+</html>

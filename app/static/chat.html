@@ -25,8 +25,14 @@
     <div class="who"><b id="name"></b><button id="out">로그아웃</button></div>
     <h2>지난 상담</h2>
     <div class="talks" id="talks"></div>
+    <nav class="mine" aria-label="내 정보"><a href="/profile?change">투자성향 바꾸기</a><a href="/privacy">개인정보 안내</a><button id="leave" hidden>탈퇴하기</button></nav>
   </aside>
 </div>
+<dialog id="leaving" aria-labelledby="leaving-title">
+  <h2 id="leaving-title">탈퇴하시겠어요?</h2>
+  <p class="notice" style="text-align:left">투자성향과 지난 상담이 모두 지워지고, 되돌릴 수 없어요.</p>
+  <form method="dialog"><div class="acts" style="margin-top:4px"><button class="solid" value="no" autofocus>취소</button><button class="line" value="ok">탈퇴하기</button></div></form>
+</dialog>
 <dialog id="product" aria-labelledby="product-title">
   <h2 id="product-title">새 상품 넣기</h2><p class="notice" style="text-align:left">이 상담에서만 쓰여요. AI는 이 설명을 처음 봐요.</p>
   <form method="dialog">

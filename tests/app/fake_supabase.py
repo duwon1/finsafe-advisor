@@ -1,0 +1,121 @@
+"""기억을 가진 가짜 Supabase. 로그인(PKCE, 토큰의 만료와 교체)과 표 두 개를 진짜와 같은 규칙으로 흉내 낸다.
+
+요청의 모양은 공식 문서와 supabase-js의 코드(2026-12-27 확인)를 따른다. 표의 "내 줄만" 규칙은 tests/supabase에서 진짜 PostgreSQL로 따로 시험한다.
+"""
+import base64
+import hashlib
+import json
+import re
+import time
+from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import httpx
+
+URL, KEY = "https://fake.supabase.co", "sb_publishable_fake"
+
+
+def _part(data: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+
+
+class FakeSupabase:
+    def __init__(self):
+        self.users: dict[str, dict] = {}       # 회원 번호 → 이름
+        self.codes: dict[str, tuple] = {}      # 1회용 코드 → (회원, 검증값을 섞은 값)
+        self.access: dict[str, tuple] = {}     # 접근 토큰 → (회원, 끝나는 때)
+        self.refresh_tokens: dict[str, str] = {}
+        self.used: dict[str, tuple] = {}       # 바꾼 토큰 → (회원, 바꾼 때)
+        self.reuse = 10        # 바꾼 토큰을 다시 받아 주는 시간(초)
+        self.tables = {"profiles": [], "talks": []}
+        self.requests: list[httpx.Request] = []
+        self.life = 3600       # 접근 토큰의 수명(초)
+        self.down = False      # 켜면 모든 요청이 실패한다
+        self.http = httpx.Client(transport=httpx.MockTransport(self._answer))
+
+    # ---- 구글 화면을 대신하는 것 ----
+
+    def google(self, authorize_url: str, name: str = "김회원") -> str:
+        """회원이 구글에서 확인을 마치면 돌아올 주소."""
+        asked = {k: v[0] for k, v in parse_qs(urlsplit(authorize_url).query).items()}
+        assert asked["provider"] == "google" and asked["code_challenge_method"] == "s256" and re.fullmatch(r"[\w.~-]{43,128}", asked["code_challenge"])
+        member = next((uid for uid, user in self.users.items() if user["name"] == name), None) or str(uuid4())
+        self.users[member] = {"name": name}
+        code = str(uuid4())
+        self.codes[code] = (member, asked["code_challenge"])
+        return f"{asked['redirect_to']}?code={code}"
+
+    # ---- 서버 ----
+
+    def _tokens(self, member: str) -> httpx.Response:
+        exp = int(time.time()) + self.life
+        access = ".".join([_part({"alg": "ES256"}), _part({"sub": member, "exp": exp, "user_metadata": self.users[member], "n": uuid4().hex}), "sig"])
+        refresh = uuid4().hex[:12]
+        self.access[access], self.refresh_tokens[refresh] = (member, exp), member
+        return httpx.Response(200, json={"access_token": access, "refresh_token": refresh, "expires_in": self.life, "token_type": "bearer", "user": {"id": member}})
+
+    def _who(self, request: httpx.Request) -> str | None:
+        member, exp = self.access.get(request.headers.get("authorization", "").removeprefix("Bearer "), (None, 0))
+        return member if exp > time.time() and member in self.users else None
+
+    def _answer(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.down:
+            raise httpx.ConnectError("닿지 않음")
+        path, query = request.url.path, dict(request.url.params)
+        assert request.headers["apikey"] == KEY
+        body = json.loads(request.content) if request.content else None
+        if path == "/auth/v1/token":
+            if query["grant_type"] == "pkce":
+                member, challenge = self.codes.pop(body["auth_code"], (None, None))
+                mixed = base64.urlsafe_b64encode(hashlib.sha256(body["code_verifier"].encode()).digest()).decode().rstrip("=")
+                return self._tokens(member) if member and mixed == challenge else httpx.Response(400, json={"error_code": "bad_code_verifier"})
+            token, now = body["refresh_token"], time.time()
+            if token in self.refresh_tokens:
+                member = self.refresh_tokens.pop(token)
+                self.used[token] = (member, now)
+            else:
+                member, at = self.used.get(token, (None, 0))
+                member = member if now - at < self.reuse else None
+            return self._tokens(member) if member in self.users else httpx.Response(400, json={"error_code": "refresh_token_not_found"})
+        member = self._who(request)
+        if member is None:
+            return httpx.Response(401, json={"code": "PGRST303", "message": "JWT expired"})
+        if path == "/auth/v1/logout":
+            self.refresh_tokens = {t: m for t, m in self.refresh_tokens.items() if m != member}
+            self.used = {t: used for t, used in self.used.items() if used[0] != member}
+            return httpx.Response(204)
+        if path == "/rest/v1/rpc/delete_me":
+            del self.users[member]
+            for name, rows in self.tables.items():
+                self.tables[name] = [r for r in rows if r["user_id"] != member]
+            return httpx.Response(204)
+        table = path.removeprefix("/rest/v1/")
+        rows, key = self.tables[table], {"profiles": "user_id", "talks": "chat_id"}[table]
+        if request.method == "POST":
+            row = {"user_id": member, "busy_until": None, "pending": None, **body} if table == "talks" else {"user_id": member, **body}
+            old = next((r for r in rows if r[key] == row[key]), None)
+            if member not in self.users or row["user_id"] != member or old and "merge-duplicates" not in request.headers.get("prefer", ""):
+                return httpx.Response(409, json={"code": "23505"})
+            if old:
+                old.update(row)
+            else:
+                rows.append(row)
+            return httpx.Response(201)
+        found = [r for r in rows if r["user_id"] == member and all(self._fits(r, k, v) for k, v in query.items() if k not in ("select", "order", "limit"))]
+        if request.method == "PATCH":
+            for row in found:
+                row.update(body)
+        if "order" in query:
+            assert query["order"] == "created_at.desc"
+            found.sort(key=lambda r: r["created_at"], reverse=True)
+        return httpx.Response(200, json=[{name: r.get(name) for name in query["select"].split(",")} for r in found[:int(query.get("limit", 1000))]])
+
+    @staticmethod
+    def _fits(row: dict, name: str, rule: str) -> bool:
+        if name == "or":
+            before = re.fullmatch(r'\(busy_until\.is\.null,busy_until\.lt\."([^"]+)"\)', rule)[1]
+            return row["busy_until"] is None or datetime.fromisoformat(row["busy_until"]) < datetime.fromisoformat(before)
+        op, _, value = rule.partition(".")
+        return {"eq": lambda: str(row[name]) == value, "neq": lambda: str(row[name]) != value, "not": lambda: value == "is.null" and row[name] is not None}[op]()

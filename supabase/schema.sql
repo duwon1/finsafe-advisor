@@ -13,7 +13,8 @@ create table if not exists public.talks (
   created_at timestamptz not null default now(),
   title text check (length(title) <= 1000),                         -- 고객의 첫말. 아직 말하지 않았으면 없다
   state jsonb not null check (length(state::text) <= 1000000),      -- 상담을 이어 가는 데 필요한 모든 것
-  busy_until timestamptz                                            -- 답을 만드는 동안의 때. 서버가 멈춰도 이때가 지나면 풀린다
+  busy_until timestamptz,                                           -- 답을 만드는 동안의 때. 서버가 멈춰도 이때가 지나면 풀린다
+  pending text check (length(pending) <= 1000)                      -- 답을 만드는 동안 고객이 방금 한 말
 );
 
 create index if not exists talks_latest on public.talks (user_id, created_at desc);

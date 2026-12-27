@@ -1,49 +1,52 @@
 """고객 화면 서버: python -m app.web
 
-로그인한 사람마다 대화 하나를 메모리에 들고 있다. 대화 규칙은 app/chat.py에, 화면은 app/static에 있다.
+요청마다 상담을 꺼내 이어 가고 다시 넣는다. 요청 사이에 기억하는 것이 없다. 대화 규칙은 app/chat.py에, 로그인은 app/door.py에,
+상담을 두는 곳은 app/talks.py에, 화면은 app/static에 있다.
 """
 import json
 import os
 import queue
-import secrets
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from datetime import date
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 
 from agents.llm import LLM, OllamaLLM
-from app.accounts import demo_accounts, sign_in
+from app.accounts import demo_accounts
 from app.catalog import FICTIONAL_NOTE, Catalog, open_catalog
-from app.chat import Chat, load_talks
+from app.chat import Chat, TalkState
 from app.decision_log import LogEntry
+from app.door import VERIFIER, Door, Person, open_door, today
+from app.settings import load_env
 from app.steps import step_view
-from core.fixtures import get_customer
-from core.models import Customer, Product
+from app.supabase import SignedOut, Unreachable
+from app.talks import Head, Kept, Talks
+from core.models import Customer, Product, RiskType
 from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range
 from search.embedder import SearchError
 
-COOKIE = "finsafe_session"
-VISITOR = "finsafe_visitor"   # 브라우저마다 다른 표. 계정을 여럿이 함께 쓰므로 지난 상담은 이것까지 같아야 보인다
-VISITOR_DAYS = 30
+CHAT = "finsafe_chat"   # 지금 하는 상담의 번호
 STATIC = Path(__file__).resolve().parent / "static"
 FONTS = STATIC.parent.parent / "docs" / "assets" / "fonts"
 MODEL_TIMEOUT = 180   # 초. 연결이 끊긴 채 답을 끝없이 기다리지 않게 한다
 
 WRONG = "아이디나 비밀번호가 맞지 않아요."
-CHANGED = "바뀐 내용으로 투자성향을 다시 진단받아 주세요. 그 뒤에 상담할 수 있어요."
-NO_DIAGNOSIS = {"없음": "투자성향 진단 결과가 없어요. 먼저 진단을 받아 주세요. 결과가 있어야 맞는 상품을 권해 드릴 수 있어요.",
-                "기한 지남": "진단받은 지 1년이 넘었어요. 투자성향을 다시 진단받아 주세요."}
+CHANGED = "바뀐 내용에 맞게 투자성향을 다시 골라 주세요."
+NO_DIAGNOSIS = {"없음": "투자성향을 먼저 골라 주세요. 그래야 맞는 상품을 권해 드릴 수 있어요.",
+                "기한 지남": "투자성향을 정한 지 1년이 넘었어요. 다시 골라 주세요."}
 BUSY = "아직 답을 만들고 있어요."
 SERVER_DOWN = "지금은 상담할 수 없어요. 잠시 뒤에 다시 시도해 주세요."
+MEMBERS_DOWN = "지금은 회원 정보를 불러올 수 없어요. 잠시 뒤에 다시 시도해 주세요."
 
 Models = tuple[LLM, LLM, LLM, LLM]   # 말과 조건을 읽는 모델, 상품을 고르는 모델, 주의할 점과 꼭 원하는 것을 보는 모델, 설명하는 모델
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
@@ -56,6 +59,10 @@ class Login(BaseModel):
 
 class Profile(BaseModel):
     unchanged: bool
+
+
+class Risk(BaseModel):
+    risk_type: RiskType
 
 
 class Said(BaseModel):
@@ -76,32 +83,33 @@ class NewProduct(BaseModel):
 
 
 @dataclass
-class Session:
-    customer: Customer
-    catalog: Catalog
-    visitor: str
-    chat: Chat | None = None
-    steps: dict[int, list[dict]] = field(default_factory=dict)   # 몇 번째 말의 검사 과정인지
-    busy: threading.Lock = field(default_factory=threading.Lock)
+class Here:
+    """들어온 사람과 지금 하는 상담."""
+    person: Person
+    kept: Kept
 
-    def open(self, models: Models) -> None:
-        shelf = self.catalog
-        self.chat, self.steps = Chat(self.customer, shelf.products, *models, retriever=shelf.retriever, visitor=self.visitor), {}
-
-    @contextmanager
-    def alone(self) -> Iterator[None]:
-        """답을 만드는 동안에는 대화를 건드리지 못하게 한다."""
-        if not self.busy.acquire(blocking=False):
+    def take_turn(self, pending: str | None = None) -> TalkState:
+        state = self.person.talks.take_turn(self.kept.state, pending)
+        if state is None:
             raise HTTPException(409, BUSY)
-        try:
-            yield
-        finally:
-            self.busy.release()
+        return state
 
-    def view(self, start: int = 0) -> dict:
-        """start번째 말부터 화면에 보낼 것."""
-        messages = [{**m.model_dump(), "steps": self.steps.get(n, [])} for n, m in enumerate(self.chat.messages)][start:]
-        return {"messages": messages, "suggestions": self.chat.suggestions(), "choosable": [card.product_id for card in self.chat.shown]}
+
+@contextmanager
+def _undo(talks: Talks, before: TalkState) -> Iterator[None]:
+    """차례를 잡은 뒤에 잘 안되면 상담을 하기 전으로 되돌리고 차례를 돌려준다."""
+    try:
+        yield
+    except Exception:
+        with suppress(Exception):   # 되돌리지도 못하면 시간이 지나 차례가 풀린다. 처음의 까닭을 알린다
+            talks.save(before)
+        raise
+
+
+def _view(chat: Chat, start: int = 0) -> dict:
+    """start번째 말부터 화면에 보낼 것."""
+    messages = [{**m.model_dump(), "steps": chat.steps.get(n, [])} for n, m in enumerate(chat.messages)][start:]
+    return {"messages": messages, "suggestions": chat.suggestions(), "choosable": [card.product_id for card in chat.shown]}
 
 
 def _models() -> Models:
@@ -111,29 +119,56 @@ def _models() -> Models:
     return tuple(OllamaLLM(model=os.environ.get(name), client=client) for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL", "EXPLAIN_MODEL"))
 
 
-def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None) -> FastAPI:
-    catalog = catalog or open_catalog()
+def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None, door: Door | None = None) -> FastAPI:
+    catalog, door, models = catalog or open_catalog(), door or open_door(), cache(make_models)
     app = FastAPI(title="FinSafe Advisor", docs_url=None, redoc_url=None, openapi_url=None)
-    sessions: dict[str, Session] = {}
-    app.state.sessions = sessions
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.mount("/fonts", StaticFiles(directory=FONTS), name="fonts")
 
-    def current(request: Request) -> Session | None:
-        return sessions.get(request.cookies.get(COOKIE, ""))
+    @app.exception_handler(SignedOut)
+    def signed_out(*_) -> JSONResponse:
+        return JSONResponse({"detail": None}, 401)
 
-    def signed(request: Request) -> Session:
-        session = current(request)
-        if session is None:
+    @app.exception_handler(Unreachable)
+    def members_down(_, error: Unreachable) -> JSONResponse:
+        print(f"회원 정보 오류: {error!a}")
+        return JSONResponse({"detail": MEMBERS_DOWN}, 503)
+
+    def seat(customer: Customer, state: TalkState | None = None) -> Chat:
+        chat = Chat(customer, catalog.products, *models(), retriever=catalog.retriever)
+        if state:
+            chat.resume(state)
+        return chat
+
+    def open_talk(response: Response) -> None:
+        """새 상담의 번호만 준다. 고객이 말하기 전에는 아무 데도 적지 않는다."""
+        response.set_cookie(CHAT, str(uuid4()), httponly=True, samesite="lax", secure=door.secure)
+
+    def signed(request: Request) -> Person:
+        person = door.who(request)
+        if person is None:
             raise HTTPException(401)
-        return session
+        return person
 
-    def talking(session: Annotated[Session, Depends(signed)]) -> Session:
-        if session.chat is None:
+    def current(request: Request, person: Person) -> Kept | None:
+        """이어 갈 수 있는 지금 상담. 투자성향을 확인하지 않았거나 그 뒤에 성향이 바뀌었으면 없다."""
+        chat_id = request.cookies.get(CHAT)
+        if not chat_id or diagnosis_state(person.customer, today()) != "있음":
+            return None
+        kept = person.talks.get(chat_id)
+        if kept is None:   # 아직 한마디도 하지 않은 상담이다
+            chat = seat(person.customer)
+            chat.chat_id = chat_id
+            return Kept(state=chat.state())
+        return kept if kept.state.risk_type == person.customer.risk_type else None   # 예전 성향으로 권한 상품을 고르면 안 된다
+
+    def talking(request: Request, person: Annotated[Person, Depends(signed)]) -> Here:
+        kept = current(request, person)
+        if kept is None:
             raise HTTPException(403)
-        return session
+        return Here(person, kept)
 
-    Signed, Talking = Annotated[Session, Depends(signed)], Annotated[Session, Depends(talking)]
+    Signed, Talking = Annotated[Person, Depends(signed)], Annotated[Here, Depends(talking)]
 
     # ---- 화면 ----
 
@@ -146,98 +181,136 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         text = (STATIC / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(text.replace(FICTIONAL_NOTE, catalog.note), headers={"Cache-Control": "no-store"})
 
+    def inside(request: Request) -> bool:
+        """들어와 있는지. Supabase에 닿지 않아 모르면 화면은 열어 주고, 그 안에서 까닭을 말한다."""
+        try:
+            return door.who(request) is not None
+        except Unreachable:
+            return True
+
     @app.get("/login")
     def login_page(request: Request):
-        return RedirectResponse("/chat", 303) if current(request) else page("login")
+        return RedirectResponse("/chat", 303) if inside(request) else page("signin" if door.kind == "google" else "login")
 
     @app.get("/profile")
     def profile_page(request: Request):
-        return page("profile") if current(request) else RedirectResponse("/login", 303)
+        return page("profile") if inside(request) else RedirectResponse("/login", 303)
 
     @app.get("/chat")
     def chat_page(request: Request):
-        session = current(request)
-        if session is None or session.chat is None:
-            return RedirectResponse("/profile" if session else "/login", 303)
-        return page("chat")
+        if not inside(request):
+            return RedirectResponse("/login", 303)
+        return page("chat") if request.cookies.get(CHAT) else RedirectResponse("/profile", 303)
+
+    @app.get("/privacy")
+    def privacy_page() -> FileResponse:
+        return page("privacy")
 
     # ---- 로그인과 투자성향 ----
 
-    @app.get("/api/demo")
-    def demo() -> list[dict]:
-        return demo_accounts()
+    if door.kind == "google":
+        @app.middleware("http")
+        async def keys(request: Request, call_next):
+            response = await call_next(request)
+            door.hand_over(request, response)
+            return response
 
-    @app.post("/api/login")
-    def login(body: Login, request: Request, response: Response) -> dict:
-        customer_id = sign_in(body.login_id, body.password)
-        if customer_id is None:
-            raise HTTPException(401, WRONG)
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
-        token = secrets.token_urlsafe(32)
-        visitor = request.cookies.get(VISITOR) or secrets.token_urlsafe(32)
-        sessions[token] = Session(get_customer(customer_id), catalog, visitor)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="lax")
-        response.set_cookie(VISITOR, visitor, max_age=VISITOR_DAYS * 24 * 60 * 60, httponly=True, samesite="lax")
-        return {"ok": True}
+        @app.get("/auth/google")
+        def google(request: Request) -> Response:
+            return door.start(request)
+
+        @app.get("/auth/callback")
+        def callback(request: Request) -> Response:
+            """주소에 1회용 코드가 있으므로 담아 두지 않게 하고, 곧바로 다른 주소로 보낸다."""
+            arrived = door.arrive(request)
+            response = RedirectResponse("/profile" if arrived else "/login?again", 303, headers={"Cache-Control": "no-store"})
+            response.delete_cookie(VERIFIER, path="/auth")
+            if arrived:
+                response.delete_cookie(CHAT)
+            return response
+
+        @app.post("/api/leave")
+        def leave(request: Request, response: Response, person: Signed) -> dict:
+            """탈퇴. 로그인 기록과 투자성향, 상담을 모두 지운다."""
+            door.erase(request)
+            response.delete_cookie(CHAT)
+            return {"ok": True}
+    else:
+        @app.get("/api/demo")
+        def demo() -> list[dict]:
+            return demo_accounts()
+
+        @app.post("/api/login")
+        def login(body: Login, request: Request, response: Response) -> dict:
+            if not door.sign_in(body.login_id, body.password, request, response):
+                raise HTTPException(401, WRONG)
+            response.delete_cookie(CHAT)
+            return {"ok": True}
 
     @app.post("/api/logout")
     def logout(request: Request, response: Response) -> dict:
-        sessions.pop(request.cookies.get(COOKIE, ""), None)
-        response.delete_cookie(COOKIE)
+        door.sign_out(request, response)
+        response.delete_cookie(CHAT)
         return {"ok": True}
 
     @app.get("/api/me")
-    def me(session: Signed) -> dict:
-        c = session.customer
-        state = diagnosis_state(c, date.today())
-        return {"label": c.label, "about": f"{c.age} {c.job}", "risk_type": c.risk_type, "diagnosed_on": c.diagnosed_on, "state": state,
-                "grades": allowed_range(c.risk_type) if c.risk_type else None, "guide": NO_DIAGNOSIS.get(state)}
+    def me(person: Signed) -> dict:
+        c = person.customer
+        state = diagnosis_state(c, today())
+        return {"label": c.label, "about": f"{c.age} {c.job}".strip(), "risk_type": c.risk_type, "diagnosed_on": c.diagnosed_on, "state": state,
+                "grades": allowed_range(c.risk_type) if c.risk_type else None, "guide": NO_DIAGNOSIS.get(state), "member": door.kind == "google"}
 
     @app.post("/api/profile")
-    def profile(body: Profile, session: Signed) -> dict:
-        state = diagnosis_state(session.customer, date.today())
-        with session.alone():
-            if state != "있음" or not body.unchanged:
-                session.chat = None
-                return {"ok": False, "text": NO_DIAGNOSIS.get(state, CHANGED)}
-            if session.chat is None:
-                session.open(make_models())
+    def profile(body: Profile, request: Request, response: Response, person: Signed) -> dict:
+        state = diagnosis_state(person.customer, today())
+        if state != "있음" or not body.unchanged:
+            response.delete_cookie(CHAT)
+            return {"ok": False, "text": NO_DIAGNOSIS.get(state, CHANGED)}
+        if current(request, person) is None:
+            open_talk(response)
+        return {"ok": True}
+
+    @app.post("/api/risk")
+    def risk(body: Risk, request: Request, response: Response, person: Signed) -> dict:
+        """회원이 고른 투자성향을 오늘 정한 것으로 적고 새 상담을 연다."""
+        door.set_risk(request, body.risk_type)
+        open_talk(response)
         return {"ok": True}
 
     # ---- 대화 ----
 
     @app.get("/api/chat")
-    def chat(session: Talking) -> dict:
-        return {**session.view(), "busy": session.busy.locked()}
+    def chat(here: Talking) -> dict:
+        return {**_view(seat(here.person.customer, here.kept.state)), "busy": here.kept.busy, "pending": here.kept.pending}
 
     @app.post("/api/chat/new")
-    def new_chat(session: Talking) -> dict:
-        with session.alone():
-            session.open(make_models())
-            return session.view()
+    def new_chat(response: Response, here: Talking) -> dict:
+        open_talk(response)
+        return {"ok": True}
 
     @app.post("/api/chat/say")
-    def say(body: Said, session: Talking) -> StreamingResponse:
+    def say(body: Said, here: Talking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
-        if not session.busy.acquire(blocking=False):
-            raise HTTPException(409, BUSY)
-        chat, events = session.chat, queue.Queue()
-        names, seen = {p.product_id: p.product_name for p in chat.products}, []
-
-        def on_step(entry: LogEntry) -> None:
-            seen.append(step_view(entry, names))
-            events.put({"type": "step", **seen[-1]})
+        before, talks, events = here.take_turn(body.text), here.person.talks, queue.Queue()
 
         def work() -> None:
             last = {"type": "error", "text": SERVER_DOWN}
             try:
-                new = chat.say(body.text, on_step)
-                session.steps[len(chat.messages) - len(new)] = seen
-                last = {"type": "done", **session.view(len(chat.messages) - len(new))}
+                with _undo(talks, before):
+                    chat = seat(here.person.customer, before)
+                    names, seen = {p.product_id: p.product_name for p in chat.products}, []
+
+                    def on_step(entry: LogEntry) -> None:
+                        seen.append(step_view(entry, names))
+                        events.put({"type": "step", **seen[-1]})
+                    new = chat.say(body.text, on_step)
+                    start = len(chat.messages) - len(new)
+                    chat.steps[start] = seen
+                    talks.save(chat.state())
+                last = {"type": "done", **_view(chat, start)}
             except Exception as error:   # 모델 서버가 꺼져 있어도 화면은 살아 있어야 한다
                 print(f"상담 오류: {type(error).__name__}: {error!a}")
             finally:
-                session.busy.release()
                 events.put(last)
 
         def lines() -> Iterator[str]:
@@ -251,47 +324,52 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @app.post("/api/chat/choose")
-    def choose(body: Choice, session: Talking) -> dict:
-        with session.alone():
-            try:
-                new = session.chat.choose(body.product_id)
-            except ValueError as error:
-                raise HTTPException(409, str(error)) from None
-            except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
-                print(f"상담 오류: {type(error).__name__}: {error!a}")
-                raise HTTPException(503, SERVER_DOWN) from None
-            return session.view(len(session.chat.messages) - len(new))
+    def choose(body: Choice, here: Talking) -> dict:
+        before, talks = here.take_turn(), here.person.talks
+        try:
+            with _undo(talks, before):
+                chat = seat(here.person.customer, before)
+                new = chat.choose(body.product_id)
+                talks.save(chat.state())
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
+            print(f"상담 오류: {type(error).__name__}: {error!a}")
+            raise HTTPException(503, SERVER_DOWN) from None
+        return _view(chat, len(chat.messages) - len(new))
 
     @app.post("/api/chat/product")
-    def add_product(body: NewProduct, session: Talking) -> dict:
+    def add_product(body: NewProduct, here: Talking) -> dict:
         """발표용. 새로 나온 상품을 이 대화의 목록에만 넣는다."""
-        with session.alone():
-            number = sum(p.product_id.startswith("NEW-") for p in session.chat.products) + 1
-            try:
-                session.chat.add_product(Product(
-                    product_id=f"NEW-{number}", category=body.category, product_type=body.kind, product_name=body.name, company="",
+        before, talks = here.take_turn(), here.person.talks
+        try:
+            with _undo(talks, before):
+                chat = seat(here.person.customer, before)
+                chat.add_product(Product(
+                    product_id=f"NEW-{len(chat.added) + 1}", category=body.category, product_type=body.kind, product_name=body.name, company="",
                     risk_grade=body.grade, principal_protected=body.protected, description=body.description))
-            except SearchError:
-                raise HTTPException(503, SERVER_DOWN) from None
+                talks.save(chat.state())
+        except SearchError:
+            raise HTTPException(503, SERVER_DOWN) from None
         return {"name": body.name}
 
     @app.get("/api/talks")
-    def talks(session: Talking) -> list[dict]:
-        return [{"chat_id": t.chat_id, "created_at": t.created_at, "title": next(m.text for m in t.messages if m.role == "고객")}
-                for t in load_talks(session.customer.customer_id, session.visitor) if t.chat_id != session.chat.chat_id]
+    def talks(here: Talking) -> list[Head]:
+        return here.person.talks.past(besides=here.kept.state.chat_id)
 
     @app.get("/api/talks/{chat_id}")
-    def talk(chat_id: str, session: Talking) -> dict:
-        found = next((t for t in load_talks(session.customer.customer_id, session.visitor) if t.chat_id == chat_id), None)
+    def talk(chat_id: str, here: Talking) -> dict:
+        found = here.person.talks.get(chat_id)
         if found is None:
             raise HTTPException(404)
-        return {"created_at": found.created_at, "messages": [m.model_dump() for m in found.messages]}
+        return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
 
     return app
 
 
 def main() -> None:
     import uvicorn
+    load_env()
     if os.environ.get("PRODUCT_INDEX_PATH"):   # 가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오지 않게 따로 둔다
         os.environ.setdefault("DECISION_LOG_DIR", "logs/real")
     uvicorn.run(create_app(), host="127.0.0.1", port=int(os.environ.get("UI_PORT", "7860")), log_level="warning")

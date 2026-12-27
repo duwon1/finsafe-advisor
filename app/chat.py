@@ -4,15 +4,13 @@
 AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
 대신 원문을 함께 보여 준다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
-import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from agents.caution import Cautions, find_cautions
 from agents.explain import Source, answer, compare
@@ -23,10 +21,10 @@ from agents.needs import missing_needs, wants_insurance
 from agents.turn import Turn, read_turn
 from agents.understanding import read_choice
 from app.cards import Card, Summary, fit_points, grade_words, kind_line, risk_order
-from app.decision_log import DEFAULT_LOG_DIR, STEP_CAUTION, DecisionLog, LogEntry
+from app.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from app.quiz import UNSURE, Quiz, make_quiz, once_more
 from core.fixtures import load_terms
-from core.models import Conditions, ConsultResult, Customer, Product
+from core.models import Conditions, ConsultResult, Customer, Product, RiskType
 from rules.suitability import LOWEST_RISK_GRADE, is_suitable
 from search.index import Retriever
 
@@ -78,41 +76,42 @@ class Message(BaseModel):
     summary: Summary | None = None    # 상품을 정한 뒤의 상담 요약
 
 
-class Talk(BaseModel):
-    """저장해 둔 대화 하나. 지난 상담에서 다시 읽는다."""
+class TalkState(BaseModel):
+    """상담을 이어 가는 데 필요한 모든 것. 서버는 요청마다 이것을 꺼내 이어 가고 다시 넣는다(app/talks.py)."""
     chat_id: str
-    customer_id: str
-    visitor: str = ""    # 상담한 브라우저의 표. 옛 기록에는 없다
     created_at: str
     messages: list[Message]
+    phase: Literal["대화", "보여 줄까요"] = "대화"
+    wishes: list[str] = []
+    asked: list[str] = []
+    shown: list[Card] = []
+    offered: list[Card] = []
+    cautions: dict[str, Cautions] = {}
+    quiz: Quiz | None = None
+    to_ask: list[str] = []
+    summary: Summary | None = None
+    result: ConsultResult | None = None
+    log: DecisionLog | None = None
+    added: list[Product] = []                # 이 대화에만 넣은 새 상품
+    steps: dict[int, list[dict]] = {}        # 몇 번째 말의 확인 과정인지
+    risk_type: RiskType | None = None        # 상담할 때의 투자성향. 지금과 다르면 서버가 이 상담을 잇지 않는다
 
-
-def _talks_dir() -> Path:
-    return Path(os.environ.get("DECISION_LOG_DIR", DEFAULT_LOG_DIR)) / "chats"
-
-
-def load_talks(customer_id: str, visitor: str) -> list[Talk]:
-    """그 고객이 그 브라우저에서 한 지난 대화. 최근 것이 먼저다. 여럿이 같은 계정으로 들어와도 서로의 상담은 보이지 않는다."""
-    if not visitor:
-        return []
-    talks = []
-    for path in _talks_dir().glob("*.json"):
-        try:
-            talks.append(Talk.model_validate_json(path.read_text(encoding="utf-8")))
-        except ValidationError:   # 쓰다가 꺼진 파일 하나 때문에 다른 대화까지 못 보게 하지 않는다
-            continue
-    return sorted((t for t in talks if (t.customer_id, t.visitor) == (customer_id, visitor)), key=lambda t: t.created_at, reverse=True)
+    @property
+    def title(self) -> str | None:
+        """고객의 첫말. 아직 말하지 않았으면 없다."""
+        return next((m.text for m in self.messages if m.role == "고객"), None)
 
 
 class Chat:
     """llm은 고객의 말을 읽고, recommend_llm은 상품을 고르고, judge_llm은 주의할 점과 꼭 원하는 것을 보고, explain_llm은 설명한다."""
 
     def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM, explain_llm: LLM,
-                 retriever: Retriever | None = None, visitor: str = ""):
-        self.visitor = visitor
-        self.chat_id, self.created_at = uuid4().hex, datetime.now().astimezone().isoformat()
+                 retriever: Retriever | None = None):
+        self.chat_id, self.created_at = str(uuid4()), datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
+        self.added: list[Product] = []
+        self.steps: dict[int, list[dict]] = {}   # 서버가 적는다. 몇 번째 말의 확인 과정인지
         self.llm, self.recommend_llm, self.judge_llm, self.explain_llm = llm, recommend_llm, judge_llm, explain_llm
         self.retriever = retriever       # 없으면 상품을 모두 후보로 넘긴다
         self.messages: list[Message] = [Message(role="AI", text=GREETING)]
@@ -134,13 +133,19 @@ class Chat:
         if self.retriever:
             self.retriever = self.retriever.plus(product)
         self.products.append(product)
+        self.added.append(product)
 
-    def save(self) -> Path:
-        path = _talks_dir() / f"{self.chat_id}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        talk = Talk(chat_id=self.chat_id, customer_id=self.customer.customer_id, visitor=self.visitor, created_at=self.created_at, messages=self.messages)
-        path.write_text(talk.model_dump_json(indent=2), encoding="utf-8")
-        return path
+    def state(self) -> TalkState:
+        return TalkState(**{name: getattr(self, name) for name in TalkState.model_fields if name != "risk_type"}, risk_type=self.customer.risk_type).model_copy(deep=True)
+
+    def resume(self, state: TalkState) -> None:
+        """꺼낸 상담을 이어 간다. 새로 만든 대화에만 쓴다."""
+        state = state.model_copy(deep=True)
+        for product in state.added:
+            self.add_product(product)
+        for name in TalkState.model_fields:
+            if name not in ("added", "risk_type"):
+                setattr(self, name, getattr(state, name))
 
     def say(self, text: str, on_step: Callable[[LogEntry], None] | None = None) -> list[Message]:
         """고객이 말한다. 이번에 새로 나온 AI의 말을 돌려준다."""
@@ -174,11 +179,10 @@ class Chat:
     # ---- 안에서 쓰는 것 ----
 
     def _or_undo(self, work: Callable[[], list[Message]]) -> list[Message]:
-        """모델을 부르지 못하거나 저장하지 못하면 대화는 하기 전으로 돌아간다."""
+        """모델을 부르지 못하면 대화는 하기 전으로 돌아간다."""
         before = {name: list(value) if isinstance(value, list) else value for name, value in vars(self).items()}
         try:
             new = work()
-            self.save()
         except Exception:
             vars(self).update(before)
             raise
@@ -192,7 +196,6 @@ class Chat:
             yield
         finally:
             self.log._on_step = None
-        self.log.save()
 
     def _reply(self, text: str, **extra) -> list[Message]:
         self.messages.append(Message(role="AI", text=text, **extra))
@@ -275,11 +278,10 @@ class Chat:
         result = consult(self.customer, question, candidates, self.llm, recommend_llm=self.recommend_llm,
                          judge_llm=self.judge_llm, retriever=self.retriever, conditions=conditions, pick_only=True, on_step=on_step)
         log = DecisionLog.model_validate(result.log)
-        log.save()
         if result.status == "오류":   # 앞서 권한 상품은 그대로 고를 수 있고, 같은 말을 다시 해도 두 번 쌓이지 않는다
             del self.wishes[-1:]
             return self._reply(result.message)
-        self.result, self.log = result, log
+        self.result, self.log = result.model_copy(update={"log": {}}), log   # 같은 기록을 두 번 저장하지 않는다
         self.shown, self.offered, self.to_ask, self.summary, self.phase = [], [], [], None, "대화"
         if result.status != "추천":
             return self._reply(result.message)

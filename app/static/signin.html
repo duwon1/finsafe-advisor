@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>로그인 | FinSafe Advisor</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<div class="stage dim" id="stage"></div>
+<div class="gate">
+  <header><a class="brand" href="/">FinSafe Advisor</a></header>
+  <main>
+    <h1>로그인</h1>
+    <p class="lead">처음 오셨다면 로그인하면서 바로 가입돼요. AI가 답하는 서비스라 틀릴 수 있어요.</p>
+    <p class="problem" id="problem" role="alert" hidden>로그인을 마치지 못했어요. 다시 시도해 주세요.</p>
+    <!-- 색과 여백은 구글이 정한 규칙이다(https://developers.google.com/identity/branding-guidelines). 로고는 구글 주소의 것을 그대로 쓴다 -->
+    <a class="google" href="/auth/google"><img src="https://developers.google.com/static/identity/images/g-logo.png" width="22" height="22" alt="" referrerpolicy="no-referrer">Google로 계속하기</a>
+    <p class="small">구글에서 이름과 이메일을 받아요. <a href="/privacy">개인정보 안내</a></p>
+  </main>
+</div>
+<script type="module">
+import { stage } from '/static/stage.js';
+stage(document.getElementById('stage'), 'gate', true);
+document.getElementById('problem').hidden = !new URLSearchParams(location.search).has('again');
+</script>
+</body>
+</html>

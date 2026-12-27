@@ -10,9 +10,10 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from agents.llm import FakeLLM  # noqa: E402
-from app import web  # noqa: E402
+from app import door, web  # noqa: E402
 from app.accounts import demo_accounts  # noqa: E402
 from app.catalog import FICTIONAL_NOTE, REAL_NOTE, Catalog, open_catalog  # noqa: E402
+from app.talks import FileTalks  # noqa: E402
 from core.models import Product  # noqa: E402
 from search.embedder import SearchError  # noqa: E402
 
@@ -36,7 +37,7 @@ def open_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", str(tmp_path))
 
     def build(models=None, who=None, confirm=True):
-        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), FakeLLM([COMPARED, {"when": ""}])))))
+        client = TestClient(web.create_app(models or (lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), FakeLLM([COMPARED, {"when": ""}]))), door=door.PasswordDoor()))
         if who:
             assert client.post("/api/login", json=ACCOUNT[who]).status_code == 200
             if confirm:
@@ -75,10 +76,10 @@ def test_sign_in_and_out(open_client):
     me = client.get("/api/me").json()
     assert (me["label"], me["risk_type"], me["state"], me["grades"]) == ("김순영", "안정형", "있음", "6등급")
     for leave in (lambda: client.post("/api/login", json=ACCOUNT["B"]), lambda: client.post("/api/logout")):
-        old = client.cookies[web.COOKIE]
+        old = client.cookies[door.COOKIE]
         leave()
         client.cookies.clear()
-        client.cookies.set(web.COOKIE, old)   # 다시 로그인하거나 로그아웃한 뒤에는 옛 쿠키로 들어가지 못한다
+        client.cookies.set(door.COOKIE, old)   # 다시 로그인하거나 로그아웃한 뒤에는 옛 쿠키로 들어가지 못한다
         assert client.get("/api/me").status_code == 401
         client.cookies.clear()
         client.post("/api/login", json=ACCOUNT["A"])
@@ -99,6 +100,19 @@ def test_customer_without_a_diagnosis_cannot_open_a_talk(open_client):
     client = open_client(who="D", confirm=False)
     assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["없음"]}
     assert client.get("/api/chat").status_code == 403
+
+
+def test_choosing_a_risk_type_opens_a_talk(open_client):
+    client = open_client(who="D", confirm=False)
+    assert client.post("/api/risk", json={"risk_type": "안정형"}).json() == {"ok": True}
+    me = client.get("/api/me").json()
+    assert (me["risk_type"], me["state"], me["member"]) == ("안정형", "있음", False) and client.get("/api/chat").status_code == 200
+
+
+def test_google_and_leaving_are_closed_with_the_old_login(open_client):
+    client = open_client(who="A")
+    assert [client.get(p, follow_redirects=False).status_code for p in ("/auth/google", "/auth/callback")] == [404, 404]
+    assert client.post("/api/leave").status_code == 404   # 여럿이 함께 쓰는 계정은 지울 수 없다
 
 
 def test_expired_diagnosis_cannot_open_a_talk(open_client, monkeypatch):
@@ -158,9 +172,9 @@ def test_another_browser_with_the_same_account_does_not_see_the_talk(open_client
 def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
     client = open_client()
     client.post("/api/login", json=ACCOUNT["A"])
-    first = client.cookies[web.VISITOR]
-    cookie = next(c for c in client.post("/api/login", json=ACCOUNT["B"]).headers.get_list("set-cookie") if c.startswith(web.VISITOR)).lower()
-    assert len(first) >= 32 and client.cookies[web.VISITOR] == first   # 계정을 바꿔도 브라우저의 표는 그대로다
+    first = client.cookies[door.VISITOR]
+    cookie = next(c for c in client.post("/api/login", json=ACCOUNT["B"]).headers.get_list("set-cookie") if c.startswith(door.VISITOR)).lower()
+    assert len(first) >= 32 and client.cookies[door.VISITOR] == first   # 계정을 바꿔도 브라우저의 표는 그대로다
     assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=2592000" in cookie
 
 
@@ -172,14 +186,19 @@ def test_server_down_keeps_the_talk_and_allows_another_try(open_client):
 
 
 def test_server_down_while_choosing_says_so_and_allows_another_try(open_client):
-    client = open_client(who="A")
+    class Switch(FakeLLM):
+        on = True
+
+        def chat_json(self, *args):
+            return super().chat_json(*args) if self.on else Down().chat_json()
+    explains = Switch([COMPARED, {"when": ""}])
+    client = open_client(models=lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), explains), who="A")
     say(client)
-    chat = next(iter(client.app.state.sessions.values())).chat
-    works, chat.explain_llm = chat.explain_llm, Down()
+    explains.on = False
     before = len(client.get("/api/chat").json()["messages"])
     down = client.post("/api/chat/choose", json={"product_id": "F-001"})
     assert (down.status_code, down.json()["detail"]) == (503, web.SERVER_DOWN) and len(client.get("/api/chat").json()["messages"]) == before
-    chat.explain_llm = works
+    explains.on = True
     assert client.post("/api/chat/choose", json={"product_id": "F-001"}).status_code == 200
 
 
@@ -197,8 +216,7 @@ def test_second_message_waits_for_the_first(open_client):
     assert entered.wait(10)
     try:
         assert client.get("/api/chat").json()["busy"] is True   # 새로 고친 화면이 답을 기다릴 수 있다
-        for path, body in (("chat/say", {"text": "또"}), ("chat/choose", {"product_id": "F-001"}), ("chat/new", {}),
-                           ("chat/product", DEPOSIT), ("profile", {"unchanged": False})):
+        for path, body in (("chat/say", {"text": "또"}), ("chat/choose", {"product_id": "F-001"}), ("chat/product", DEPOSIT)):
             assert client.post(f"/api/{path}", json=body).status_code == 409
     finally:
         leave.set()
@@ -210,10 +228,12 @@ def test_new_product_is_only_for_this_talk(open_client):
     client = open_client(who="A")
     assert client.post("/api/chat/product", json=DEPOSIT).json() == {"name": "가상 든든 정기예금"}
     assert client.post("/api/chat/product", json={**DEPOSIT, "name": "  "}).status_code == 422
-    session = next(iter(client.app.state.sessions.values()))
-    assert session.chat.products[-1].product_id == "NEW-1"
+    client.post("/api/chat/product", json=DEPOSIT)
+    talks = FileTalks("C-A", client.cookies[door.VISITOR])
+    assert [p.product_id for p in talks.get(client.cookies[web.CHAT]).state.added] == ["NEW-1", "NEW-2"]
     client.post("/api/chat/new")
-    assert "NEW-1" not in [p.product_id for p in session.chat.products]
+    client.post("/api/chat/product", json=DEPOSIT)
+    assert [p.product_id for p in talks.get(client.cookies[web.CHAT]).state.added] == ["NEW-1"]
 
 
 @pytest.mark.parametrize("text", ["", "   ", "가" * 1001])
@@ -239,14 +259,14 @@ def test_with_an_index_the_real_products_are_searched(monkeypatch):
 
 def test_main_page_says_where_the_products_come_from(open_client):
     assert FICTIONAL_NOTE in open_client().get("/").text
-    real = TestClient(web.create_app(catalog=Catalog([], None, REAL_NOTE)))
+    real = TestClient(web.create_app(catalog=Catalog([], None, REAL_NOTE), door=door.PasswordDoor()))
     assert REAL_NOTE in real.get("/").text and FICTIONAL_NOTE not in real.get("/").text
 
 
 def test_every_file_a_page_asks_for_is_served(open_client):
     """화면 파일이 하나라도 빠지면 배경이 까맣게 되거나 챗봇이 멈춘다."""
     client = open_client(who="A")
-    todo, seen = ["/", "/login", "/profile", "/chat"], set()
+    todo, seen = ["/", "/login", "/profile", "/chat", "/privacy", "/static/signin.html"], set()
     todo[1:2] = ["/static/login.html"]   # 로그인한 뒤에는 /login이 /chat으로 넘어간다
     while todo:
         path = todo.pop()
@@ -262,7 +282,7 @@ def test_every_file_a_page_asks_for_is_served(open_client):
 def test_screens_look_like_a_real_service(open_client):
     """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
     client = open_client(who="A")
-    pages = [client.get(path).text for path in ("/", "/static/login.html", "/profile", "/chat")]
+    pages = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy")]
     shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]
     for words in pages + shown:
         assert not re.search("가상|체험|수업", words), words[:80]
@@ -271,15 +291,16 @@ def test_screens_look_like_a_real_service(open_client):
 
 def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):
     client = open_client(who="A")
-    session = next(iter(client.app.state.sessions.values()))
-    monkeypatch.setattr(session.chat, "add_product", lambda product: (_ for _ in ()).throw(SearchError("꺼짐")))
+    monkeypatch.setattr(web.Chat, "add_product", lambda self, product: (_ for _ in ()).throw(SearchError("꺼짐")))
     assert client.post("/api/chat/product", json=DEPOSIT).status_code == 503
+    assert client.get("/api/chat").json()["busy"] is False   # 실패해도 다음 말을 할 수 있다
 
 
 def test_talks_about_real_products_are_kept_apart(monkeypatch):
     """가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오면 안 된다."""
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
     monkeypatch.setattr(web, "create_app", lambda: None)
+    monkeypatch.setattr(web, "load_env", lambda: None)
     monkeypatch.setenv("DECISION_LOG_DIR", "x")   # 끝나면 되돌리게
     monkeypatch.delenv("DECISION_LOG_DIR")
     monkeypatch.delenv("PRODUCT_INDEX_PATH", raising=False)
