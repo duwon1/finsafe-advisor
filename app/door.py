@@ -92,11 +92,12 @@ class GoogleDoor:
     def arrive(self, request: Request) -> bool:
         """구글에서 돌아왔다. 로그인을 시작한 브라우저가 아니면 들어올 수 없다."""
         code, verifier = request.query_params.get("code"), request.cookies.get(VERIFIER)
-        if not code or not verifier:
-            return False
         try:
+            if not code or not verifier:
+                raise SignedOut(request.query_params.get("error", "")[:200] or ("코드 없음" if verifier else "시작한 브라우저가 아님"))
             request.state.keys = self.base.exchange(code, verifier)
-        except (SignedOut, Unreachable):
+        except (SignedOut, Unreachable) as error:   # 고객에게는 다시 해 달라고만 하고, 까닭은 서버에 남긴다
+            print(f"로그인 오류: {error!r}")
             return False
         return True
 
@@ -119,6 +120,7 @@ class GoogleDoor:
         try:
             self.base.insert(access, "profiles", {"user_id": claims(access)["sub"], "risk_type": risk_type, "diagnosed_on": today().isoformat()}, replace=True)
         except Conflict:   # 다른 기기에서 탈퇴했다. 토큰은 끝날 때까지 통하지만 회원은 없다
+            request.state.keys = None   # 지우지 않으면 로그인 화면으로 가도 다시 들어온 것으로 보여 같은 자리를 돈다
             raise SignedOut from None
 
     def sign_out(self, request: Request, response: Response) -> None:

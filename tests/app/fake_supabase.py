@@ -32,6 +32,7 @@ class FakeSupabase:
         self.requests: list[httpx.Request] = []
         self.life = 3600       # 접근 토큰의 수명(초)
         self.down = False      # 켜면 모든 요청이 실패한다
+        self.lose = 0          # 표에 쓰는 요청 가운데 몇 번째의 대답을 잃을지. 일은 되었는데 대답만 끊긴 것이다
         self.http = httpx.Client(transport=httpx.MockTransport(self._answer))
 
     # ---- 구글 화면을 대신하는 것 ----
@@ -57,9 +58,17 @@ class FakeSupabase:
 
     def _who(self, request: httpx.Request) -> str | None:
         member, exp = self.access.get(request.headers.get("authorization", "").removeprefix("Bearer "), (None, 0))
-        return member if exp > time.time() and member in self.users else None
+        return member if exp > time.time() else None   # 데이터베이스는 서명과 끝나는 때만 본다. 탈퇴한 회원의 토큰도 끝날 때까지 통한다
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
+        done = self._do(request)
+        if self.lose and request.method in ("POST", "PATCH"):
+            self.lose -= 1
+            if not self.lose:
+                raise httpx.ReadTimeout("대답이 끊김")
+        return done
+
+    def _do(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if self.down:
             raise httpx.ConnectError("닿지 않음")
@@ -82,12 +91,14 @@ class FakeSupabase:
         member = self._who(request)
         if member is None:
             return httpx.Response(401, json={"code": "PGRST303", "message": "JWT expired"})
+        if path == "/auth/v1/logout" and member not in self.users:
+            return httpx.Response(403, json={"error_code": "user_not_found"})
         if path == "/auth/v1/logout":
             self.refresh_tokens = {t: m for t, m in self.refresh_tokens.items() if m != member}
             self.used = {t: used for t, used in self.used.items() if used[0] != member}
             return httpx.Response(204)
         if path == "/rest/v1/rpc/delete_me":
-            del self.users[member]
+            self.users.pop(member, None)
             for name, rows in self.tables.items():
                 self.tables[name] = [r for r in rows if r["user_id"] != member]
             return httpx.Response(204)

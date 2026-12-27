@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.chat import TalkState
 from app.decision_log import DEFAULT_LOG_DIR
-from app.supabase import Conflict, Supabase
+from app.supabase import Conflict, SignedOut, Supabase, Unreachable
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 BUSY_FOR = timedelta(minutes=5)   # 답을 만들다 서버가 멈춰도 이만큼 지나면 다시 말할 수 있다
@@ -23,6 +24,16 @@ class Kept(BaseModel):
     pending: str | None = None    # 그 답을 기다리는 고객의 말
 
 
+class Turn(BaseModel):
+    """답을 만들 차례. 시작할 때 저장돼 있던 상담과, 아직 내 차례인지 알아보는 표(끝나는 때)."""
+    state: TalkState
+    until: datetime
+
+
+class Unreadable(Exception):
+    """상담은 있는데 읽을 수 없다. 쓰다가 끊겼거나, 서비스를 고쳐 모양이 바뀌었다."""
+
+
 class Head(BaseModel):
     chat_id: str
     created_at: str
@@ -30,13 +41,14 @@ class Head(BaseModel):
 
 
 class Talks(Protocol):
-    def get(self, chat_id: str) -> Kept | None: ...
+    def get(self, chat_id: str) -> Kept | None:
+        """없으면 None, 있는데 읽지 못하면 Unreadable."""
     def past(self, besides: str | None = None) -> list[Head]:
         """고객이 한마디라도 한 상담. 최근 것이 먼저다."""
-    def take_turn(self, state: TalkState, pending: str | None = None) -> TalkState | None:
+    def take_turn(self, state: TalkState, pending: str | None = None) -> Turn | None:
         """답을 만들 차례를 잡고, 지금 저장돼 있는 상담을 돌려준다. 처음이면 state를 넣는다. 이미 만들고 있거나 남의 상담이면 None."""
-    def save(self, state: TalkState) -> None:
-        """넣고 차례를 돌려준다."""
+    def save(self, state: TalkState, turn: Turn) -> bool:
+        """넣고 차례를 돌려준다. 너무 오래 걸려 차례가 다른 말로 넘어갔으면 넣지 않고 False."""
 
 
 def _now() -> datetime:
@@ -52,7 +64,7 @@ class _Record(TalkState):
 
 class FileTalks:
     """이 컴퓨터의 파일에 둔다. 계정 네 개를 여럿이 함께 쓰므로 계정과 브라우저의 표가 모두 같아야 보인다."""
-    _lock = threading.Lock()
+    _lock = threading.RLock()   # 쓰는 도중에 읽지 않게 한다
 
     def __init__(self, customer_id: str, visitor: str):
         self.owner = (customer_id, visitor)
@@ -63,24 +75,31 @@ class FileTalks:
         return record and Kept(state=self._state(record), busy=busy, pending=record.pending if busy else None)
 
     def past(self, besides: str | None = None) -> list[Head]:
-        records = [self._mine(path.stem) for path in self._folder().glob("*.json")]
+        records = []
+        for path in self._folder().glob("*.json"):
+            with suppress(Unreadable):   # 하나 때문에 다른 상담까지 못 보게 하지 않는다
+                records.append(self._mine(path.stem))
         heads = [Head(chat_id=r.chat_id, created_at=r.created_at, title=r.title) for r in records if r and r.title and r.chat_id != besides]
         return sorted(heads, key=lambda head: head.created_at, reverse=True)
 
-    def take_turn(self, state: TalkState, pending: str | None = None) -> TalkState | None:
+    def take_turn(self, state: TalkState, pending: str | None = None) -> Turn | None:
         with self._lock:
             path, record = self._path(state.chat_id), self._mine(state.chat_id)
             if path is None or path.exists() and (record is None or self._busy(record)):
                 return None
-            now = self._state(record) if record else state
-            self._write(now, _now() + BUSY_FOR, pending)
-            return now
+            turn = Turn(state=self._state(record) if record else state, until=_now() + BUSY_FOR)
+            self._write(turn.state, turn.until, pending)
+            return turn
 
-    def save(self, state: TalkState) -> None:
+    def save(self, state: TalkState, turn: Turn) -> bool:
         with self._lock:
+            record = self._mine(state.chat_id)
+            if record is None or record.busy_until != turn.until:
+                return False
             self._write(state)
         if state.log:
             state.log.save()
+        return True
 
     # ---- 안에서 쓰는 것 ----
 
@@ -94,9 +113,10 @@ class FileTalks:
     def _mine(self, chat_id: str) -> _Record | None:
         path = self._path(chat_id)
         try:
-            record = _Record.model_validate_json(path.read_text(encoding="utf-8")) if path and path.exists() else None
-        except ValidationError:   # 쓰다가 꺼진 파일 하나 때문에 다른 상담까지 못 보게 하지 않는다
-            return None
+            with self._lock:
+                record = _Record.model_validate_json(path.read_text(encoding="utf-8")) if path and path.exists() else None
+        except ValidationError:
+            raise Unreadable from None
         return record if record and (record.customer_id, record.visitor) == self.owner else None
 
     @staticmethod
@@ -130,28 +150,41 @@ class SupabaseTalks:
             return None
         until = rows[0]["busy_until"]
         busy = until is not None and datetime.fromisoformat(until) > _now()
-        return Kept(state=TalkState.model_validate(rows[0]["state"]), busy=busy, pending=rows[0]["pending"] if busy else None)
+        return Kept(state=self._state(rows[0]), busy=busy, pending=rows[0]["pending"] if busy else None)
 
     def past(self, besides: str | None = None) -> list[Head]:
         others = {"chat_id": f"neq.{besides}"} if besides and _UUID.fullmatch(besides) else {}
         return [Head(**row) for row in self.base.read(self.access, "talks", select="chat_id,created_at,title", title="not.is.null", order="created_at.desc", limit="50", **others)]
 
-    def take_turn(self, state: TalkState, pending: str | None = None) -> TalkState | None:
+    def take_turn(self, state: TalkState, pending: str | None = None) -> Turn | None:
         now = _now().astimezone(timezone.utc)
-        turn = {"busy_until": (now + BUSY_FOR).isoformat(), "pending": pending}
-        free = f'(busy_until.is.null,busy_until.lt."{now.isoformat()}")'
-        taken = self.base.change(self.access, "talks", turn, select="state", chat_id=f"eq.{state.chat_id}", **{"or": free})
-        if taken:
-            return TalkState.model_validate(taken[0]["state"])
-        try:   # 처음 말하는 상담이라 줄이 없거나, 이미 답을 만들고 있다
-            self.base.insert(self.access, "talks", {**self._row(state), **turn})
+        until = now + BUSY_FOR
+        mark, free = {"busy_until": until.isoformat(), "pending": pending}, f'(busy_until.is.null,busy_until.lt."{now.isoformat()}")'
+        try:
+            taken = self.base.change(self.access, "talks", mark, select="state", chat_id=f"eq.{state.chat_id}", **{"or": free})
+            if not taken:   # 처음 말하는 상담이라 줄이 없거나, 이미 답을 만들고 있다
+                self.base.insert(self.access, "talks", {**self._row(state), **mark})
+            return Turn(state=self._state(taken[0]) if taken else state, until=until)
         except Conflict:
             return None
-        return state
+        except Unreachable:   # 차례는 잡혔는데 그 대답만 끊겼을 수 있다. 아무도 답을 만들지 않는데 5분을 기다리지 않게 돌려준다
+            with suppress(Unreachable, SignedOut):
+                self._if_mine(state.chat_id, until, {"busy_until": None, "pending": None})
+            raise
 
-    def save(self, state: TalkState) -> None:
-        if not self.base.change(self.access, "talks", self._row(state), select="chat_id", chat_id=f"eq.{state.chat_id}"):
-            self.base.insert(self.access, "talks", self._row(state))
+    def save(self, state: TalkState, turn: Turn) -> bool:
+        return self._if_mine(state.chat_id, turn.until, self._row(state))
+
+    def _if_mine(self, chat_id: str, until: datetime, values: dict) -> bool:
+        """아직 내 차례일 때만 고친다."""
+        return bool(self.base.change(self.access, "talks", values, select="chat_id", chat_id=f"eq.{chat_id}", busy_until=f"eq.{until.isoformat()}"))
+
+    @staticmethod
+    def _state(row: dict) -> TalkState:
+        try:
+            return TalkState.model_validate(row["state"])
+        except ValidationError:
+            raise Unreadable from None
 
     @staticmethod
     def _row(state: TalkState) -> dict:

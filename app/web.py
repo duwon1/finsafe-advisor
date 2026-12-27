@@ -29,7 +29,7 @@ from app.door import VERIFIER, Door, Person, open_door, today
 from app.settings import load_env
 from app.steps import step_view
 from app.supabase import SignedOut, Unreachable
-from app.talks import Head, Kept, Talks
+from app.talks import Head, Kept, Turn, Unreadable
 from core.models import Customer, Product, RiskType
 from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range
@@ -88,22 +88,11 @@ class Here:
     person: Person
     kept: Kept
 
-    def take_turn(self, pending: str | None = None) -> TalkState:
-        state = self.person.talks.take_turn(self.kept.state, pending)
-        if state is None:
+    def take_turn(self, pending: str | None = None) -> Turn:
+        turn = self.person.talks.take_turn(self.kept.state, pending)
+        if turn is None:
             raise HTTPException(409, BUSY)
-        return state
-
-
-@contextmanager
-def _undo(talks: Talks, before: TalkState) -> Iterator[None]:
-    """차례를 잡은 뒤에 잘 안되면 상담을 하기 전으로 되돌리고 차례를 돌려준다."""
-    try:
-        yield
-    except Exception:
-        with suppress(Exception):   # 되돌리지도 못하면 시간이 지나 차례가 풀린다. 처음의 까닭을 알린다
-            talks.save(before)
-        raise
+        return turn
 
 
 def _view(chat: Chat, start: int = 0) -> dict:
@@ -134,11 +123,26 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         print(f"회원 정보 오류: {error!a}")
         return JSONResponse({"detail": MEMBERS_DOWN}, 503)
 
-    def seat(customer: Customer, state: TalkState | None = None) -> Chat:
-        chat = Chat(customer, catalog.products, *models(), retriever=catalog.retriever)
+    def seat(customer: Customer, state: TalkState | None = None, reading: bool = False) -> Chat:
+        """reading: 보기만 한다. 검색기를 붙이지 않아, 넣은 상품이 있어도 검색 모델을 부르지 않는다."""
+        chat = Chat(customer, catalog.products, *models(), retriever=None if reading else catalog.retriever)
         if state:
             chat.resume(state)
         return chat
+
+    @contextmanager
+    def going_on(here: Here, turn: Turn) -> Iterator[Chat]:
+        """상담을 이어 갈 자리를 만들고, 하는 일이 끝나면 넣는다. 잘 안되면 하기 전으로 되돌리고 차례를 돌려준다."""
+        talks = here.person.talks
+        try:
+            chat = seat(here.person.customer, turn.state)
+            yield chat
+            if not talks.save(chat.state(), turn):
+                raise TimeoutError("답이 너무 늦어 차례가 넘어갔다")
+        except Exception:
+            with suppress(Exception):   # 되돌리지도 못하면 시간이 지나 차례가 풀린다. 처음의 까닭을 알린다
+                talks.save(turn.state, turn)
+            raise
 
     def open_talk(response: Response) -> None:
         """새 상담의 번호만 준다. 고객이 말하기 전에는 아무 데도 적지 않는다."""
@@ -155,7 +159,10 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         chat_id = request.cookies.get(CHAT)
         if not chat_id or diagnosis_state(person.customer, today()) != "있음":
             return None
-        kept = person.talks.get(chat_id)
+        try:
+            kept = person.talks.get(chat_id)
+        except Unreadable:   # 새 상담을 열게 한다
+            return None
         if kept is None:   # 아직 한마디도 하지 않은 상담이다
             chat = seat(person.customer)
             chat.chat_id = chat_id
@@ -281,7 +288,7 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
 
     @app.get("/api/chat")
     def chat(here: Talking) -> dict:
-        return {**_view(seat(here.person.customer, here.kept.state)), "busy": here.kept.busy, "pending": here.kept.pending}
+        return {**_view(seat(here.person.customer, here.kept.state, reading=True)), "busy": here.kept.busy, "pending": here.kept.pending}
 
     @app.post("/api/chat/new")
     def new_chat(response: Response, here: Talking) -> dict:
@@ -291,13 +298,12 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
     @app.post("/api/chat/say")
     def say(body: Said, here: Talking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
-        before, talks, events = here.take_turn(body.text), here.person.talks, queue.Queue()
+        turn, events = here.take_turn(body.text), queue.Queue()
 
         def work() -> None:
             last = {"type": "error", "text": SERVER_DOWN}
             try:
-                with _undo(talks, before):
-                    chat = seat(here.person.customer, before)
+                with going_on(here, turn) as chat:
                     names, seen = {p.product_id: p.product_name for p in chat.products}, []
 
                     def on_step(entry: LogEntry) -> None:
@@ -306,7 +312,6 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
                     new = chat.say(body.text, on_step)
                     start = len(chat.messages) - len(new)
                     chat.steps[start] = seen
-                    talks.save(chat.state())
                 last = {"type": "done", **_view(chat, start)}
             except Exception as error:   # 모델 서버가 꺼져 있어도 화면은 살아 있어야 한다
                 print(f"상담 오류: {type(error).__name__}: {error!a}")
@@ -325,12 +330,10 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
 
     @app.post("/api/chat/choose")
     def choose(body: Choice, here: Talking) -> dict:
-        before, talks = here.take_turn(), here.person.talks
+        turn = here.take_turn()
         try:
-            with _undo(talks, before):
-                chat = seat(here.person.customer, before)
+            with going_on(here, turn) as chat:
                 new = chat.choose(body.product_id)
-                talks.save(chat.state())
         except ValueError as error:
             raise HTTPException(409, str(error)) from None
         except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
@@ -341,14 +344,12 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
     @app.post("/api/chat/product")
     def add_product(body: NewProduct, here: Talking) -> dict:
         """발표용. 새로 나온 상품을 이 대화의 목록에만 넣는다."""
-        before, talks = here.take_turn(), here.person.talks
+        turn = here.take_turn()
         try:
-            with _undo(talks, before):
-                chat = seat(here.person.customer, before)
+            with going_on(here, turn) as chat:
                 chat.add_product(Product(
                     product_id=f"NEW-{len(chat.added) + 1}", category=body.category, product_type=body.kind, product_name=body.name, company="",
                     risk_grade=body.grade, principal_protected=body.protected, description=body.description))
-                talks.save(chat.state())
         except SearchError:
             raise HTTPException(503, SERVER_DOWN) from None
         return {"name": body.name}
@@ -359,7 +360,10 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
 
     @app.get("/api/talks/{chat_id}")
     def talk(chat_id: str, here: Talking) -> dict:
-        found = here.person.talks.get(chat_id)
+        try:
+            found = here.person.talks.get(chat_id)
+        except Unreadable:
+            found = None
         if found is None:
             raise HTTPException(404)
         return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}

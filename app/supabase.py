@@ -73,7 +73,10 @@ class Supabase:
         self._send("POST", "/auth/v1/logout", access, params={"scope": "local"})
 
     def _tokens(self, kind: str, body: dict) -> Tokens:
-        got = self._send("POST", "/auth/v1/token", params={"grant_type": kind}, json=body, refused=SignedOut).json()
+        try:
+            got = self._send("POST", "/auth/v1/token", params={"grant_type": kind}, json=body, refused=SignedOut).json()
+        except Conflict:   # 새 열쇠를 달라는 요청이 한꺼번에 몰렸다. 로그인이 끝난 것이 아니다
+            raise Unreachable(409) from None
         return Tokens(access=got["access_token"], refresh=got["refresh_token"])
 
     # ---- 표 ----
@@ -103,7 +106,7 @@ class Supabase:
         if status < 400:
             return response
         if status == 401:
-            raise SignedOut
+            raise SignedOut(status, response.text[:200])
         if status == 409:
             raise Conflict
         if status >= 500 or status == 429:

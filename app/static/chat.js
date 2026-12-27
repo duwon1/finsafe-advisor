@@ -3,7 +3,7 @@ import { el, still } from './el.js';
 import { check, correct, fold, living } from './live.js';
 const $ = id => document.getElementById(id);
 const [app, log, chips, text, send, scroll] = ['app', 'log', 'chips', 'text', 'send', 'scroll'].map($);
-let busy = false, seen = { suggestions: [], choosable: [] }, glass = { stop() {} };
+let busy = false, waiting = null, watching = 0, seen = { suggestions: [], choosable: [] }, glass = { stop() {} };
 
 async function call(url, body) {
   const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -125,12 +125,27 @@ const told = error => error instanceof TypeError || !error.message ? '연결이 
 async function load() {
   const view = await (await call('/api/chat')).json();
   log.replaceChildren(); view.messages.forEach(show); after(view); lock(view.busy);
-  if (view.pending) show({ role: '고객', text: view.pending });   // 아직 답하지 못한 말
-  if (view.busy) { log.classList.remove('first'); log.append(living('답변을 준비하고 있어요', app, down).box); setTimeout(guard(load), 1500); }   // 답을 만드는 동안 새로 고친 화면
+  const said = view.messages.filter(m => m.role === '고객').length;
+  if (view.busy) {   // 답을 만드는 동안 새로 고친 화면
+    if (view.pending) { show({ role: '고객', text: view.pending }); waiting = { words: view.pending, said }; }
+    log.classList.remove('first'); log.append(living('답변을 준비하고 있어요', app, down).box); watch();
+  } else if (waiting) {
+    if (said <= waiting.said) giveBack(waiting.words, '답을 만들지 못했어요. 다시 보내 주세요.');
+    waiting = null;
+  }
   down();
   $('foot').hidden = false; $('back').hidden = true;
-  if (!view.busy) talks();
+  if (!view.busy) guard(talks)();
 }
+// 답이 끝났는지 다시 본다. 잠깐 끊겨도 그만두지 않고, 간격만 12초까지 늘린다
+function watch(failed = 0) {
+  clearTimeout(watching);
+  watching = setTimeout(async () => {
+    try { await load(); } catch (error) { if (failed === 1) notice(told(error), true); watch(failed + 1); }
+  }, Math.min(1500 * 2 ** failed, 12000));
+}
+// 답하지 못한 말은 입력 칸에 되돌려 준다
+function giveBack(words, problem) { notice(problem, true); if (words && !text.value) { text.value = words; grow(); } }
 async function talks() {
   const list = await (await call('/api/talks')).json();
   $('talks').replaceChildren(...(list.length ? list.map(t => {
@@ -177,22 +192,21 @@ async function say(words) {
     after(last);
     fold(live, box, () => { box.after(...others); if (box.offsetHeight < scroll.clientHeight) down(); else mine.scrollIntoView(); });
     if (box.querySelector('.receipt')) print(box);
-  } else { live.clear(); mine.remove(); if (!await recover(last.text) && !text.value) { text.value = words; grow(); } }
+  } else { live.clear(); mine.remove(); if (!await recover(words)) giveBack(words, last.text); }
   text.focus();
 }
 // 실패한 뒤에는 서버의 대화를 통째로 다시 그린다. 서버는 이미 들었는데 답만 끊겼을 수도 있다. 서버에 닿지 않으면 마지막으로 본 모습대로 버튼을 다시 연다
-async function recover(problem) {
+async function recover(words) {
   const count = log.querySelectorAll('.me').length;
   try { await load(); } catch { lock(false); after(seen); }
-  const heard = log.querySelectorAll('.me').length > count;
-  if (!heard) notice(problem, true);
-  return heard;
+  const mine = log.querySelectorAll('.me');
+  return mine.length > count && [...mine].at(-1).textContent === words;   // 다른 탭에서 한 말을 이 말로 세지 않는다
 }
 // 고른 상품이 영수증처럼 말풍선 아래로 나온다
 function print(box) { if (!still()) box.querySelector('.receipt').animate({ clipPath: ['inset(0 0 100% 0)', 'inset(0 0 0 0)'], transform: ['translateY(-26px)', 'none'] }, { duration: 900, easing: 'cubic-bezier(.3,.7,.2,1)' }); }
 async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
   if (busy) return;
-  const mine = show({ role: '고객', text: `${number}번으로 할게요` }), live = living('고르신 상품을 확인하고 있어요', app, down);
+  const words = `${number}번으로 할게요`, mine = show({ role: '고객', text: words }), live = living('고르신 상품을 확인하고 있어요', app, down);
   log.querySelectorAll('.notice.problem').forEach(n => n.remove());
   mine.classList.add('new'); live.box.classList.add('new'); log.append(live.box); lock(true); down();
   try {
@@ -200,7 +214,7 @@ async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어
     live.clear(); lock(false);
     const boxes = view.messages.slice(1).map(show);   // 첫 말은 이미 그린 고객의 말이다
     after(view); down(); boxes.filter(b => b.querySelector('.receipt')).forEach(print);
-  } catch (error) { live.clear(); mine.remove(); await recover(told(error)); }
+  } catch (error) { live.clear(); mine.remove(); if (!await recover(words)) giveBack('', told(error)); }
 }
 function grow() { text.style.height = 'auto'; text.style.height = text.scrollHeight + 'px'; }
 function menu(open) { for (const e of document.querySelectorAll('.bar, .scroll, .foot')) e.inert = open; app.classList.toggle('open', open); $('menu').setAttribute('aria-expanded', open); if (open) $('side').focus(); }
@@ -215,13 +229,14 @@ $('menu').onclick = e => { e.stopPropagation(); menu(!app.classList.contains('op
 app.addEventListener('click', e => { if (!$('side').contains(e.target)) menu(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && app.classList.contains('open')) { menu(false); $('menu').focus(); } });
 
-$('leave').onclick = () => $('leaving').showModal();
+const ask = dialog => { dialog.returnValue = ''; dialog.showModal(); };   // 지난번 답을 지운다. Esc로 닫으면 그대로 남는 브라우저가 있다
+$('leave').onclick = () => ask($('leaving'));
 $('leaving').onclose = guard(async () => { if ($('leaving').returnValue !== 'ok') return; menu(false); await call('/api/leave', {}); location.href = '/'; });
 
 // ---- 발표용: 주소 뒤에 ?demo를 붙였을 때만 새 상품을 넣을 수 있다 ----
 if (new URLSearchParams(location.search).has('demo')) {
   $('add').hidden = false;
-  $('add').onclick = () => $('product').showModal();
+  $('add').onclick = () => ask($('product'));
   $('product').onclose = async () => {
     if ($('product').returnValue !== 'ok') return;
     const f = new FormData($('product').querySelector('form')), grade = f.get('grade');

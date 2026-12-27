@@ -2,6 +2,7 @@
 import json
 import re
 import threading
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -14,6 +15,7 @@ from agents.llm import FakeLLM  # noqa: E402
 from app import web  # noqa: E402
 from app import door as d  # noqa: E402
 from app.supabase import Supabase  # noqa: E402
+from search.embedder import SearchError  # noqa: E402
 from fake_supabase import KEY, URL, FakeSupabase  # noqa: E402
 from test_web import ACCOUNT, CAUTIONS, COMPARED, DEPOSIT, FULL, LOSS, WISH, Down, say  # noqa: E402
 
@@ -199,6 +201,65 @@ def test_only_one_answer_is_made_at_a_time_and_a_reload_shows_what_was_said(memb
     assert (view["busy"], view["pending"], len(view["messages"])) == (False, None, 1)   # 답하지 못했으면 말하기 전 그대로다
 
 
+def test_a_late_failure_does_not_erase_the_newer_answer(member, site, monkeypatch):
+    """첫 답이 5분을 넘겨 다음 말이 처리된 뒤에야 실패했다. 상담을 처음으로 되돌리면 안 된다."""
+    entered, leave = threading.Event(), threading.Event()
+
+    class SlowOnce(FakeLLM):
+        first = True
+
+        def chat_json(self, *args):
+            if self.first:
+                self.first = False
+                entered.set()
+                leave.wait(10)
+                raise ConnectionError("꺼짐")
+            return super().chat_json(*args)
+    _, *others = models()
+    client = member(app=site(lambda: (SlowOnce([WISH, FULL, {"wants_insurance": False}]), *others)))
+    monkeypatch.setattr("app.talks.BUSY_FOR", timedelta(seconds=-1))   # 잡자마자 끝난 차례가 된다
+    tab = TestClient(client.app, cookies=client.cookies)
+    slow = threading.Thread(target=say, args=(client, "느린 말"))
+    slow.start()
+    assert entered.wait(10)
+    try:
+        assert say(tab)[-1]["type"] == "done"
+    finally:
+        leave.set()
+        slow.join()
+    messages = tab.get("/api/chat").json()["messages"]
+    assert [m["text"] for m in messages if m["role"] == "고객"] == [FIRST] and messages[-1]["cards"]
+
+
+def test_a_talk_that_cannot_be_read_does_not_lock_the_member_out(member, fake):
+    client = member()
+    say(client)
+    fake.tables["talks"][0]["state"] = {"옛": "모양"}
+    assert client.get("/api/chat").status_code == 403   # 투자성향을 확인하는 화면으로 가고, 거기서 새 상담이 열린다
+    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": True} and client.get("/api/chat").status_code == 200
+    [old] = client.get("/api/talks").json()
+    assert client.get(f"/api/talks/{old['chat_id']}").status_code == 404
+
+
+def test_reading_a_talk_with_an_added_product_does_not_need_the_search_model(member, fake):
+    from app.catalog import Catalog, open_catalog
+
+    class Search:
+        works = True
+
+        def plus(self, product):
+            if not self.works:
+                raise SearchError("꺼짐")
+            return self
+    search = Search()
+    client = member(app=web.create_app(models, Catalog(open_catalog().products, search, ""), d.GoogleDoor(Supabase(URL, KEY, fake.http), SITE)))
+    assert client.post("/api/chat/product", json=DEPOSIT).status_code == 200
+    search.works = False
+    assert client.get("/api/chat").status_code == 200
+    assert say(client)[-1] == {"type": "error", "text": web.SERVER_DOWN} and client.post("/api/chat/product", json=DEPOSIT).status_code == 503
+    assert client.get("/api/chat").json()["busy"] is False   # 말하기는 안 되지만 차례를 붙들고 있지 않는다
+
+
 # ---- 투자성향 ----
 
 def test_changing_the_risk_type_starts_a_new_talk_everywhere(member, site):
@@ -255,6 +316,15 @@ def test_keys_that_cannot_be_renewed_sign_the_member_out(member, fake):
     assert goes(client, "/chat") == "/login" and client.get("/login", follow_redirects=False).status_code == 200
 
 
+def test_why_a_login_failed_is_written_for_the_operator(fake, site, capsys):
+    client = TestClient(site())
+    client.get("/auth/google", follow_redirects=False)
+    client.get("/auth/callback?code=x")
+    client.get("/auth/callback?error=access_denied&error_description=%0a%EA%B0%80")
+    out = capsys.readouterr().out
+    assert "bad_code_verifier" in out and "access_denied" in out and out.count("\n") == 2   # 주소에 줄바꿈을 넣어도 기록이 갈라지지 않는다
+
+
 def test_when_supabase_is_away_nobody_is_signed_out(member, fake):
     client = member()
     fake.down = True
@@ -305,6 +375,17 @@ def test_leaving_erases_everything_and_coming_back_is_a_new_member(member, site,
     assert [u["name"] for u in fake.users.values()] == ["다른 회원"] and fake.tables["talks"] == [] and len(fake.tables["profiles"]) == 1
     again = member(app=app, risk=None)
     assert again.get("/api/me").json()["state"] == "없음" and other.get("/api/me").status_code == 200
+
+
+def test_a_device_left_behind_after_leaving_goes_to_the_login_page(member, site, fake):
+    """탈퇴한 뒤에도 다른 기기의 토큰은 한 시간쯤 통한다. 같은 화면을 돌게 두지 않는다."""
+    app = site()
+    phone, computer = member(app=app), member(app=app, risk=None)
+    computer.post("/api/leave")
+    assert phone.get("/api/me").json()["state"] == "없음" and phone.get("/api/chat").status_code == 403
+    assert phone.post("/api/risk", json={"risk_type": "안정형"}).status_code == 401 and not kept_by_browser(phone) & {d.ACCESS, d.REFRESH}
+    assert goes(phone, "/profile") == "/login" and phone.get("/login", follow_redirects=False).status_code == 200
+    assert fake.tables == {"profiles": [], "talks": []}
 
 
 def test_signing_in_as_someone_else_does_not_carry_the_talk_over(member, site, fake):

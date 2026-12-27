@@ -29,7 +29,7 @@
     </form>
   </main>
   <p class="problem" id="problem" role="alert" hidden></p>
-  <footer class="gate-foot"><button id="out">로그아웃</button></footer>
+  <footer class="gate-foot"><button id="out">로그아웃</button><button id="leave" hidden>탈퇴하기</button></footer>
 </div>
 <script type="module">
 import { stage } from '/static/stage.js';
@@ -51,9 +51,11 @@ $('changed').onclick = () => pick(true);
 $('back').onclick = () => { if (asked.has('change')) return chat(); $('pick').hidden = true; $('ask').hidden = false; $('problem').hidden = true; };
 $('form').onsubmit = async e => { e.preventDefault(); if (await send('/api/risk', { risk_type: new FormData($('form')).get('risk') })) chat(); };
 $('out').onclick = async () => { if (await send('/api/logout', {})) location.href = '/'; };
+$('leave').onclick = async () => { if (confirm('탈퇴하시겠어요? 투자성향과 지난 상담이 모두 지워지고, 되돌릴 수 없어요.') && await send('/api/leave', {})) location.href = '/'; };
 const r = await fetch('/api/me').catch(() => null);
 if (r?.ok) {
   const me = await r.json();
+  $('leave').hidden = !me.member;
   if (me.state === '기한 지남') $('guide').textContent = me.guide;
   if (me.guide || asked.has('change')) pick(!me.guide);
   else {

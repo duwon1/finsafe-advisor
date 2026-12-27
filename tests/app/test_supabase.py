@@ -37,6 +37,11 @@ def talk(chat_id=ONE, *words, at="2026-12-01T09:00:00+09:00", **more):
     return TalkState(chat_id=chat_id, created_at=at, messages=[Message(role="AI", text="안녕하세요"), *(Message(role="고객", text=w) for w in words)], **more)
 
 
+def keep(box, state):
+    """상담을 넣어 둔다. 진짜 서버처럼 차례를 잡은 뒤에만 넣는다."""
+    assert box.save(state, box.take_turn(state))
+
+
 # ---- 로그인 ----
 
 def test_the_login_address(base):
@@ -88,6 +93,12 @@ def test_each_failure_has_its_own_name(status, error):
         answering(status).read("token", "talks", select="state")
 
 
+def test_a_busy_login_server_is_not_a_reason_to_sign_out():
+    """로그인 서버는 새 열쇠를 달라는 요청이 한꺼번에 몰리면 409를 준다."""
+    with pytest.raises(Unreachable):
+        answering(409).refresh("token")
+
+
 def test_not_reaching_the_server_is_not_being_signed_out(fake, base):
     tokens = sign_in(fake, base)
     fake.down = True
@@ -102,13 +113,13 @@ def test_every_request_carries_the_members_own_token(fake, base):
     """관리자 열쇠를 쓰지 않는다. 회원의 토큰이라야 "내 줄만" 규칙이 걸린다."""
     tokens = sign_in(fake, base)
     before, box = len(fake.requests), t.SupabaseTalks(base, tokens.access)
-    box.take_turn(talk(ONE, "안녕")); box.save(talk(ONE, "안녕")); box.get(ONE); box.past()
+    keep(box, talk(ONE, "안녕")); box.get(ONE); box.past()
     assert len(fake.requests) > before and all(r.headers["authorization"] == f"Bearer {tokens.access}" for r in fake.requests[before:])
 
 
 def test_what_was_saved_comes_back(fake, base):
     box, state = t.SupabaseTalks(base, sign_in(fake, base).access), talk(ONE, "퇴직금이요", to_ask=["세금은요?"], steps={1: [{"title": "투자성향"}]})
-    box.save(state)
+    keep(box, state)
     assert box.get(ONE) == t.Kept(state=state, busy=False) and box.get(TWO) is None
     [row] = fake.tables["talks"]
     assert (row["title"], row["busy_until"], row["created_at"]) == ("퇴직금이요", None, state.created_at)
@@ -116,18 +127,19 @@ def test_what_was_saved_comes_back(fake, base):
 
 def test_a_talk_of_another_member_is_out_of_reach(fake, base):
     mine, other = (t.SupabaseTalks(base, sign_in(fake, base, name).access) for name in ("가", "나"))
-    mine.save(talk(ONE, "내 말"))
-    assert other.get(ONE) is None and other.past() == [] and not other.take_turn(talk(ONE, "덮어쓰기"))
-    with pytest.raises(Conflict):
-        other.save(talk(ONE, "덮어쓰기"))
+    keep(mine, talk(ONE, "내 말"))
+    assert other.get(ONE) is None and other.past() == [] and other.take_turn(talk(ONE, "덮어쓰기")) is None
+    turn = mine.take_turn(talk(ONE))
+    assert not other.save(talk(ONE, "덮어쓰기"), turn) and mine.save(turn.state, turn)
     assert mine.get(ONE).state.title == "내 말"
 
 
 def test_only_one_answer_is_made_at_a_time(fake, base, monkeypatch):
     box, state = t.SupabaseTalks(base, sign_in(fake, base).access), talk(ONE, "안녕")
-    assert box.take_turn(state, "두 번째 말") == state and box.take_turn(state) is None
+    turn = box.take_turn(state, "두 번째 말")
+    assert turn.state == state and box.take_turn(state) is None
     assert box.get(ONE) == t.Kept(state=state, busy=True, pending="두 번째 말")
-    box.save(state)
+    assert box.save(state, turn)
     assert box.get(ONE) == t.Kept(state=state) and box.take_turn(state, "세 번째 말")
     later = datetime.now().astimezone() + t.BUSY_FOR + timedelta(seconds=1)
     monkeypatch.setattr(t, "_now", lambda: later)
@@ -137,14 +149,47 @@ def test_only_one_answer_is_made_at_a_time(fake, base, monkeypatch):
 def test_the_turn_starts_from_what_is_saved_now(fake, base):
     """읽은 뒤 차례를 잡기까지 다른 탭이 답을 받았으면, 옛 상담으로 그 답을 덮어쓰지 않는다."""
     box, old, new = t.SupabaseTalks(base, sign_in(fake, base).access), talk(ONE, "안녕"), talk(ONE, "안녕", "다른 탭의 말")
-    box.save(new)
-    assert box.take_turn(old) == new and box.get(ONE).state == new
+    keep(box, new)
+    assert box.take_turn(old).state == new and box.get(ONE).state == new
+
+
+def test_an_answer_that_comes_after_its_turn_is_thrown_away(fake, base, monkeypatch):
+    """답이 5분을 넘겨 다음 말이 시작됐으면, 늦게 온 첫 답이 새 답을 지우거나 새 차례를 풀지 않는다."""
+    box, start, answered = t.SupabaseTalks(base, sign_in(fake, base).access), talk(ONE, "안녕"), talk(ONE, "안녕", "두 번째 말")
+    first = box.take_turn(start, "안녕")
+    later = datetime.now().astimezone() + t.BUSY_FOR + timedelta(seconds=1)
+    monkeypatch.setattr(t, "_now", lambda: later)
+    second = box.take_turn(start, "두 번째 말")
+    assert not box.save(talk(ONE, "늦은 답"), first) and box.get(ONE) == t.Kept(state=start, busy=True, pending="두 번째 말")
+    assert box.save(answered, second)
+    assert not box.save(start, first) and box.get(ONE).state == answered
+
+
+@pytest.mark.parametrize("started", [True, False])
+def test_a_turn_whose_reply_was_lost_is_given_back(fake, base, started):
+    """차례는 잡혔는데 그 대답만 끊기면, 아무도 답을 만들지 않는데 5분을 기다리게 된다."""
+    box = t.SupabaseTalks(base, sign_in(fake, base).access)
+    if started:
+        keep(box, talk(ONE, "안녕"))
+    fake.lose = 1 if started else 2   # 처음 말하는 상담이면 고치기 다음의 넣기에서 끊긴다
+    with pytest.raises(Unreachable):
+        box.take_turn(talk(ONE, "안녕"), "두 번째 말")
+    assert fake.tables["talks"][0]["busy_until"] is None and box.take_turn(talk(ONE, "안녕"))
+
+
+def test_a_talk_that_cannot_be_read_is_not_a_missing_one(fake, base):
+    """서비스를 고쳐 상담의 모양이 바뀌었을 때다. 새 상담을 열어야 한다."""
+    box = t.SupabaseTalks(base, sign_in(fake, base).access)
+    keep(box, talk(ONE, "안녕"))
+    fake.tables["talks"][0]["state"] = {"옛": "모양"}
+    with pytest.raises(t.Unreadable):
+        box.get(ONE)
 
 
 def test_past_talks_are_the_ones_with_words_latest_first(fake, base):
     box = t.SupabaseTalks(base, sign_in(fake, base).access)
     for chat_id, words, day in ((ONE, ["먼저"], 1), (TWO, ["나중"], 2), ("33333333-3333-4333-8333-333333333333", [], 3)):
-        box.save(talk(chat_id, *words, at=f"2026-12-0{day}T09:00:00+09:00"))
+        keep(box, talk(chat_id, *words, at=f"2026-12-0{day}T09:00:00+09:00"))
     assert [(h.chat_id, h.title) for h in box.past()] == [(TWO, "나중"), (ONE, "먼저")] and [h.chat_id for h in box.past(besides=TWO)] == [ONE]
 
 
@@ -158,5 +203,5 @@ def test_a_strange_number_is_never_sent(fake, base, chat_id):
 def test_a_letter_the_database_cannot_keep_is_left_out(fake, base):
     """PostgreSQL의 jsonb는 NUL 글자를 받지 않는다. 고객이 넣으면 상담이 저장되지 않는다."""
     box = t.SupabaseTalks(base, sign_in(fake, base).access)
-    box.save(talk(ONE, "안\x00녕", r"글자 그대로 \u0000"))
+    keep(box, talk(ONE, "안\x00녕", r"글자 그대로 \u0000"))
     assert [m.text for m in box.get(ONE).state.messages[1:]] == ["안녕", r"글자 그대로 \u0000"] and fake.tables["talks"][0]["title"] == "안녕"

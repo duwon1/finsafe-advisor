@@ -10,7 +10,7 @@
 
 1. [supabase.com](https://supabase.com)에 가입하고 New project를 누른다. Region은 **Northeast Asia (Seoul)**, 요금제는 Free.
 2. 왼쪽 SQL Editor에 [`supabase/schema.sql`](../supabase/schema.sql)을 통째로 붙여 넣고 Run을 누른다. 지우는 명령(`drop policy`)이 있다는 경고가 나오면 계속한다. 같은 이름의 규칙을 새로 쓰려는 것이다.
-3. Authentication → URL Configuration → Redirect URLs에 `http://localhost:7860/auth/callback`을 더한다.
+3. Authentication → URL Configuration에서 Site URL을 `http://localhost:7860`으로 바꾸고(처음 값은 `localhost:3000`), Redirect URLs에 `http://localhost:7860/auth/callback`을 더한다. 목록에 없는 주소로는 돌아오지 못하고 Site URL로 간다.
 4. Authentication → Audit Logs에서 "Write audit logs to the database"를 끈다. 켜 두면 탈퇴한 회원의 기록이 데이터베이스에 남는다.
 
 ## 2. 구글
@@ -33,4 +33,6 @@
 - [ ] 탈퇴하면 두 표와 Authentication → Users에서 모두 사라진다
 - [ ] 1시간이 지난 뒤에도 로그아웃되지 않는다
 
-인터넷에 올릴 때는 Redirect URLs에 새 주소를 더하고 `SITE_URL`을 바꾼다.
+로그인이 안 되면 서버를 켠 창에 `로그인 오류:`로 시작하는 줄이 나온다. 거기에 까닭이 적혀 있다.
+
+인터넷에 올릴 때는 Site URL과 `SITE_URL`을 새 주소로 바꾸고, Redirect URLs에 새 주소의 `/auth/callback`을 더한다.
