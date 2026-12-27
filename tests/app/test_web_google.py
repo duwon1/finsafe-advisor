@@ -125,7 +125,7 @@ def test_a_login_that_did_not_finish_goes_back_to_the_login_page(site, body):
 
 
 def test_the_page_that_google_returns_to_takes_the_token_out_of_the_address(site):
-    """ID 토큰이 주소에 남으면 방문 기록에도 남는다."""
+    """주소창과 뒤로 가기에 ID 토큰이 남지 않게, 서버에 내기 전에 지운다."""
     page = TestClient(site()).get("/auth/callback").text
     assert page.index("replaceState") < page.index("fetch(") and "location.replace" in page
 

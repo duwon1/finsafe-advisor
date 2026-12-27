@@ -7,7 +7,7 @@
 <body>
 <div class="gate"><header><span class="brand">FinSafe Advisor</span></header><main><p class="lead" role="status">로그인하고 있어요</p></main></div>
 <script type="module">
-// 구글이 주소의 # 뒤에 붙여 준 것을 꺼내 서버에 낸다. 방문 기록에 남지 않게 주소에서 먼저 지운다
+// 구글이 주소의 # 뒤에 붙여 준 것을 꺼내 서버에 낸다. 주소창과 뒤로 가기에 남지 않게 먼저 지운다(브라우저의 방문 기록에는 남는다. 이 토큰만으로는 들어올 수 없다)
 const got = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, '', location.pathname);
 const r = await fetch('/auth/callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_token: got.get('id_token') ?? '', error: (got.get('error') ?? '').slice(0, 200) }) }).catch(() => null);

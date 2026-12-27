@@ -19,7 +19,7 @@
 ## 2. 구글 (2026-12-27에 끝냄)
 
 1. [Google Cloud 콘솔](https://console.cloud.google.com)에서 프로젝트를 만들고 Google Auth Platform을 연다. 앱 이름과 이메일을 적고, 대상(Audience)은 External로 한다(프로젝트 `finsafe`). 이메일은 로그인하는 사람에게도 보인다.
-   - 게시 상태가 "테스트 중"이어도 이름, 이메일, 프로필만 받으면 누구나 로그인할 수 있다([구글 도움말](https://support.google.com/cloud/answer/15549945)의 예외). 콘솔 화면에는 테스트 사용자만 된다고 적혀 있으므로, 다른 계정으로 꼭 확인한다.
+   - 게시 상태가 "테스트 중"이어도 이름, 이메일, 프로필만 받으면 누구나 로그인할 수 있다([구글 도움말](https://support.google.com/cloud/answer/15549945)의 예외). 다른 계정으로는 아직 해 보지 않았고, 콘솔 화면에는 테스트 사용자만 된다고 적혀 있으므로 꼭 확인한다.
    - 구글 화면에 앱 이름 "FinSafe Advisor"가 나오는 것을 확인했다. 로고까지 나오려면 브랜드 인증을 받아야 한다.
 2. Clients → Create client → Web application. Authorized redirect URIs에 `http://localhost:7860/auth/callback`을 넣는다. 만들 때 나오는 비밀번호(Client secret)는 쓰지 않으므로 적어 두지 않는다.
 3. 나온 Client ID만 Supabase의 Authentication → Sign In / Providers → Google의 Client IDs에 넣고 켠다. Client Secret은 비워 두고, "Skip nonce checks"는 켜지 않는다.
