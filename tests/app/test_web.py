@@ -266,7 +266,7 @@ def test_main_page_says_where_the_products_come_from(open_client):
 def test_every_file_a_page_asks_for_is_served(open_client):
     """화면 파일이 하나라도 빠지면 배경이 까맣게 되거나 챗봇이 멈춘다."""
     client = open_client(who="A")
-    todo, seen = ["/", "/login", "/profile", "/chat", "/privacy", "/static/signin.html"], set()
+    todo, seen = ["/", "/login", "/profile", "/chat", "/privacy", "/survey", "/static/signin.html"], set()
     todo[1:2] = ["/static/login.html"]   # 로그인한 뒤에는 /login이 /chat으로 넘어간다
     while todo:
         path = todo.pop()
@@ -279,7 +279,37 @@ def test_every_file_a_page_asks_for_is_served(open_client):
     assert {"/static/stage.js", "/static/chat.js", "/static/style.css"} <= seen
 
 
-@pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy"])
+def test_the_survey_tells_the_type_and_keeps_no_answers(open_client, tmp_path):
+    client = open_client(who="D", confirm=False)
+    questions = client.get("/api/survey").json()
+    assert len(questions) == 11 and all(set(q) == {"text", "help", "many", "options"} for q in questions)   # 점수는 화면에 보내지 않는다
+    careful = [[5], [0], [0], [0], [2], [0], [0], [2], [0], [0], [0]]
+    result = client.post("/api/survey", json={"answers": careful}).json()
+    assert (result["risk_type"], result["grades"]) == ("안정형", "6등급") and "원금" in result["why"] and result["about"]
+    assert client.get("/api/me").json()["risk_type"] is None   # 결과를 보고 시작하기를 눌러야 저장된다
+    assert client.post("/api/risk", json={"risk_type": result["risk_type"]}).json() == {"ok": True} and client.get("/api/chat").status_code == 200
+    assert "연금" not in "".join(f.read_text(encoding="utf-8") for f in tmp_path.rglob("*.json"))
+
+
+@pytest.mark.parametrize("answers", [[], [[0]] * 10, [[9]] * 11, "x", [[0, 1]] + [[0]] * 10])
+def test_a_broken_survey_is_refused(open_client, answers):
+    assert open_client(who="D", confirm=False).post("/api/survey", json={"answers": answers}).status_code == 422
+
+
+def test_the_survey_is_for_those_who_signed_in(open_client):
+    client = open_client()
+    assert client.get("/survey", follow_redirects=False).headers["location"] == "/login"
+    assert client.get("/api/survey").status_code == 401 and client.post("/api/survey", json={"answers": [[0]] * 11}).status_code == 401
+
+
+def test_the_types_are_explained_the_same_way_everywhere(open_client):
+    from rules.survey import ABOUT
+    page = open_client(who="A").get("/profile").text
+    for risk_type, words in ABOUT.items():
+        assert f"<b>{risk_type}</b>{words}<" in page
+
+
+@pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy", "survey"])
 def test_every_screen_carries_the_korean_name(open_client, name):
     """사이트 이름은 한글 "핀세이프"다. FinSafe Advisor는 프로젝트 이름이라 고객 화면에 나오지 않는다 (작성자 결정 2026-12-28)."""
     page = open_client().get(f"/static/{name}.html").text
@@ -289,7 +319,7 @@ def test_every_screen_carries_the_korean_name(open_client, name):
 def test_screens_look_like_a_real_service(open_client):
     """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
     client = open_client(who="A")
-    pages = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy")]
+    pages = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy", "/survey")] + [client.get("/api/survey").text]
     shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]
     for words in pages + shown:
         assert not re.search("가상|체험|수업", words), words[:80]

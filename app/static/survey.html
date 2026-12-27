@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>투자성향 검사 | 핀세이프</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<div class="stage dim" id="stage"></div>
+<div class="gate">
+  <header><a class="brand" href="/">핀세이프</a></header>
+  <main id="question" class="survey" hidden>
+    <p class="count"><span id="count"></span><i id="bar"></i></p>
+    <h1 id="text" tabindex="-1"></h1>
+    <p class="lead" id="help" hidden></p>
+    <div class="types" id="options"></div>
+    <div class="acts"><button class="line" id="before">이전</button><button class="solid" id="next" hidden>다음</button></div>
+  </main>
+  <main id="review" class="survey" hidden>
+    <h1 tabindex="-1">답을 확인해 주세요</h1>
+    <p class="lead">바꾸고 싶은 답을 누르면 다시 고를 수 있어요.</p>
+    <ol class="answers" id="answers"></ol>
+    <div class="acts"><button class="solid" id="see">결과 보기</button></div>
+  </main>
+  <main id="result" class="survey" hidden>
+    <h1 id="type" tabindex="-1"></h1>
+    <p class="lead" id="about"></p>
+    <p class="lead" id="why" hidden></p>
+    <dl class="facts"><div><dt>추천받을 수 있는 상품</dt><dd id="grades"></dd></div></dl>
+    <p class="small">금융회사의 공식 진단은 아니에요. 답하신 내용은 저장하지 않고 결과만 저장해요.</p>
+    <div class="acts"><button class="solid" id="start">이 성향으로 시작하기</button><button class="line" id="again">다시 답하기</button></div>
+  </main>
+  <p class="problem" id="problem" role="alert" hidden></p>
+</div>
+<script type="module">
+import { stage } from '/static/stage.js';
+import { el } from '/static/el.js';
+stage(document.getElementById('stage'), 'gate', true);
+const $ = id => document.getElementById(id), LOST = '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.', given = [];
+let at = 0, fixing = false, made = null;
+async function call(url, body) {   // 안되면 까닭을 보여 주고 아무것도 돌려주지 않는다
+  $('problem').hidden = true;
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null), got = await r?.json().catch(() => null);
+  if (r?.ok) return got;
+  if (r?.status === 401) { location.href = '/login'; return; }
+  $('problem').textContent = typeof got?.detail === 'string' ? got.detail : LOST; $('problem').hidden = false;
+}
+function open(name) { for (const id of ['question', 'review', 'result']) $(id).hidden = id !== name; scrollTo(0, 0); $(name).querySelector('h1').focus({ preventScroll: true }); }
+function ask(n) {
+  at = n;
+  const q = questions[n], chosen = new Set(given[n] ?? []);
+  $('count').textContent = `${n + 1} / ${questions.length}`; $('bar').style.setProperty('--done', (n + 1) / questions.length);
+  $('text').textContent = q.text; $('help').textContent = q.help; $('help').hidden = !q.help;
+  $('before').textContent = fixing ? '취소' : '이전';
+  $('next').hidden = !q.many; $('next').disabled = !chosen.size;
+  $('options').replaceChildren(...q.options.map((words, i) => {
+    const b = el('button', 'choice', words);
+    b.type = 'button'; b.setAttribute('aria-pressed', chosen.has(i));
+    b.onclick = () => {
+      if (!q.many) return answer([i]);
+      chosen.has(i) ? chosen.delete(i) : chosen.add(i);
+      b.setAttribute('aria-pressed', chosen.has(i)); $('next').disabled = !chosen.size;
+    };
+    return b;
+  }));
+  $('next').onclick = () => answer([...chosen].sort((a, b) => a - b));
+  open('question');
+}
+function answer(chosen) { given[at] = chosen; if (fixing || at === questions.length - 1) review(); else ask(at + 1); }
+function review() {
+  fixing = false;
+  $('answers').replaceChildren(...questions.map((q, n) => {
+    const b = el('button', '', el('span', '', q.text), el('b', '', given[n].map(i => q.options[i]).join(', ')));
+    b.type = 'button'; b.onclick = () => { fixing = true; ask(n); };
+    return el('li', '', b);
+  }));
+  open('review');
+}
+$('before').onclick = () => { if (fixing) review(); else if (at) ask(at - 1); else history.back(); };
+$('see').onclick = async () => {
+  made = await call('/api/survey', { answers: given });
+  if (!made) return;
+  $('type').textContent = `투자성향은 ${made.risk_type}이에요`; $('about').textContent = made.about;
+  $('why').textContent = made.why ?? ''; $('why').hidden = !made.why;
+  $('grades').textContent = `위험 ${made.grades}(1등급이 가장 위험), 등급이 없는 예금과 보험`;
+  open('result');
+};
+$('again').onclick = () => { given.length = 0; ask(0); };
+$('start').onclick = async () => { if (await call('/api/risk', { risk_type: made.risk_type })) location.href = '/chat' + (new URLSearchParams(location.search).has('demo') ? '?demo' : ''); };
+const questions = await call('/api/survey');
+if (questions) ask(0);
+</script>
+</body>
+</html>

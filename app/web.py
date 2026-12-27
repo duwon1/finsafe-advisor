@@ -33,6 +33,7 @@ from app.talks import Head, Kept, Turn, Unreadable
 from core.models import Customer, Product, RiskType
 from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range
+from rules.survey import ABOUT, QUESTIONS, SurveyError, judge
 from search.embedder import SearchError
 
 CHAT = "finsafe_chat"   # 지금 하는 상담의 번호
@@ -68,6 +69,10 @@ class Profile(BaseModel):
 
 class Risk(BaseModel):
     risk_type: RiskType
+
+
+class Survey(BaseModel):
+    answers: list[list[int]]   # 문항 차례대로, 고른 보기의 번호들
 
 
 class Said(BaseModel):
@@ -214,6 +219,10 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
             return RedirectResponse("/login", 303)
         return page("chat") if request.cookies.get(CHAT) else RedirectResponse("/profile", 303)
 
+    @app.get("/survey")
+    def survey_page(request: Request):
+        return page("survey") if inside(request) else RedirectResponse("/login", 303)
+
     @app.get("/privacy")
     def privacy_page() -> FileResponse:
         return page("privacy")
@@ -291,6 +300,19 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         door.set_risk(request, body.risk_type)
         open_talk(response)
         return {"ok": True}
+
+    @app.get("/api/survey")
+    def survey(person: Signed) -> list[dict]:
+        return [{"text": q.text, "help": q.help, "many": q.many, "options": [o.text for o in q.options]} for q in QUESTIONS]
+
+    @app.post("/api/survey")
+    def survey_result(body: Survey, person: Signed) -> dict:
+        """결과만 알려 준다. 나이와 소득이 든 답은 어디에도 적지 않고, 회원이 시작하기를 누르면 /api/risk가 성향만 적는다."""
+        try:
+            result = judge(body.answers)
+        except SurveyError as error:
+            raise HTTPException(422, str(error)) from None
+        return {"risk_type": result.risk_type, "why": result.why, "about": ABOUT[result.risk_type], "grades": allowed_range(result.risk_type)}
 
     # ---- 대화 ----
 

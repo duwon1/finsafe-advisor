@@ -17,6 +17,7 @@
   <main id="pick" hidden>
     <h1>투자성향을 골라 주세요</h1>
     <p class="lead" id="guide">은행이나 증권사에서 진단받은 적이 있으면 그 결과를 고르세요. 두 가지 사이에서 고민되면 위에 있는 쪽이 더 안전해요.</p>
+    <a class="line unsure" id="unsure" href="/survey">잘 모르겠어요, 질문에 답할게요</a>
     <form id="form">
       <fieldset class="types"><legend>투자성향</legend>
         <label><input type="radio" name="risk" value="안정형" required><span><b>안정형</b>원금을 잃고 싶지 않아요. 예금 이자 정도면 돼요.</span></label>
@@ -52,6 +53,7 @@ $('back').onclick = () => { if (asked.has('change')) return chat(); $('pick').hi
 $('form').onsubmit = async e => { e.preventDefault(); if (await send('/api/risk', { risk_type: new FormData($('form')).get('risk') })) chat(); };
 $('out').onclick = async () => { if (await send('/api/logout', {})) location.href = '/'; };
 $('leave').onclick = async () => { if (confirm('탈퇴하시겠어요? 투자성향과 지난 상담이 모두 지워지고, 되돌릴 수 없어요.') && await send('/api/leave', {})) location.href = '/'; };
+if (asked.has('demo')) $('unsure').href += '?demo';
 const r = await fetch('/api/me').catch(() => null);
 if (r?.ok) {
   const me = await r.json();
