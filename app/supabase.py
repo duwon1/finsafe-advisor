@@ -1,12 +1,10 @@
 """Supabase에 로그인과 회원 정보를 맡긴다. 필요한 요청이 몇 개뿐이라 라이브러리 없이 부른다.
 
-로그인은 PKCE 방식이다(https://supabase.com/docs/guides/auth/sessions/pkce-flow). 표는 언제나 회원의 토큰으로 읽고 쓴다.
+로그인은 구글이 서명한 ID 토큰을 내고 확인받는다(https://supabase.com/docs/guides/auth/social-login/auth-google). 표는 언제나 회원의 토큰으로 읽고 쓴다.
 관리자 열쇠를 갖지 않으므로, 서버가 틀려도 데이터베이스의 "내 줄만" 규칙(supabase/schema.sql)을 넘지 못한다.
 """
 import base64
-import hashlib
 import json
-from urllib.parse import urlencode
 
 import httpx
 from pydantic import BaseModel
@@ -29,10 +27,6 @@ class Conflict(Exception):
 class Tokens(BaseModel):
     access: str    # 1시간쯤 쓰는 것
     refresh: str   # 새로 받을 때 한 번 쓰는 것
-
-
-def challenge_of(verifier: str) -> str:
-    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
 
 def claims(access: str) -> dict:
@@ -59,12 +53,9 @@ class Supabase:
 
     # ---- 로그인 ----
 
-    def authorize_url(self, challenge: str, redirect_to: str) -> str:
-        return f"{self.url}/auth/v1/authorize?" + urlencode(
-            {"provider": "google", "redirect_to": redirect_to, "code_challenge": challenge, "code_challenge_method": "s256"})
-
-    def exchange(self, code: str, verifier: str) -> Tokens:
-        return self._tokens("pkce", {"auth_code": code, "code_verifier": verifier})
+    def sign_in(self, id_token: str, nonce: str) -> Tokens:
+        """구글의 ID 토큰이 진짜인지, 우리 앱의 것인지, nonce가 맞는지는 Supabase가 본다."""
+        return self._tokens("id_token", {"provider": "google", "id_token": id_token, "nonce": nonce})
 
     def refresh(self, token: str) -> Tokens:
         return self._tokens("refresh_token", {"refresh_token": token})

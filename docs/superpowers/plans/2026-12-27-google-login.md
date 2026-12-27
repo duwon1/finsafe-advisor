@@ -2,6 +2,7 @@
 
 | 버전 | 날짜 | 상태 | 바뀐 점 |
 | --- | --- | --- | --- |
+| v1.1 | 2026-12-27 | 사용 중 | 다 끝남. 로그인은 PKCE 대신 ID 토큰 방식으로 바꿔 만들었다(설계 5장) |
 | v1.0 | 2026-12-27 | 사용 중 | 첫 판 |
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

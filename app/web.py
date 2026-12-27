@@ -25,7 +25,7 @@ from app.accounts import demo_accounts
 from app.catalog import FICTIONAL_NOTE, Catalog, open_catalog
 from app.chat import Chat, TalkState
 from app.decision_log import LogEntry
-from app.door import VERIFIER, Door, Person, open_door, today
+from app.door import NONCE, Door, Person, open_door, today
 from app.settings import load_env
 from app.steps import step_view
 from app.supabase import SignedOut, Unreachable
@@ -55,6 +55,11 @@ Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 class Login(BaseModel):
     login_id: str = Field(max_length=100)
     password: str = Field(max_length=200)
+
+
+class Arrived(BaseModel):
+    id_token: str = Field(default="", max_length=8000)
+    error: str = Field(default="", max_length=200)
 
 
 class Profile(BaseModel):
@@ -227,14 +232,17 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
             return door.start(request)
 
         @app.get("/auth/callback")
-        def callback(request: Request) -> Response:
-            """주소에 1회용 코드가 있으므로 담아 두지 않게 하고, 곧바로 다른 주소로 보낸다."""
-            arrived = door.arrive(request)
-            response = RedirectResponse("/profile" if arrived else "/login?again", 303, headers={"Cache-Control": "no-store"})
-            response.delete_cookie(VERIFIER, path="/auth")
+        def callback_page() -> FileResponse:
+            """구글은 ID 토큰을 주소의 # 뒤에 붙여 준다. 서버에는 오지 않으므로 이 화면이 꺼내서 아래로 낸다."""
+            return page("arrive")
+
+        @app.post("/auth/callback")
+        def callback(body: Arrived, request: Request, response: Response) -> dict:
+            arrived = door.arrive(request, body.id_token, body.error)
+            response.delete_cookie(NONCE, path="/auth")
             if arrived:
                 response.delete_cookie(CHAT)
-            return response
+            return {"to": "/profile" if arrived else "/login?again"}
 
         @app.post("/api/leave")
         def leave(request: Request, response: Response, person: Signed) -> dict:

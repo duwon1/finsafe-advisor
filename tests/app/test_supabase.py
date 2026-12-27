@@ -1,7 +1,6 @@
 """Supabase와 이야기하기(app/supabase.py)와 거기에 두는 상담(app/talks.py의 SupabaseTalks)."""
 import json
 from datetime import datetime, timedelta
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -10,11 +9,12 @@ pytest.importorskip("httpx")
 
 from app import talks as t  # noqa: E402
 from app.chat import Message, TalkState  # noqa: E402
-from app.supabase import Conflict, SignedOut, Supabase, Unreachable, challenge_of, claims  # noqa: E402
-from fake_supabase import KEY, URL, FakeSupabase  # noqa: E402
+from app.supabase import Conflict, SignedOut, Supabase, Unreachable, claims  # noqa: E402
+from app.door import google_address  # noqa: E402
+from fake_supabase import CLIENT, KEY, URL, FakeSupabase  # noqa: E402
 
 BACK = "http://localhost:7860/auth/callback"
-VERIFIER = "v" * 43
+NONCE = "n" * 43
 ONE, TWO = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 
 
@@ -29,8 +29,11 @@ def base(fake):
 
 
 def sign_in(fake, base, name="김회원"):
-    back = fake.google(base.authorize_url(challenge_of(VERIFIER), BACK), name)
-    return base.exchange(parse_qs(urlsplit(back).query)["code"][0], VERIFIER)
+    return base.sign_in(id_token(fake, name), NONCE)
+
+
+def id_token(fake, name="김회원", client=CLIENT):
+    return fake.google(google_address(client, NONCE, BACK), name).split("#id_token=")[1].split("&")[0]
 
 
 def talk(chat_id=ONE, *words, at="2026-12-01T09:00:00+09:00", **more):
@@ -44,27 +47,15 @@ def keep(box, state):
 
 # ---- 로그인 ----
 
-def test_the_login_address(base):
-    url = urlsplit(base.authorize_url(challenge_of(VERIFIER), BACK))
-    assert f"{url.scheme}://{url.netloc}{url.path}" == f"{URL}/auth/v1/authorize"
-    assert parse_qs(url.query) == {"provider": ["google"], "redirect_to": [BACK], "code_challenge": [challenge_of(VERIFIER)], "code_challenge_method": ["s256"]}
-
-
-def test_the_challenge_is_the_one_in_the_standard():
-    """RFC 7636 부록 B의 예."""
-    assert challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-
-
-def test_a_code_works_once_and_only_with_its_own_verifier(fake, base):
-    back = fake.google(base.authorize_url(challenge_of(VERIFIER), BACK))
-    code = parse_qs(urlsplit(back).query)["code"][0]
-    with pytest.raises(SignedOut):
-        base.exchange(code, "w" * 43)   # 남이 만든 로그인 주소를 누른 것과 같다
-    tokens = sign_in(fake, base)
-    assert claims(tokens.access)["user_metadata"]["name"] == "김회원"
+def test_googles_word_is_taken_only_for_our_app_and_the_browser_that_asked(fake, base):
+    token = id_token(fake)
+    for stolen, nonce in ((token, "m" * 43), (id_token(fake, client="2-other.apps.googleusercontent.com"), NONCE), ("a.b.c", NONCE)):
+        with pytest.raises(SignedOut):
+            base.sign_in(stolen, nonce)
+    assert claims(base.sign_in(token, NONCE).access)["user_metadata"]["name"] == "김회원"
     sent = fake.requests[-1]
-    assert (sent.method, sent.url.path, dict(sent.url.params)) == ("POST", "/auth/v1/token", {"grant_type": "pkce"})
-    assert set(json.loads(sent.content)) == {"auth_code", "code_verifier"} and sent.headers["apikey"] == KEY
+    assert (sent.method, sent.url.path, dict(sent.url.params), sent.headers["apikey"]) == ("POST", "/auth/v1/token", {"grant_type": "id_token"}, KEY)
+    assert json.loads(sent.content) == {"provider": "google", "id_token": token, "nonce": NONCE}
 
 
 def test_a_refresh_token_is_exchanged_for_new_ones(fake, base):

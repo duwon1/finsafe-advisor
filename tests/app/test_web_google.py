@@ -3,7 +3,7 @@ import json
 import re
 import threading
 from datetime import timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -16,7 +16,7 @@ from app import web  # noqa: E402
 from app import door as d  # noqa: E402
 from app.supabase import Supabase  # noqa: E402
 from search.embedder import SearchError  # noqa: E402
-from fake_supabase import KEY, URL, FakeSupabase  # noqa: E402
+from fake_supabase import CLIENT, KEY, URL, FakeSupabase  # noqa: E402
 from test_web import ACCOUNT, CAUTIONS, COMPARED, DEPOSIT, FULL, LOSS, WISH, Down, say  # noqa: E402
 
 SITE = "http://testserver"
@@ -35,14 +35,19 @@ def fake():
 @pytest.fixture
 def site(fake):
     def build(make=models, address=SITE):
-        return web.create_app(make, door=d.GoogleDoor(Supabase(URL, KEY, fake.http), address))
+        return web.create_app(make, door=d.GoogleDoor(Supabase(URL, KEY, fake.http), CLIENT, address))
     return build
 
 
 def sign_in(fake, client, name="김회원"):
-    asked = client.get("/auth/google", follow_redirects=False)
-    back = fake.google(asked.headers["location"], name)
-    return client.get(back, follow_redirects=False)
+    return arrive(client, fake.google(goes(client, "/auth/google"), name))
+
+
+def arrive(client, back):
+    """구글에서 돌아온 화면(arrive.html)이 하는 일. # 뒤의 것을 서버에 낸다."""
+    page, _, after = back.partition("#")
+    assert client.get(page).status_code == 200
+    return client.post("/auth/callback", json={k: v[0] for k, v in parse_qs(after).items() if k in ("id_token", "error")})
 
 
 @pytest.fixture
@@ -50,7 +55,7 @@ def member(fake, site):
     """구글로 들어와 투자성향을 고르고 상담을 연 회원."""
     def build(name="김회원", app=None, risk="안정형"):
         client = TestClient(app or site())
-        assert sign_in(fake, client, name).headers["location"] == "/profile"
+        assert sign_in(fake, client, name).json() == {"to": "/profile"}
         if risk:
             assert client.post("/api/risk", json={"risk_type": risk}).status_code == 200
         return client
@@ -93,30 +98,36 @@ def test_the_keys_cannot_be_read_by_a_script_and_travel_only_by_https(fake, site
     for address, secure in ((SITE, False), ("https://testserver", True)):
         client = TestClient(site(address=address), base_url=address)
         asked = client.get("/auth/google", follow_redirects=False)
-        done = client.get(fake.google(asked.headers["location"]), follow_redirects=False)
+        done = arrive(client, fake.google(asked.headers["location"]))
         chosen = client.post("/api/risk", json={"risk_type": "안정형"})
         cookies = [c.lower() for r in (asked, done, chosen) for c in r.headers.get_list("set-cookie") if "max-age=0" not in c.lower()]
-        assert len(cookies) == 4   # 검증값, 열쇠 둘, 상담 번호
+        assert len(cookies) == 4   # 무작위 값, 열쇠 둘, 상담 번호
         assert all("httponly" in c and "samesite=lax" in c and ("secure" in c) == secure for c in cookies)
-        assert done.headers["cache-control"] == "no-store"
+        assert client.get("/auth/callback").headers["cache-control"] == "no-store"
 
 
-def test_a_login_link_made_by_someone_else_does_not_work(fake, site, member):
+def test_a_login_link_made_by_someone_else_does_not_work(fake, site):
     """남이 자기 계정으로 받은 주소를 보내 누르게 해도, 그 사람의 계정으로 들어가지지 않는다."""
-    stranger = TestClient(site())
-    link = fake.google(stranger.get("/auth/google", follow_redirects=False).headers["location"], "나쁜 사람")
-    victim = TestClient(site())
-    assert goes(victim, link) == "/login?again" and victim.get("/api/me").status_code == 401
-    link = fake.google(stranger.get("/auth/google", follow_redirects=False).headers["location"], "나쁜 사람")
+    stranger, victim = TestClient(site()), TestClient(site())
+    link = fake.google(goes(stranger, "/auth/google"), "나쁜 사람")
+    asked = len(fake.requests)
+    assert arrive(victim, link).json() == {"to": "/login?again"} and victim.get("/api/me").status_code == 401
+    assert len(fake.requests) == asked   # 로그인을 시작하지 않은 브라우저면 Supabase에 묻지도 않는다
     victim.get("/auth/google", follow_redirects=False)   # 마침 로그인하던 중이어도
-    assert goes(victim, link) == "/login?again" and victim.get("/api/me").status_code == 401
+    assert arrive(victim, link).json() == {"to": "/login?again"} and victim.get("/api/me").status_code == 401
 
 
-@pytest.mark.parametrize("query", ["", "?error=access_denied&error_description=%3Cscript%3E", "?code=", "?code=x"])
-def test_a_login_that_did_not_finish_goes_back_to_the_login_page(site, query):
+@pytest.mark.parametrize("body", [{}, {"error": "access_denied"}, {"id_token": ""}, {"id_token": "x"}])
+def test_a_login_that_did_not_finish_goes_back_to_the_login_page(site, body):
     client = TestClient(site())
     client.get("/auth/google", follow_redirects=False)
-    assert goes(client, "/auth/callback" + query) == "/login?again" and kept_by_browser(client) == set()
+    assert client.post("/auth/callback", json=body).json() == {"to": "/login?again"} and kept_by_browser(client) == set()
+
+
+def test_the_page_that_google_returns_to_takes_the_token_out_of_the_address(site):
+    """ID 토큰이 주소에 남으면 방문 기록에도 남는다."""
+    page = TestClient(site()).get("/auth/callback").text
+    assert page.index("replaceState") < page.index("fetch(") and "location.replace" in page
 
 
 def test_the_login_starts_at_the_address_it_comes_back_to(site):
@@ -124,7 +135,7 @@ def test_the_login_starts_at_the_address_it_comes_back_to(site):
     client = TestClient(site(), base_url="http://127.0.0.1:7860")
     moved = goes(client, "/auth/google")
     assert moved == f"{SITE}/auth/google?moved" and kept_by_browser(client) == set()
-    assert urlsplit(goes(client, "/auth/google?moved")).netloc == urlsplit(URL).netloc   # 주소를 잘못 알아도 끝없이 돌지 않는다
+    assert urlsplit(goes(client, "/auth/google?moved")).netloc == "accounts.google.com"   # 주소를 잘못 알아도 끝없이 돌지 않는다
 
 
 def test_the_old_login_is_closed_when_google_is_open(site):
@@ -252,7 +263,7 @@ def test_reading_a_talk_with_an_added_product_does_not_need_the_search_model(mem
                 raise SearchError("꺼짐")
             return self
     search = Search()
-    client = member(app=web.create_app(models, Catalog(open_catalog().products, search, ""), d.GoogleDoor(Supabase(URL, KEY, fake.http), SITE)))
+    client = member(app=web.create_app(models, Catalog(open_catalog().products, search, ""), d.GoogleDoor(Supabase(URL, KEY, fake.http), CLIENT, SITE)))
     assert client.post("/api/chat/product", json=DEPOSIT).status_code == 200
     search.works = False
     assert client.get("/api/chat").status_code == 200
@@ -318,11 +329,11 @@ def test_keys_that_cannot_be_renewed_sign_the_member_out(member, fake):
 
 def test_why_a_login_failed_is_written_for_the_operator(fake, site, capsys):
     client = TestClient(site())
-    client.get("/auth/google", follow_redirects=False)
-    client.get("/auth/callback?code=x")
-    client.get("/auth/callback?error=access_denied&error_description=%0a%EA%B0%80")
+    for body in ({"id_token": "x"}, {"error": "access_denied\n가짜 줄"}):
+        client.get("/auth/google", follow_redirects=False)
+        client.post("/auth/callback", json=body)
     out = capsys.readouterr().out
-    assert "bad_code_verifier" in out and "access_denied" in out and out.count("\n") == 2   # 주소에 줄바꿈을 넣어도 기록이 갈라지지 않는다
+    assert "Unacceptable audience" in out and "access_denied" in out and out.count("\n") == 2   # 줄바꿈을 넣어도 기록이 갈라지지 않는다
 
 
 def test_when_supabase_is_away_nobody_is_signed_out(member, fake):

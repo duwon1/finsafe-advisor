@@ -1,4 +1,4 @@
-"""기억을 가진 가짜 Supabase. 로그인(PKCE, 토큰의 만료와 교체)과 표 두 개를 진짜와 같은 규칙으로 흉내 낸다.
+"""기억을 가진 가짜 Supabase. 로그인(구글의 ID 토큰, 토큰의 만료와 교체)과 표 두 개를 진짜와 같은 규칙으로 흉내 낸다.
 
 요청의 모양은 공식 문서와 supabase-js의 코드(2026-12-27 확인)를 따른다. 표의 "내 줄만" 규칙은 tests/supabase에서 진짜 PostgreSQL로 따로 시험한다.
 """
@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx
 
-URL, KEY = "https://fake.supabase.co", "sb_publishable_fake"
+URL, KEY, CLIENT = "https://fake.supabase.co", "sb_publishable_fake", "1-fake.apps.googleusercontent.com"
 
 
 def _part(data: dict) -> str:
@@ -23,7 +23,7 @@ def _part(data: dict) -> str:
 class FakeSupabase:
     def __init__(self):
         self.users: dict[str, dict] = {}       # 회원 번호 → 이름
-        self.codes: dict[str, tuple] = {}      # 1회용 코드 → (회원, 검증값을 섞은 값)
+        self.id_tokens: dict[str, tuple] = {}  # 구글이 서명한 ID 토큰 → (회원, 받을 앱의 번호, 섞은 무작위 값)
         self.access: dict[str, tuple] = {}     # 접근 토큰 → (회원, 끝나는 때)
         self.refresh_tokens: dict[str, str] = {}
         self.used: dict[str, tuple] = {}       # 바꾼 토큰 → (회원, 바꾼 때)
@@ -37,15 +37,17 @@ class FakeSupabase:
 
     # ---- 구글 화면을 대신하는 것 ----
 
-    def google(self, authorize_url: str, name: str = "김회원") -> str:
-        """회원이 구글에서 확인을 마치면 돌아올 주소."""
-        asked = {k: v[0] for k, v in parse_qs(urlsplit(authorize_url).query).items()}
-        assert asked["provider"] == "google" and asked["code_challenge_method"] == "s256" and re.fullmatch(r"[\w.~-]{43,128}", asked["code_challenge"])
+    def google(self, address: str, name: str = "김회원") -> str:
+        """회원이 구글에서 확인을 마치면 돌아올 주소. ID 토큰은 # 뒤에 붙어서 서버로는 가지 않는다."""
+        url = urlsplit(address)
+        asked = {k: v[0] for k, v in parse_qs(url.query).items()}
+        assert (url.netloc + url.path, asked["response_type"], asked["scope"]) == ("accounts.google.com/o/oauth2/v2/auth", "id_token", "openid email profile")
+        assert re.fullmatch(r"[0-9a-f]{64}", asked["nonce"])
         member = next((uid for uid, user in self.users.items() if user["name"] == name), None) or str(uuid4())
         self.users[member] = {"name": name}
-        code = str(uuid4())
-        self.codes[code] = (member, asked["code_challenge"])
-        return f"{asked['redirect_to']}?code={code}"
+        token = ".".join([_part({"alg": "RS256"}), _part({"iss": "https://accounts.google.com", "aud": asked["client_id"], "nonce": asked["nonce"], "n": uuid4().hex}), "sig"])
+        self.id_tokens[token] = (member, asked["client_id"], asked["nonce"])
+        return f"{asked['redirect_uri']}#id_token={token}&authuser=0&prompt=none"
 
     # ---- 서버 ----
 
@@ -76,10 +78,13 @@ class FakeSupabase:
         assert request.headers["apikey"] == KEY
         body = json.loads(request.content) if request.content else None
         if path == "/auth/v1/token":
-            if query["grant_type"] == "pkce":
-                member, challenge = self.codes.pop(body["auth_code"], (None, None))
-                mixed = base64.urlsafe_b64encode(hashlib.sha256(body["code_verifier"].encode()).digest()).decode().rstrip("=")
-                return self._tokens(member) if member and mixed == challenge else httpx.Response(400, json={"error_code": "bad_code_verifier"})
+            if query["grant_type"] == "id_token":   # github.com/supabase/auth의 internal/api/token_oidc.go와 같은 차례
+                member, audience, mixed = self.id_tokens.get(body["id_token"], (None, None, None))
+                if body["provider"] != "google" or member is None or audience != CLIENT:
+                    return httpx.Response(400, json={"error": "invalid request", "error_description": "Unacceptable audience in id_token"})
+                if bool(mixed) != bool(body.get("nonce")) or mixed and hashlib.sha256(body["nonce"].encode()).hexdigest() != mixed:
+                    return httpx.Response(400, json={"error": "invalid nonce", "error_description": "Nonces mismatch"})
+                return self._tokens(member)
             token, now = body["refresh_token"], time.time()
             if token in self.refresh_tokens:
                 member = self.refresh_tokens.pop(token)
