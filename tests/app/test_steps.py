@@ -12,7 +12,7 @@ from app.steps import step_view
     (LogEntry(step="조건 추출", result="조건 2개", detail={"conditions": {
         "purpose": None, "period_months": 36, "amount_won": 30000000, "product_type": "채권형", "risk_preference": None}}),
      "원하는 조건", ["3년", "3,000만 원", "채권형"]),
-    (LogEntry(step="조건 추출", result="조건 0개", detail={"conditions": {"purpose": None}}), "원하는 조건", ["말씀하신 조건 없음"]),
+    (LogEntry(step="조건 추출", result="조건 0개", detail={"conditions": {"purpose": None}}), "원하는 조건", ["입력한 조건 없음"]),
     (LogEntry(step="적합성 검사", result="허용 3건, 제외 9건", basis="금융소비자보호법 제17조 제3항"),
      "위험등급 확인", ["3건", "9건"]),
     (LogEntry(step="꼭 원하는 것", result="원금 보장"), "꼭 필요한 조건", ["원금 보장"]),
@@ -40,7 +40,7 @@ def test_an_answer_says_where_it_was_found(where, words):
 def test_sentences_left_out_are_not_hidden():
     for step in ("질문에 답하기", "상품 견주기"):
         view = s.step_view(LogEntry(step=step, result="상품 정보", detail={"products": ["F-001"], "dropped": 2, "lines": {}}), {"F-001": "한빛 MMF"})
-        assert view["note"] == "근거를 찾지 못한 문장 2개는 뺐어요."
+        assert view["note"] == "근거를 찾지 못한 문장 2개는 제외했습니다."
 
 
 def test_products_are_told_by_name():
@@ -72,7 +72,7 @@ def test_search_step_says_how_many_were_searched_and_found():
                                                                  "product_type": "주식형", "risk_preference": "높게"})
     view = step_view(entry, {})
     assert view["title"] == "상품 검색" and view["text"] == "7,404개 중 10개 찾음"
-    assert "찾은 10개 중 9개가 말씀하신 상품 종류와 위험 정도에 맞아요" in view["note"]
+    assert "찾은 10개 중 9개가 요청하신 상품 종류와 위험 정도에 맞습니다" in view["note"]
 
 
 def test_search_step_without_stated_conditions_only_tells_the_order():

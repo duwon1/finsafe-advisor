@@ -38,6 +38,15 @@ const nobody = await add(null, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'x'); che
 check('성향은 다섯 가지뿐이다', (await as(A, `update profiles set risk_type = '아무거나'`)).error === '23514');
 check('너무 큰 상담은 넣지 못한다', (await as(A, `update talks set state = to_jsonb(repeat('가', 1000001))`)).error === '23514');
 check('회원은 다른 회원의 로그인 기록을 읽지 못한다', !!(await as(A, 'select * from auth.users')).error);
+// 이용 횟수: 회원은 함수로만 셀 수 있고, 표를 읽거나 고쳐서 횟수를 되돌릴 수 없다
+const count = async who => { const r = await as(who, 'select count_use() ok'); return r.error ?? r.rows[0].ok; };
+let used = []; for (let n = 0; n < 31; n++) used.push(await count(A)); check('하루 30번까지 되고 31번째는 안 된다', used.filter(x => x === true).length === 30 && used[30] === false, JSON.stringify(used));
+check('다른 회원의 횟수는 따로 센다', (await count(B)) === true);
+for (const table of ['uses', 'uses_all']) for (const text of [`select * from ${table}`, `update ${table} set count = 0`, `delete from ${table}`]) { const r = await as(A, text); check(`${table}: 회원은 ${text.split(' ')[0]} 할 수 없다`, r.error === '42501', JSON.stringify(r)); }
+check('로그인하지 않으면 세지 못한다', !!(await as(null, 'select count_use()')).error);
+await db.query('update uses_all set count = 300'); check('모두 합쳐 300번이면 남은 회원도 안 된다', (await count(B)) === false);
+await db.query(`update uses set day = day - 1`); await db.query(`update uses_all set day = day - 1`); check('다음 날에는 다시 된다', (await count(A)) === true);
+check('지난 날의 횟수는 지워진다', (await db.query('select (select count(*)::int from uses) a, (select count(*)::int from uses_all) b')).rows[0].a === 1);
 check('로그인하지 않으면 탈퇴를 부르지 못한다', !!(await as(null, 'select delete_me()')).error);
 check('탈퇴를 부른다', !(await as(A, 'select delete_me()')).error);
 const left = (await db.query(`select (select array_agg(id::text) from auth.users) u, (select count(*)::int from talks where user_id = '${A}') t, (select count(*)::int from profiles where user_id = '${A}') p, (select count(*)::int from talks) all_t, (select count(*)::int from profiles) all_p`)).rows[0];

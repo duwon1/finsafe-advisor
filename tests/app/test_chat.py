@@ -132,13 +132,13 @@ def test_changed_mind_is_added_after_the_earlier_words(make):
 def test_does_not_know_goes_straight_to_a_recommendation(make):
     chat = make([turn("원하는 것"), conditions(), turn("그냥 추천"), conditions()], [["F-001"]], [NONE])
     chat.say("추천 좀요")
-    assert chat.say("잘 모르겠어요")[-1].cards
+    assert chat.say("잘 모르겠습니다")[-1].cards
 
 
 def test_tells_first_when_no_product_meets_a_need(make):
     chat = make([turn("원하는 것"), FULL, turn("좋아요")], [["F-001"]], [{"needs": ["원금 보장"]}, need("안 맞음")])
     first = chat.say("원금 보장되는 걸로 노후 자금 3천만 원 3년이요")[-1]
-    assert first.text.startswith("'원금 보장' 조건에 맞는 상품은 찾지 못했어요.") and first.cards == [] and chat.shown == []   # 모든 상품을 본 것이 아니다
+    assert first.text.startswith("'원금 보장' 조건에 맞는 상품은 찾지 못했습니다.") and first.cards == [] and chat.shown == []   # 모든 상품을 본 것이 아니다
     shown = chat.say("네 보여 주세요")[-1]
     assert [(n.need, n.answer) for n in shown.cards[0].needs] == [("원금 보장", "안 맞음")]
 
@@ -163,8 +163,8 @@ def test_new_product_is_found_when_asked_again(make):
 def test_unsuitable_kind_is_refused_with_the_reason(make):
     chat = make([turn("원하는 것"), conditions("목돈", 12, 30000000, "주식형")], [["F-001"]], [NONE])
     last = chat.say("3천만 원으로 주식형 펀드 넣어 줘요")[-1]
-    assert last.text == ("주식형 상품은 고객님 투자성향(안정형)보다 위험해서 추천할 수 없어요. "
-                         "대신 이 상품을 추천해요. 궁금한 점은 바로 물어보세요.") and last.cards
+    assert last.text == ("주식형 상품은 고객님 투자성향(안정형)보다 위험해서 추천할 수 없습니다. "
+                         "대신 다음 상품을 추천합니다. 궁금한 점은 바로 질문해 주세요.") and last.cards
 
 
 def test_customer_without_a_diagnosis(make):
@@ -211,16 +211,16 @@ def test_protection_insurance_is_not_offered_for_money_to_grow(make):
 def test_products_are_compared_when_shown(make):
     chat = recommended(make)
     last = chat.messages[-1]
-    assert last.text == "이 두 상품을 추천해요. 위험등급은 같아요. 어느 쪽이 더 궁금하세요?"
+    assert last.text == "다음 두 상품을 추천합니다. 위험등급은 같습니다. 어느 상품이 더 궁금하신가요?"
     first, second = last.cards
-    assert (first.name, first.grade, first.fits) == (MMF, "위험 6등급", ["투자성향(안정형)에 맞는 등급이에요"])
+    assert (first.name, first.grade, first.fits) == (MMF, "위험 6등급", ["투자성향(안정형)에 맞는 위험등급"])
     assert [(line.text, line.source.text) for line in second.lines] == [("손해를 볼 수 있어요.", WHOLE_RISE)]
 
 
 def test_the_riskier_product_comes_first(make):
     chat = make([turn("원하는 것"), FULL], [["F-003", "F-005"]], [NONE], customer="C-B")
     last = chat.say(WISH)[-1]
-    assert [card.product_id for card in last.cards] == ["F-005", "F-003"] and "1번이 2번보다 더 위험해요." in last.text
+    assert [card.product_id for card in last.cards] == ["F-005", "F-003"] and "1번이 2번보다 더 위험합니다." in last.text
 
 
 def test_products_that_meet_the_need_come_before_riskier_ones(make):
@@ -234,7 +234,7 @@ def test_a_product_without_a_checked_sentence_still_says_what_it_is(make):
     chat = make([turn("원하는 것"), FULL], [["D-1"]], [NONE])
     chat.add_product(DEPOSIT)
     [card] = chat.say(WISH)[-1].cards
-    assert [(line.text, line.source.text) for line in card.lines] == [("정기예금 상품이에요.", "종류: 정기예금")]
+    assert [(line.text, line.source.text) for line in card.lines] == [("정기예금 상품입니다.", "종류: 정기예금")]
     entry = next(e for e in chat.log.entries if e.step == c.STEP_COMPARE)
     assert entry.detail["dropped"] == 1
 
@@ -294,7 +294,7 @@ def test_when_nothing_is_left_it_says_it_could_not_check(make):
 def test_what_is_not_written_is_kept_for_the_seller(make):
     none = told(where="없음")
     chat = recommended(make, [turn("상품 질문")] * 2 + [turn("원하는 것"), FULL], [["F-001"]], [NONE], [none, none])
-    assert chat.say("세금은 얼마예요?")[-1].text == "상품 설명에는 없는 내용이에요. 금융회사에 물어볼 목록에 적어 둘게요."
+    assert chat.say("세금은 얼마예요?")[-1].text == "상품 설명에 없는 내용입니다. 금융회사에 확인할 목록에 추가하겠습니다."
     chat.say("세금은 얼마예요?")
     assert chat.to_ask == ["세금은 얼마예요?"]   # 고객의 말 그대로, 같은 말은 한 번만
     chat.say("다시 찾아 주세요")
@@ -302,10 +302,10 @@ def test_what_is_not_written_is_kept_for_the_seller(make):
 
 
 @pytest.mark.parametrize("where, words", [
-    ("답할 수 없음", "그건 답하기 어려워요. 상품 설명에 있는 내용만 알려 드릴 수 있어요."),
+    ("답할 수 없음", "답변하기 어려운 질문입니다. 상품 설명에 있는 내용만 안내할 수 있습니다."),
     ("어느 상품인지 모름", c.WHICH_PRODUCT),
-    ("추천한 까닭", "1번: 투자성향(안정형)에 맞는 등급이에요. 2번: 투자성향(안정형)에 맞는 등급이에요. "
-                 "조건에 맞는 상품 중에서 AI가 골랐어요. 더 자세한 이유는 알려 드리기 어려워요."),
+    ("추천한 까닭", "1번: 투자성향(안정형)에 맞는 위험등급. 2번: 투자성향(안정형)에 맞는 위험등급. "
+                 "조건에 맞는 상품 가운데 AI가 선정했습니다. 더 자세한 이유는 안내하기 어렵습니다."),
 ])
 def test_answers_the_code_writes(make, where, words):
     chat = recommended(make, [turn("상품 질문")], guide=[told(where=where)])
@@ -322,13 +322,13 @@ def test_the_talk_of_the_design_from_start_to_end(make):
     chat.say("2번 자세히 알려 주세요")
     chat.say("세금은요?")
     [asked] = chat.say("2번으로 할게요")
-    assert asked.text == f"고르기 전에 하나만 확인할게요. {q.ASK_WHEN}" and asked.options == [WHEN, q.NO_LOSS, q.UNSURE] and asked.summary is None
+    assert asked.text == f"선택하기 전에 한 가지만 확인하겠습니다. {q.ASK_WHEN}" and asked.options == [WHEN, q.NO_LOSS, q.UNSURE] and asked.summary is None
     assert chat.suggestions() == []   # 보기는 말풍선 안에 있다
     [last] = chat.say(WHEN)
-    assert last.text == f"맞아요. {WHEN} 손해가 날 수 있어요. 상담 내용을 정리했어요. 핀세이프에서는 가입할 수 없어요."
+    assert last.text == f"맞습니다. {WHEN} 손실이 발생할 수 있습니다. 상담 내용을 정리했습니다. 핀세이프에서는 가입할 수 없습니다."
     assert [s.text for s in last.sources] == [WHOLE_RISE]
     assert (last.summary.name, last.summary.grade, last.summary.understood, last.summary.to_ask) == (BOND, "위험 6등급", "확인함", ["세금은요?"])
-    assert last.summary.note == "손해가 날 수 있는 경우를 확인했어요."
+    assert last.summary.note == "손실이 발생할 수 있는 경우를 확인했습니다."
     assert [(e.step, e.result) for e in chat.log.entries][-3:] == [("이해 확인", "확인함"), ("고객 선택", BOND), ("고객 승인", "승인")]
     assert chat.state().messages[-1].summary == last.summary   # 지난 상담에서도 볼 수 있다
 
@@ -338,7 +338,7 @@ def test_a_wrong_answer_is_explained_and_asked_once_more(make, wrong):
     chat = recommended(make)
     chat.choose("F-002")
     [again] = chat.say(wrong)
-    assert again.text == f"{WHEN} 손해가 날 수 있어요. 상품 설명을 보고 다시 답해 주세요. {q.ASK_WHEN}"
+    assert again.text == f"{WHEN} 손실이 발생할 수 있습니다. 상품 설명을 확인하고 다시 답해 주세요. {q.ASK_WHEN}"
     assert [s.text for s in again.sources] == [WHOLE_RISE] and set(again.options) == {WHEN, q.NO_LOSS, q.UNSURE}
     assert chat.say(WHEN)[-1].summary.understood == "확인함"
 
@@ -348,8 +348,8 @@ def test_a_second_wrong_answer_does_not_stop_the_customer(make):
     chat.choose("F-002")
     chat.say(q.UNSURE)
     last = chat.say(q.NO_LOSS)[-1]
-    assert last.summary.note == "손해가 날 수 있는 경우를 아직 확인하지 못했어요. 가입하기 전에 금융회사에서 설명을 다시 들으세요."
-    assert last.summary.understood == "확인 못 함" and last.text == f"{WHEN} 손해가 날 수 있어요. 상담 내용을 정리했어요. 핀세이프에서는 가입할 수 없어요."
+    assert last.summary.note == "손실이 발생할 수 있는 경우를 아직 확인하지 못했습니다. 가입하기 전에 금융회사에서 설명을 다시 들으세요."
+    assert last.summary.understood == "확인 못 함" and last.text == f"{WHEN} 손실이 발생할 수 있습니다. 상담 내용을 정리했습니다. 핀세이프에서는 가입할 수 없습니다."
 
 
 def test_a_spoken_answer_is_read_by_the_model(make):
@@ -417,7 +417,7 @@ def test_the_summary_says_only_what_was_really_asked(make):
     """원금이 보장되는지만 물었으면, 언제 손해를 보는지 안다고 적지 않는다."""
     chat = recommended(make)
     chat.choose("F-001")
-    assert chat.say(q.NOT_KEPT)[-1].summary.note == "원금을 잃을 수 있다는 것을 확인했어요."
+    assert chat.say(q.NOT_KEPT)[-1].summary.note == "원금을 잃을 수 있다는 점을 확인했습니다."
 
 
 def test_what_is_asked_after_the_summary_is_added_to_it(make):
@@ -441,7 +441,7 @@ def test_a_question_for_the_seller_says_which_product(make):
 def test_what_the_cards_said_is_part_of_the_talk(make):
     chat = recommended(make, [turn("상품 질문")], guide=[told(where="답할 수 없음")])
     chat.say("아까 손해 얘기 다시요")
-    assert "AI: 이 두 상품을 추천해요. 위험등급은 같아요. 어느 쪽이 더 궁금하세요? 1번: 손해를 볼 수 있어요. 2번: 손해를 볼 수 있어요." in chat.explain_llm.calls[-1]["user"]
+    assert "AI: 다음 두 상품을 추천합니다. 위험등급은 같습니다. 어느 상품이 더 궁금하신가요? 1번: 손해를 볼 수 있어요. 2번: 손해를 볼 수 있어요." in chat.explain_llm.calls[-1]["user"]
 
 
 def test_a_protected_product_is_not_quizzed(make):
@@ -455,7 +455,7 @@ def test_a_protected_product_is_not_quizzed(make):
 def test_the_button_leaves_the_customers_words_in_the_talk(make):
     chat = recommended(make)
     said, asked = chat.choose("F-002")
-    assert (said.role, said.text) == ("고객", "2번으로 할게요") and asked.options
+    assert (said.role, said.text) == ("고객", "2번 상품 선택") and asked.options
 
 
 def test_the_talk_goes_on_after_choosing_and_the_choice_can_change(make):
@@ -593,10 +593,10 @@ def test_suggested_replies_follow_the_talk(make):
     chat.say("추천해 주세요")
     assert chat.suggestions() == c.REPLIES["period_months"]
     chat.say("3년이요")
-    assert chat.suggestions() == ["1번 자세히 알려 주세요", "수수료가 얼마예요?", "더 안전한 상품으로 다시 찾아 주세요"]
+    assert chat.suggestions() == ["1번 상품 자세히 설명", "총보수와 환매수수료는 얼마인가요?", "더 안전한 상품으로 다시 추천"]
     chat.say("원금 보장되는 걸로 주세요")
     assert chat.suggestions() == c.SHOW_OR_NOT
-    assert "둘 중 뭐가 더 안전해요?" in recommended(make).suggestions()
+    assert "두 상품의 위험등급 비교" in recommended(make).suggestions()
 
 
 def test_nothing_is_suggested_without_a_diagnosis(make):

@@ -18,7 +18,7 @@ from app.settings import load_env
 from app.supabase import SignedOut, Unreachable
 
 MODEL_TIMEOUT = 180   # 초. 연결이 끊긴 채 답을 끝없이 기다리지 않게 한다
-MEMBERS_DOWN = "지금은 회원 정보를 불러올 수 없어요. 잠시 뒤에 다시 시도해 주세요."
+MEMBERS_DOWN = "지금은 회원 정보를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."
 
 
 def _models() -> Models:

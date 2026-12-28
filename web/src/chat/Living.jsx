@@ -6,8 +6,8 @@ import { cx } from '../parts/cx.js';
 import { correct, move, rest, still, widen } from './motion.js';
 
 const DOING = {   // 한 단계가 끝나면 다음에 하는 일. 이름은 app/steps.py의 TITLES와 같다
-  '투자성향': '조건을 확인하고 있어요', '원하는 조건': '투자성향에 맞는 상품을 찾고 있어요', '위험등급 확인': '상품을 고르고 있어요', '상품 검색': '상품을 고르고 있어요',
-  'AI 추천': '꼭 필요한 조건에 맞는지 보고 있어요', '꼭 필요한 조건': '주의할 점을 찾고 있어요', '주의할 점': '상품을 비교하고 있어요',
+  '투자성향': '조건 확인 중', '원하는 조건': '투자성향에 맞는 상품 검색 중', '위험등급 확인': '상품 선정 중', '상품 검색': '상품 선정 중',
+  'AI 추천': '필수 조건 확인 중', '꼭 필요한 조건': '유의 사항 확인 중', '주의할 점': '상품 비교 중',
 };
 const PATIENCE = 4500;   // 답이 다 온 뒤에 고치는 모습을 보여 주느라 더 기다리게 하는 시간의 끝
 
@@ -16,7 +16,7 @@ export function Check({ check: c }) {
   if (c.shown === '그대로') return <li className="kept"><em>통과</em><span>{c.before}</span></li>;
   return (
     <li className="fixed">
-      <div className="truth"><small>{c.after ? '상품 설명 원문' : '답변에서 뺐어요'}</small>{c.after && <ins><q>{c.after}</q></ins>}</div>
+      <div className="truth"><small>{c.after ? '상품 설명 원문' : '답변에서 제외'}</small>{c.after && <ins><q>{c.after}</q></ins>}</div>
       <p className="wrong"><b className="tag">쓰지 않은 문장</b> <del>{c.before}</del></p>
       <small className="why">{`이유: ${c.why ?? ''}`}</small>
     </li>
@@ -58,7 +58,7 @@ export function Living({ ref, words, fresh, light, follow }) {
         show.fixes++;
         await correct(item, nap, what => pane.current && flushSync(() => {
           light(what === '버림' ? 'dark' : 'lit');
-          tell(what === '버림' ? '이 문장은 쓰지 않을게요' : c.after ? '상품 설명에 있는 문장으로 바꿨어요' : '이 문장은 답변에서 뺐어요');
+          tell(what === '버림' ? '이 문장은 사용하지 않습니다' : c.after ? '상품 설명 원문으로 바꿨습니다' : '이 문장은 답변에서 제외했습니다');
         }));
         if (pane.current) flushSync(() => light(''));
       }

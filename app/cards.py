@@ -38,7 +38,7 @@ def grade_words(product: Product) -> str:
 
 
 def kind_line(product: Product) -> Line:
-    return Line(text=f"{product.product_type} 상품이에요.", source=Source(label="상품 정보", text=f"종류: {product.product_type}"))
+    return Line(text=f"{product.product_type} 상품입니다.", source=Source(label="상품 정보", text=f"종류: {product.product_type}"))
 
 
 def risk_order(products: list[Product]) -> str:
@@ -49,22 +49,22 @@ def risk_order(products: list[Product]) -> str:
     top = [n for n, grade in graded.items() if grade == min(graded.values())]
     names = "과 ".join(f"{n}번" for n in top)
     if len(top) == len(graded):
-        return "위험등급은 같아요." if len(graded) == len(products) else f"{names}은 위험등급이 같아요."
+        return "위험등급은 같습니다." if len(graded) == len(products) else f"{names}은 위험등급이 같습니다."
     if len(graded) == 2:
-        return f"{names}이 {next(n for n in graded if n not in top)}번보다 더 위험해요."
-    return f"{names}이 가장 위험해요."
+        return f"{names}이 {next(n for n in graded if n not in top)}번보다 더 위험합니다."
+    return f"{names}이 가장 위험합니다."
 
 
 def fit_points(product: Product, conditions: Conditions, risk_type: RiskType) -> list[str]:
     points = []
     if product.risk_grade is not None and is_suitable(risk_type, product):
-        points.append(f"투자성향({risk_type})에 맞는 등급이에요")
+        points.append(f"투자성향({risk_type})에 맞는 위험등급")
     if product.principal_protected:
-        points.append("원금이 보장돼요")
+        points.append("원금 보장")
     if conditions.product_type is not None and conditions.product_type == product.product_type:
-        points.append(f"말씀하신 {product.product_type} 상품이에요")
+        points.append(f"요청하신 {product.product_type} 상품")
     if conditions.risk_preference == "낮게" and (product.principal_protected or product.risk_grade in SAFER):
-        points.append("말씀하신 대로 위험이 낮은 편이에요")
+        points.append("요청하신 대로 위험이 낮은 편")
     if conditions.risk_preference == "높게" and product.risk_grade in RISKIER:
-        points.append("말씀하신 대로 위험이 높은 편이에요")
+        points.append("요청하신 대로 위험이 높은 편")
     return points

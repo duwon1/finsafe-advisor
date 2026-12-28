@@ -5,7 +5,7 @@ from agents.llm import FakeLLM
 from agents.understanding import loss_moment, read_choice
 
 LOSS = "원금이 보장되지 않으며, 금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다."
-OPTIONS = ["금리가 오를 때", "손해 볼 일이 없어요", "잘 모르겠어요"]
+OPTIONS = ["금리가 오를 때", "손해 볼 일이 없어요", "잘 모르겠습니다"]
 
 
 def test_when_money_can_be_lost_is_said_in_a_few_words():

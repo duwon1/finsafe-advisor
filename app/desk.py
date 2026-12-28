@@ -16,7 +16,8 @@ from core.models import Customer
 from rules.diagnosis import diagnosis_state
 
 CHAT = "finsafe_chat"   # 지금 하는 상담의 번호
-BUSY = "아직 답변하고 있어요. 잠시만 기다려 주세요."
+BUSY = "답변을 준비하고 있습니다. 잠시만 기다려 주세요."
+ENOUGH = "오늘 이용할 수 있는 횟수를 모두 사용했습니다. 내일 다시 이용해 주세요."
 
 Models = tuple[LLM, LLM, LLM, LLM]   # 말과 조건을 읽는 모델, 상품을 고르는 모델, 주의할 점과 꼭 원하는 것을 보는 모델, 설명하는 모델
 
@@ -52,6 +53,13 @@ class Desk:
         if kept is None:
             raise HTTPException(403)
         return Here(person, kept)
+
+    def speaking(self, request: Request) -> Here:
+        """모델을 부르는 주소만 이것으로 받는다. 보기만 하는 것은 세지 않는다."""
+        here = self.talking(request)
+        if not self.door.count_use(request):
+            raise HTTPException(429, ENOUGH)
+        return here
 
     # ---- 상담 ----
 

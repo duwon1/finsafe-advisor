@@ -34,6 +34,41 @@ drop policy if exists "내 상담만" on public.talks;
 create policy "내 상담만" on public.talks for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 
+-- 이용 횟수: 모델이 도는 컴퓨터가 하나라 한 사람이 하루 30번, 모두 합쳐 하루 300번까지만 말할 수 있다. 회원은 표를 읽지도 고치지도 못하고, 함수를 불러 하나 늘리기만 한다.
+create table if not exists public.uses (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  day date not null,
+  count int not null,
+  primary key (user_id, day)
+);
+create table if not exists public.uses_all (day date primary key, count int not null);   -- 모두의 합. 탈퇴했다가 다시 들어와도 줄지 않는다
+alter table public.uses enable row level security;
+alter table public.uses_all enable row level security;
+revoke all on table public.uses from public, anon, authenticated;
+revoke all on table public.uses_all from public, anon, authenticated;
+
+create or replace function public.count_use() returns boolean
+  language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := (select auth.uid());
+  today date := (now() at time zone 'Asia/Seoul')::date;
+begin
+  delete from public.uses where day < today;   -- 지난 날의 횟수는 남기지 않는다
+  delete from public.uses_all where day < today;
+  if (select u.count from public.uses_all u where u.day = today) >= 300 then
+    return false;
+  end if;
+  insert into public.uses as u values (me, today, 1) on conflict (user_id, day) do update set count = u.count + 1 where u.count < 30;
+  if not found then
+    return false;
+  end if;
+  insert into public.uses_all as u values (today, 1) on conflict (day) do update set count = u.count + 1;
+  return true;
+end;
+$$;
+revoke all on function public.count_use() from public, anon;
+grant execute on function public.count_use() to authenticated;
+
 -- 탈퇴: 부른 사람의 로그인 기록을 지운다. 위의 두 표는 따라 지워진다.
 create or replace function public.delete_me() returns void
   language sql security definer set search_path = '' as $$

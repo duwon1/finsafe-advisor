@@ -8,7 +8,7 @@ from core.models import Term
 RISE = "금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다"
 WHOLE = f"원금이 보장되지 않으며, {RISE}."
 DURATION = Term(word="듀레이션", meaning="채권에 투자한 돈을 돌려받는 데 걸리는 평균 기간. 길수록 금리가 바뀔 때 채권 값이 크게 움직인다.", source="우체국 금융용어사전, 직접 고침")
-ORDER = "1번이 2번보다 더 위험해요."
+ORDER = "1번이 2번보다 더 위험합니다."
 
 
 @pytest.fixture
@@ -68,13 +68,13 @@ def test_product_numbers_are_not_taken_for_facts(pair):
     ("위험등급: 6등급", "2번 상품 정보", "위험등급: 6등급 (1등급이 가장 위험, 6등급이 가장 안전)"),
 ])
 def test_which_is_safer_can_be_answered(pair, quote, label, text):
-    """검토에서 찾음: 화면이 권하는 "둘 중 뭐가 더 안전해요?"의 맞는 답이 빠졌다."""
+    """검토에서 찾음: 화면이 권하는 "둘 중 더 안전한 상품은 무엇인가요?"의 맞는 답이 빠졌다."""
     got, _ = ask(pair, said("2번이 1번보다 더 안전해요.", quote, 2))
     assert got.dropped == 0 and (got.lines[0].source.label, got.lines[0].source.text) == (label, text)
 
 
 def test_half_of_a_field_is_not_a_ground(pair):
-    got, _ = ask(pair, said("원금이 보장돼요.", "원금 보장 여부: 보장", 2))   # "보장 아님"의 앞부분이다
+    got, _ = ask(pair, said("원금 보장.", "원금 보장 여부: 보장", 2))   # "보장 아님"의 앞부분이다
     assert got.lines == []
 
 

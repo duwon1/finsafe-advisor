@@ -11,8 +11,8 @@ from search.build import open_retriever
 from search.embedder import OllamaEmbedder
 from search.index import Retriever
 
-FICTIONAL_NOTE = "여기 나오는 상품은 실제로 판매하는 상품이 아니에요."
-REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」예요. 추천까지만 하고, 실제로 가입되지는 않아요."
+FICTIONAL_NOTE = "여기 나오는 상품은 실제로 판매하는 상품이 아닙니다."
+REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」입니다. 추천만 제공하며, 실제로 가입되지 않습니다."
 EMBED_TIMEOUT = 60   # 초
 
 

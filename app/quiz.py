@@ -9,10 +9,10 @@ from agents.llm import LLM
 from agents.understanding import loss_moment
 from core.models import Product
 
-UNSURE = "잘 모르겠어요"
-ASK_WHEN, NO_LOSS = "이 상품은 언제 손해가 날 수 있을까요?", "손해가 나지 않아요"
-ASK_PRINCIPAL, KEPT, NOT_KEPT = "이 상품은 원금이 보장될까요?", "네, 보장돼요", "아니요, 원금을 잃을 수 있어요"
-PRINCIPAL_LESSON = "이 상품은 원금이 보장되지 않아서, 넣은 돈보다 적게 돌려받을 수 있어요."
+UNSURE = "잘 모르겠습니다"
+ASK_WHEN, NO_LOSS = "이 상품은 언제 손실이 발생할 수 있나요?", "손실이 발생하지 않습니다"
+ASK_PRINCIPAL, KEPT, NOT_KEPT = "이 상품은 원금이 보장되나요?", "네, 보장됩니다", "아니요, 원금을 잃을 수 있습니다"
+PRINCIPAL_LESSON = "이 상품은 원금이 보장되지 않아 맡긴 돈보다 적게 돌려받을 수 있습니다."
 PRINCIPAL_SOURCE = Source(label="상품 정보", text="원금 보장 여부: 보장 아님")
 
 
@@ -28,7 +28,7 @@ class Quiz(BaseModel):
 
 
 def _mixed(options: list[str], shuffle: Callable[[list], None] | None) -> list[str]:
-    """"잘 모르겠어요"는 늘 맨 뒤에 둔다. 찾기 쉽고, 자리로 정답을 짐작하게 하지도 않는다."""
+    """"잘 모르겠습니다"는 늘 맨 뒤에 둔다. 찾기 쉽고, 자리로 정답을 짐작하게 하지도 않는다."""
     (shuffle or random.shuffle)(options)
     return [*options, UNSURE]
 
@@ -39,9 +39,9 @@ def make_quiz(product: Product, loss: str | None, llm: LLM, shuffle: Callable[[l
     options = _mixed([when, NO_LOSS] if when else [KEPT, NOT_KEPT], shuffle)
     if when:
         return Quiz(product_id=product.product_id, question=ASK_WHEN, options=options, answer=when,
-                    topic="손해가 날 수 있는 경우를", lesson=f"{when} 손해가 날 수 있어요.", source=Source(label="상품 설명", text=loss))
+                    topic="손실이 발생할 수 있는 경우를", lesson=f"{when} 손실이 발생할 수 있습니다.", source=Source(label="상품 설명", text=loss))
     return Quiz(product_id=product.product_id, question=ASK_PRINCIPAL, options=options, answer=NOT_KEPT,
-                topic="원금을 잃을 수 있다는 것을", lesson=PRINCIPAL_LESSON, source=PRINCIPAL_SOURCE)
+                topic="원금을 잃을 수 있다는 점을", lesson=PRINCIPAL_LESSON, source=PRINCIPAL_SOURCE)
 
 
 def once_more(quiz: Quiz) -> Quiz:

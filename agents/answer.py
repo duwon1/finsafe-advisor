@@ -6,14 +6,14 @@ from agents.self_check import product_card, self_check
 from core.models import Product, Reason, SelfCheck
 from rules.fact_check import extract_numbers
 
-NOT_WRITTEN = "이 상품 정보에는 적혀 있지 않아요. 상담원에게 물어봐 주세요."
-NOT_CHECKED = "지금은 확인하지 못했어요. 다시 한번 물어봐 주세요."   # 답이나 검사를 읽지 못했다. 정보에 없는 것과 다르다
-SOURCE_PREFIX = "상품 정보에는 이렇게 적혀 있어요: "
+NOT_WRITTEN = "이 상품 정보에는 적혀 있지 않습니다. 상담원에게 문의해 주세요."
+NOT_CHECKED = "지금은 확인하지 못했습니다. 다시 한번 질문해 주세요."   # 답이나 검사를 읽지 못했다. 정보에 없는 것과 다르다
+SOURCE_PREFIX = "상품 정보 원문: "
 
 ANSWER_SYSTEM_PROMPT = (
     "당신은 고객의 질문에 상품 정보만 보고 답하는 도구입니다.\n"
     "- found: 상품 정보에 답이 있으면 true, 없으면 false입니다. 다른 지식으로 답하지 마세요.\n"
-    "- text: 답을 쉬운 존댓말 한두 문장으로 쓰세요. 상품 정보에 없는 평가나 권유를 덧붙이지 마세요.\n"
+    "- text: 답을 쉬운 말로, \"~합니다\"로 끝나는 한두 문장으로 쓰세요. 상품 정보에 없는 평가나 권유를 덧붙이지 마세요.\n"
     "- quote: 답의 근거가 되는 구절을 상품 정보의 설명에서 글자 그대로 베끼세요.\n"
     "found가 false이면 text와 quote는 빈 글로 두세요.\n"
     "JSON으로만 답하세요."

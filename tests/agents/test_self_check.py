@@ -68,7 +68,7 @@ def test_judge_cannot_pass_what_the_code_stops():
     assert "코드가 찾은 문제: 숫자가 상품 정보와 다름: 0.9" in prompt   # 판단하기 전에 알려 준다
 
 
-@pytest.mark.parametrize("text", ["원금이 보장돼요.", "예금자보호는 안 되니 잘 살펴보세요.", "무조건 이득이에요."])
+@pytest.mark.parametrize("text", ["원금 보장.", "예금자보호는 안 되니 잘 살펴보세요.", "무조건 이득이에요."])
 def test_only_the_judge_decides_what_a_sentence_means(text):
     """낱말 규칙은 맞는 말도 막았다. 뜻은 판단 모델이 가린다(2026-12-24, 작성자 결정)."""
     said = Reason(text=text, quote=BOND)

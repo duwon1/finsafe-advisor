@@ -18,7 +18,7 @@ def check(text, quotes, product, numbers=frozenset()):
     return check_claim(text, quotes if isinstance(quotes, list) else [quotes], product, set(numbers))
 
 
-@pytest.mark.parametrize("text", ["원금이 보장돼요.", "무조건 이득이에요.", "예금자보호를 받는 상품이에요."])
+@pytest.mark.parametrize("text", ["원금 보장.", "무조건 이득이에요.", "예금자보호를 받는 상품이에요."])
 def test_code_does_not_guess_what_a_sentence_means(text):
     """뜻이 맞는지는 판단 모델이 본다. 낱말로 막지 않는다(2026-12-24, 작성자 결정)."""
     assert check(text, "국채와 통안채에 투자하는", FUND).problem is None

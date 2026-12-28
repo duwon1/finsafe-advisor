@@ -53,7 +53,7 @@ def test_answer_is_kept_when_its_evidence_is_not_in_the_description(product_by_i
 
 def test_a_wrong_answer_is_replaced_by_the_field_the_judge_pointed_at(product_by_id):
     """처음 답이 댄 관계없는 구절로 되돌아가지 않는다."""
-    got, _, _ = ask(product_by_id["F-001"], {"found": True, "text": "네, 원금이 보장돼요.", "quote": FEE},
+    got, _, _ = ask(product_by_id["F-001"], {"found": True, "text": "네, 원금 보장.", "quote": FEE},
                     {"quote": NOT_PROTECTED, "difference": "보장 아님", "verdict": "틀림"})
     assert (got.text, got.check.shown) == (SOURCE_PREFIX + NOT_PROTECTED, "원문")
 

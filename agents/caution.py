@@ -9,8 +9,8 @@ from agents.llm import LLM, LLMOutputError
 from core.models import Product
 from rules.fact_check import quote_to_show
 
-NOT_PROTECTED = "원금이 보장되지 않는 상품이에요."
-READ_THE_DOCUMENT = "주의할 점을 다 확인하지 못했어요. 상품 설명서를 꼭 읽어 주세요."
+NOT_PROTECTED = "원금이 보장되지 않는 상품입니다."
+READ_THE_DOCUMENT = "유의 사항을 모두 확인하지 못했습니다. 상품 설명서를 반드시 읽어 주세요."
 MAX_LEN = 400   # 이보다 길면 문장이 아니라 설명을 통째로 베낀 것이다
 
 CAUTION_SYSTEM_PROMPT = (

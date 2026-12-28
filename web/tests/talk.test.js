@@ -36,7 +36,7 @@ test('말하면 고객의 말과 기다리는 말풍선이 생기고, 잘못된 
 });
 test('답을 만드는 동안 새로 열면 기다리던 말이 보인다', () => {
   const s = loaded([ai('인사')], { busy: true, pending: '추천해 줘' });
-  assert.deepEqual([s.messages.at(-1).text, s.live.words], ['추천해 줘', '답변을 준비하고 있어요']);
+  assert.deepEqual([s.messages.at(-1).text, s.live.words], ['추천해 줘', '답변 준비 중']);
 });
 test('목록만 받지 못했으면 대화는 보여 주고 목록 자리에 알린다', () => {
   assert.equal(loaded([ai('인사')], { talks: null }).talks, false);

@@ -20,7 +20,7 @@ from core.decision_log import LogEntry
 from core.models import Product
 from search.embedder import SearchError
 
-SERVER_DOWN = "지금은 상담할 수 없어요. 잠시 뒤에 다시 시도해 주세요."
+SERVER_DOWN = "지금은 상담할 수 없습니다. 잠시 후 다시 시도해 주세요."
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
@@ -54,7 +54,7 @@ def _failed(error: Exception) -> None:
 
 def routes(desk: Desk) -> APIRouter:
     router = APIRouter()
-    Talking = Annotated[Here, Depends(desk.talking)]
+    Talking, Speaking = Annotated[Here, Depends(desk.talking)], Annotated[Here, Depends(desk.speaking)]
 
     @router.get("/api/chat")
     def chat(here: Talking) -> dict:
@@ -72,7 +72,7 @@ def routes(desk: Desk) -> APIRouter:
         return {"ok": True}
 
     @router.post("/api/chat/say")
-    def say(body: Said, here: Talking) -> StreamingResponse:
+    def say(body: Said, here: Speaking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
         turn, events = here.take_turn(body.text), queue.Queue()
 
@@ -105,7 +105,7 @@ def routes(desk: Desk) -> APIRouter:
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @router.post("/api/chat/choose")
-    def choose(body: Choice, here: Talking) -> dict:
+    def choose(body: Choice, here: Speaking) -> dict:
         turn = here.take_turn()
         try:
             with desk.going_on(here, turn) as chat:

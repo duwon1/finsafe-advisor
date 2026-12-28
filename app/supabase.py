@@ -82,8 +82,9 @@ class Supabase:
         """고친 줄에서 select의 칸만 돌려준다. 맞는 줄이 없으면 빈 목록이다."""
         return self._send("PATCH", f"/rest/v1/{table}", access, params={**where, "select": select}, json=values, prefer="return=representation").json()
 
-    def call(self, access: str, function: str) -> None:
-        self._send("POST", f"/rest/v1/rpc/{function}", access)
+    def call(self, access: str, function: str):
+        response = self._send("POST", f"/rest/v1/rpc/{function}", access)
+        return response.json() if response.content else None   # 돌려줄 것이 없는 함수는 빈 답이 온다
 
     def _send(self, method: str, path: str, access: str | None = None, prefer: str = "", refused: type[Exception] = Unreachable, **more) -> httpx.Response:
         if "json" in more:   # PostgreSQL은 NUL 글자를 받지 않는다. 고객의 말에 섞여 오면 뺀다

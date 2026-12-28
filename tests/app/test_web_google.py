@@ -83,7 +83,7 @@ def test_from_google_to_the_summary(member, fake):
     assert client.get("/chat", follow_redirects=False).status_code == 200
     assert say(client)[-1]["messages"][0]["cards"][0]["product_id"] == "F-001"
     client.post("/api/chat/choose", json={"product_id": "F-001"})
-    summary = say(client, "아니요, 원금을 잃을 수 있어요")[-1]["messages"][-1]["summary"]
+    summary = say(client, "아니요, 원금을 잃을 수 있습니다")[-1]["messages"][-1]["summary"]
     assert (summary["product_id"], summary["understood"]) == ("F-001", "확인함")
 
 
@@ -462,3 +462,25 @@ def test_the_privacy_page_tells_what_is_kept(site):
     for words in ("투자성향", "상담", "이름", "이메일", "Supabase", "구글", "탈퇴"):
         assert words in page, words
     assert not re.search("가상|체험|수업", page)
+
+
+# ---- 하루에 쓸 수 있는 횟수 ----
+
+def test_each_word_and_choice_is_counted_and_reading_is_not(member, fake):
+    client = member()
+    client.get("/profile"), client.get("/api/me"), client.get("/chat"), client.get("/api/chat")
+    assert fake.counted == 0
+    say(client, FIRST)
+    assert fake.counted == 1
+    client.post("/api/chat/choose", json={"product_id": "F-001"})
+    assert fake.counted == 2
+
+
+def test_after_the_last_use_the_model_is_not_called_and_the_talk_stays(member, fake):
+    client = member()
+    say(client, FIRST)
+    before, fake.enough = client.get("/api/chat").json(), True
+    for path, body in (("say", {"text": "수수료는 얼마인가요?"}), ("choose", {"product_id": "F-001"})):
+        refused = client.post(f"/api/chat/{path}", json=body)
+        assert refused.status_code == 429 and refused.json() == {"detail": desk.ENOUGH}
+    assert client.get("/api/chat").json() == before   # 답을 만드는 중으로 남거나 말이 더해지지 않는다

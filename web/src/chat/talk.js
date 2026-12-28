@@ -10,7 +10,7 @@ export function talk(s, act) {
   switch (act.type) {
     case 'loaded': {   // 서버의 대화를 통째로 받았다. 답을 만드는 중이었으면 기다리던 말도 보여 준다. talks: false면 목록만 받지 못했다
       const { type, pending, talks, me, ...view } = act;
-      return { ...s, ...view, ready: true, me: me ?? s.me, talks: view.busy ? s.talks : talks ?? false, notices: [], past: null, messages: view.busy && pending ? [...view.messages, customer(pending)] : view.messages, live: view.busy ? { words: '답변을 준비하고 있어요' } : null };
+      return { ...s, ...view, ready: true, me: me ?? s.me, talks: view.busy ? s.talks : talks ?? false, notices: [], past: null, messages: view.busy && pending ? [...view.messages, customer(pending)] : view.messages, live: view.busy ? { words: '답변 준비 중' } : null };
     }
     case 'asked':      // 고객이 말했다. 답이 올 때까지 잠근다
       return { ...s, busy: true, messages: [...s.messages, customer(act.words, { fresh: true })], notices: s.notices.filter(n => !n.problem), live: { words: act.doing, fresh: true } };

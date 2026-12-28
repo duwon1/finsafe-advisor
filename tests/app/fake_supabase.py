@@ -32,6 +32,8 @@ class FakeSupabase:
         self.requests: list[httpx.Request] = []
         self.life = 3600       # 접근 토큰의 수명(초)
         self.skip_nonce = False   # Supabase 화면의 "Skip nonce checks"
+        self.enough = False    # 켜면 오늘 쓸 수 있는 횟수를 다 쓴 것이다
+        self.counted = 0       # 이용 횟수를 센 번수
         self.down = False      # 켜면 모든 요청이 실패한다
         self.lose = 0          # 표에 쓰는 요청 가운데 몇 번째의 대답을 잃을지. 일은 되었는데 대답만 끊긴 것이다
         self.http = httpx.Client(transport=httpx.MockTransport(self._answer))
@@ -110,6 +112,9 @@ class FakeSupabase:
             for name, rows in self.tables.items():
                 self.tables[name] = [r for r in rows if r["user_id"] != member]
             return httpx.Response(204)
+        if path == "/rest/v1/rpc/count_use":
+            self.counted += not self.enough
+            return httpx.Response(200, json=not self.enough)
         table = path.removeprefix("/rest/v1/")
         rows, key = self.tables[table], {"profiles": "user_id", "talks": "chat_id"}[table]
         if request.method == "POST":

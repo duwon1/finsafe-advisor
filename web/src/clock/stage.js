@@ -13,7 +13,6 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
   quality = Math.min(1, quality * (phone.matches ? 1.1 : 1.2));   // 휴대폰은 시계가 화면을 다 채우므로 그리는 점을 줄인다
   const COUNT = 40, LENS = .02, waiting = [], filming = () => window.__t !== undefined;
   let aim = first, from = place(first), now = structuredClone(from), to = place(first), start = 0, length = 1, born = clock(), calm = 0, last = -1, next = 0, slow = 0, resting = false, stopped = false, posing = false, seen = true, away = Infinity, riding = false, m;   // riding: 첫 장면의 길 위에서 떠나는 중
-  const pointer = { x: 0, y: 0, px: 0, py: 0 };   // 마우스를 옮기면 눈이 무겁게 따라 움직인다
   const done = () => { for (const ok of waiting.splice(0)) ok(); };
   // 찍는 스크립트가 쓴다. loop: 한 바퀴의 초. aim: 지금 보는 장면. settle: 다 옮기면 끝난다(도는 것은 계속된다). frame: 지금 시계의 모습을 또렷한 한 장으로 그린다
   window.__hero = { loop: WAY.length * BEAT, aim: () => aim, settle: () => { posing = true; return new Promise(ok => m === null || resting || stopped ? ok() : waiting.push(ok)); }, frame: async () => { await ready; if (!m) return; const time = clock(); pose(time); m.reset(); for (let i = 0; i < 6; i++) m.draw(view(time), undefined, LENS); m.wait(); last = time; for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); } };
@@ -34,7 +33,7 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
   function view(time) {   // 화면 모양에 맞춘 눈
     const wide = box.clientWidth / Math.max(1, box.clientHeight), s = { ...now, eye: [...now.eye], at: [...now.at], veil: phone.matches ? SHADES.phone : SHADES.desk };
     if (!phone.matches && wide < 1.35) { const n = Math.max(0, (1.35 - wide) / .9); s.at[0] = mix(s.at[0], .12, Math.min(1, n * 1.6)); s.f *= 1 - .12 * Math.min(1, n); }
-    if (!still) { s.eye[1] -= pointer.x * .30; s.eye[2] += pointer.y * .22; s.exp *= dawn(time); }
+    if (!still) s.exp *= dawn(time);
     // 넓은 빛은 지나가는 등이 그 자리에서 열린 것이다. 그래서 자리도 등을 따라간다. 등의 세기는 장면마다 다르다
     const l = s.light, { open, lamp } = l; s.fill *= Math.max(.32, open * open); s.key = now.key * (1 - (1 - open) ** 2); s.sky += (lamp[0] - s.lamp) * .35 * open; s.lamp = lamp[0];
     s.light = { ...l, rest: [l.rest[0], l.rest[1] * now.key], lamp: lamp.map((v, i) => i ? v * now.key : v) };
@@ -46,8 +45,7 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
     if (lost) { requestAnimationFrame(tick); return; }
     if (!still && (time === last || time < next || !seen || time > away)) { if (time === last) done(); requestAnimationFrame(tick); return; }   // 1초에 40장까지만 그린다. 시계가 멈춰 있거나 화면 밖이거나 글에 자리를 내준 동안이면 그리지 않는다
     next = Math.max(next + (phone.matches ? .033 : .025), time);   // 휴대폰은 30장까지
-    const dt = Math.min(.1, Math.max(0, time - last)), q = 1 - Math.exp(-dt * 1.8), arrived = pose(time);
-    pointer.x += (pointer.px - pointer.x) * q; pointer.y += (pointer.py - pointer.y) * q; calm++;
+    const arrived = pose(time); calm++;
     if (still) m.draw(view(time), undefined, LENS); else m.draw(view(time), .75); m.wait();
     if (!still && !posing && last > 0 && (slow = time - last > .045 ? slow + 1 : Math.max(0, slow - 1)) > 25 && quality > .45) { m.quality(quality -= .15); slow = 0; }   // 느린 컴퓨터에서는 화질을 낮춘다
     last = time;
@@ -69,7 +67,6 @@ export function stage(box, first, still = matchMedia('(prefers-reduced-motion:re
     addEventListener('resize', () => { const to = box.clientWidth + 'x' + box.clientHeight + '@' + devicePixelRatio; if (!canvas.isConnected || to === size) return; size = to; m.resize(); wake(); });   // 챗봇은 다 그린 뒤 캔버스를 그림으로 바꾸고 치운다
     new IntersectionObserver(list => { seen = list.at(-1).isIntersecting; }).observe(box); tick();
   }, e => { console.error(e); m = null; done(); });
-  if (!still && matchMedia('(hover:hover)').matches) addEventListener('pointermove', e => { pointer.px = e.clientX / innerWidth * 2 - 1; pointer.py = e.clientY / innerHeight * 2 - 1; }, { passive: true });
   return {
     hold(on) { if (on === away < Infinity) return; away = on ? clock() + .45 : Infinity; box.classList.toggle('away', on); if (!on) last = -1; },   // 휴대폰에서 긴 글이 화면을 덮으면 시계를 감추고 쉰다
     stop() { if (still) calm = Math.max(calm, COUNT - 1); },

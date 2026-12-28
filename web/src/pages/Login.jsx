@@ -19,13 +19,13 @@ export function Login() {
     try {
       await call('/api/login', { login_id: login_id.value.trim(), password: password.value }, { stay: true });
       location.href = keep('/profile');
-    } catch (error) { setProblem(told(error, '로그인하지 못했어요. 잠시 뒤에 다시 시도해 주세요.')); }
+    } catch (error) { setProblem(told(error, '로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.')); }
   }
   return (
     <Gate>
       <main>
         <h1>로그인</h1>
-        <p className="lead">아이디와 비밀번호를 입력해 주세요.</p>
+        <p className="lead">아이디와 비밀번호를 입력하세요.</p>
         <form ref={form} onSubmit={enter}>
           <label className="field">아이디<input id="login_id" autoComplete="username" autoCapitalize="none" spellCheck="false" required /></label>
           <label className="field">비밀번호<input id="password" type="password" autoComplete="current-password" required /></label>
@@ -33,7 +33,7 @@ export function Login() {
           <button className="solid" ref={submit}>로그인</button>
         </form>
         <section className="demo">
-          <h2>간편 로그인</h2><p>계정을 누르면 자동으로 입력돼요.</p>
+          <h2>간편 로그인</h2><p>계정을 누르면 자동으로 입력됩니다.</p>
           <ul>{accounts.map(a => (
             <li key={a.login_id}><button type="button" aria-pressed={picked ? a === picked : undefined} onClick={() => pick(a)}><b>{a.label}</b><small>{`${a.about}, ${a.risk_type ?? '진단 전'}`}</small></button></li>
           ))}</ul>

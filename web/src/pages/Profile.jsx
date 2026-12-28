@@ -4,11 +4,11 @@ import { ask, call, keep } from '../parts/server.js';
 import { useAttempt } from '../parts/useAttempt.js';
 
 const TYPES = [   // 글은 rules/survey.py의 ABOUT과 같다
-  ['안정형', '예금 이자 정도면 충분해요. 원금은 지키고 싶어요.'],
-  ['안정추구형', '큰 손해는 싫지만 예금보다는 더 받고 싶어요.'],
-  ['위험중립형', '수익이 더 난다면 어느 정도 손해는 괜찮아요.'],
-  ['적극투자형', '손해를 보더라도 높은 수익을 바라요.'],
-  ['공격투자형', '원금을 많이 잃을 수 있어도 큰 수익을 원해요.'],
+  ['안정형', '예금 이자 수준의 수익에 만족하며 원금 손실을 원하지 않음'],
+  ['안정추구형', '큰 손실은 피하면서 예금보다 높은 수익을 기대'],
+  ['위험중립형', '더 높은 수익을 위해 어느 정도의 손실은 감수'],
+  ['적극투자형', '손실 위험이 있어도 높은 수익을 추구'],
+  ['공격투자형', '원금을 크게 잃을 수 있어도 매우 높은 수익을 추구'],
 ];
 const day = iso => new Date(iso + 'T00:00').toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
 const go = path => { location.href = path; };
@@ -37,22 +37,22 @@ export function Profile() {
   });
   const signOut = attempt(async () => { await call('/api/logout', {}); go('/'); });
   const leave = attempt(async () => {
-    if (!confirm('탈퇴하시겠어요? 투자성향과 지난 상담이 모두 지워지고, 되돌릴 수 없어요.')) return;
+    if (!confirm('탈퇴하시겠습니까? 투자성향과 지난 상담이 모두 삭제되며 되돌릴 수 없습니다.')) return;
     await call('/api/leave', {}); go('/');
   });
   return (
     <Gate>
       <main hidden={view !== 'ask'}>
-        <h1>{me?.risk_type && `투자성향은 ${me.risk_type}이에요`}</h1>
-        <p className="lead">그사이 소득이나 재산, 투자 목적이 바뀌었나요?</p>
+        <h1>{me?.risk_type && `투자성향은 ${me.risk_type}입니다`}</h1>
+        <p className="lead">소득이나 재산, 투자 목적에 변동이 있었나요?</p>
         <dl className="facts"><div><dt>확인한 날</dt><dd>{me?.diagnosed_on && day(me.diagnosed_on)}</dd></div><div><dt>추천받을 수 있는 상품</dt><dd>{me?.grades && `위험등급 ${me.grades} 상품, 예금, 보험`}</dd></div></dl>
-        <p className="small">위험등급은 숫자가 작을수록 위험해요.</p>
-        <div className="acts"><button className="solid" onClick={same}>그대로예요</button><button className="line" onClick={show('pick')}>바뀌었어요</button></div>
+        <p className="small">위험등급은 숫자가 작을수록 위험이 높습니다.</p>
+        <div className="acts"><button className="solid" onClick={same}>변동 없음</button><button className="line" onClick={show('pick')}>다시 선택</button></div>
       </main>
       <main id="pick" hidden={view !== 'pick'}>
-        <h1>투자성향을 알려 주세요</h1>
-        <p className="lead">{me?.state === '기한 지남' ? me.guide : '은행이나 증권사에서 받은 결과가 있으면 그대로 고르세요.'}</p>
-        <a className="line unsure" href={me ? keep('/survey') : '/survey'}>모르면 질문 11개로 알아보기</a>
+        <h1>투자성향 선택</h1>
+        <p className="lead">{me?.state === '기한 지남' ? me.guide : '은행이나 증권사에서 받은 진단 결과를 선택하세요.'}</p>
+        <a className="line unsure" href={me ? keep('/survey') : '/survey'}>모르면 11개 문항으로 확인하기</a>
         <form onSubmit={start}>
           <fieldset className="types"><legend>투자성향</legend>
             {TYPES.map(([name, words]) => <label key={name}><input type="radio" name="risk" value={name} required /><span><b>{name}</b>{words}</span></label>)}

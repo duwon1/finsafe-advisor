@@ -12,10 +12,10 @@ from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range
 from rules.survey import ABOUT, QUESTIONS, SurveyError, judge
 
-WRONG = "아이디나 비밀번호가 맞지 않아요."
+WRONG = "아이디 또는 비밀번호가 올바르지 않습니다."
 CHANGED = "바뀐 내용으로 투자성향을 다시 확인해 주세요."
-NO_DIAGNOSIS = {"없음": "투자성향을 먼저 알려 주세요. 맞는 상품을 추천할 때 필요해요.",
-                "기한 지남": "투자성향을 확인한 지 1년이 지났어요. 다시 확인해 주세요."}
+NO_DIAGNOSIS = {"없음": "투자성향을 먼저 선택해 주세요. 맞는 상품을 추천하는 데 필요합니다.",
+                "기한 지남": "투자성향을 확인한 지 1년이 지났습니다. 다시 확인해 주세요."}
 
 
 class Login(BaseModel):

@@ -27,15 +27,15 @@ def _conditions(found: dict) -> str:
     parts = [found.get("purpose"), period(found["period_months"]) if found.get("period_months") else None,
              money(found["amount_won"]) if found.get("amount_won") else None, found.get("product_type"),
              RISK_WORDS.get(found.get("risk_preference"))]
-    return ", ".join(part for part in parts if part) or "말씀하신 조건 없음"
+    return ", ".join(part for part in parts if part) or "입력한 조건 없음"
 
 
 def _search(detail: dict) -> tuple[str, str]:
     stated = [word for key, word in (("product_type", "상품 종류"), ("risk_preference", "위험 정도")) if detail[key] is not None]
-    note = "투자성향에 맞는 상품 중에서 말씀하신 조건과 가까운 순서로 찾았어요."
+    note = "투자성향에 맞는 상품 가운데 요청하신 조건과 가까운 순서로 검색했습니다."
     if stated:
         fits = sum(m == len(stated) for m in detail["matched"])
-        note += f" 찾은 {len(detail['shortlist'])}개 중 {fits}개가 말씀하신 {'와 '.join(stated)}에 맞아요."
+        note += f" 찾은 {len(detail['shortlist'])}개 중 {fits}개가 요청하신 {'와 '.join(stated)}에 맞습니다."
     return f"{detail['searched']:,}개 중 {len(detail['shortlist'])}개 찾음", note
 
 
@@ -44,7 +44,7 @@ def _names(ids: list[str], names: dict[str, str]) -> str:
 
 
 def _dropped(detail: dict) -> str | None:
-    return f"근거를 찾지 못한 문장 {detail['dropped']}개는 뺐어요." if detail["dropped"] else None
+    return f"근거를 찾지 못한 문장 {detail['dropped']}개는 제외했습니다." if detail["dropped"] else None
 
 
 def step_view(entry: LogEntry, names: dict[str, str]) -> dict:

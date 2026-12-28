@@ -57,11 +57,11 @@ function Receipt({ summary: s, busy, past, onMore, onFresh }) {
       {(s.understood || !!s.to_ask.length) && (
         <div className="notes">
           {s.understood && <section className={cx(s.understood !== '확인함' && 'unsure')}><h4>손실 위험</h4><p>{s.note}</p></section>}
-          {!!s.to_ask.length && <section><h4>금융회사에 물어볼 것</h4><ul>{s.to_ask.map((words, i) => <li key={i}>{words}</li>)}</ul></section>}
+          {!!s.to_ask.length && <section><h4>금융회사에 확인할 내용</h4><ul>{s.to_ask.map((words, i) => <li key={i}>{words}</li>)}</ul></section>}
         </div>
       )}
       <Warn cautions={s.cautions} />
-      {!past && <div className="acts"><button className="line" disabled={busy} onClick={onMore}>더 물어보기</button><button className="solid" disabled={busy} onClick={onFresh}>새 상담</button></div>}
+      {!past && <div className="acts"><button className="line" disabled={busy} onClick={onMore}>추가 질문</button><button className="solid" disabled={busy} onClick={onFresh}>새 상담</button></div>}
     </article>
   );
 }

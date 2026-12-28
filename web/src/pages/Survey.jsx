@@ -27,20 +27,20 @@ export function Survey() {
         <div className="acts"><button className="line" onClick={before}>{s.fixing ? '취소' : '이전'}</button><button className="solid" hidden={!q?.many} disabled={!s.chosen.length} onClick={() => act({ type: 'next' })}>다음</button></div>
       </main>
       <main className="survey" hidden={s.view !== 'review'}>
-        <h1 tabIndex={-1}>이렇게 답하셨어요</h1>
-        <p className="lead">누르면 고칠 수 있어요.</p>
+        <h1 tabIndex={-1}>답변 확인</h1>
+        <p className="lead">항목을 누르면 수정할 수 있습니다.</p>
         <ol className="answers">{s.view === 'review' && s.questions.map((q, n) => (
           <li key={n}><button type="button" onClick={() => act({ type: 'fix', n })}><span>{q.text}</span><b>{s.given[n].map(i => q.options[i]).join(', ')}</b></button></li>
         ))}</ol>
         <div className="acts"><button className="solid" onClick={see}>결과 보기</button></div>
       </main>
       <main className="survey" hidden={s.view !== 'result'}>
-        <h1 tabIndex={-1}>{s.result && `투자성향은 ${s.result.risk_type}이에요`}</h1>
+        <h1 tabIndex={-1}>{s.result && `투자성향은 ${s.result.risk_type}입니다`}</h1>
         <p className="lead">{s.result?.about}</p>
         <p className="lead" hidden={!s.result?.why}>{s.result?.why}</p>
         <dl className="facts"><div><dt>추천받을 수 있는 상품</dt><dd>{s.result && `위험등급 ${s.result.grades} 상품, 예금, 보험`}</dd></div></dl>
-        <p className="small">위험등급은 숫자가 작을수록 위험해요.</p>
-        <p className="small">참고용 결과예요. 금융회사에서 가입할 때는 다시 진단받아야 해요. 답변은 저장하지 않고 결과만 저장해요.</p>
+        <p className="small">위험등급은 숫자가 작을수록 위험이 높습니다.</p>
+        <p className="small">참고용 결과입니다. 금융회사에서 가입할 때는 투자성향 진단을 다시 받아야 합니다. 답변은 저장하지 않고 결과만 저장합니다.</p>
         <div className="acts"><button className="solid" onClick={begin}>시작하기</button><button className="line" onClick={() => act({ type: 'again' })}>다시 하기</button></div>
       </main>
       <Problem>{problem}</Problem>

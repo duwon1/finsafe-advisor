@@ -36,7 +36,7 @@ export function Chat() {
       if (got.pending) waiting.current = { words: got.pending, said };
       watch();
     } else if (waiting.current) {
-      if (said <= waiting.current.said) giveBack(waiting.current.words, '답변하지 못했어요. 다시 보내 주세요.');
+      if (said <= waiting.current.said) giveBack(waiting.current.words, '답변하지 못했습니다. 다시 보내 주세요.');
       waiting.current = null;
     }
     down();
@@ -72,7 +72,7 @@ export function Chat() {
     const at = messages.length, before = messages.filter(mine).length;
     clock.current.stop();
     if (!text.current.value || text.current.value.trim() === words) { text.current.value = ''; grow(); }
-    now({ type: 'asked', words, doing: '조건을 확인하고 있어요' }); down();
+    now({ type: 'asked', words, doing: '조건 확인 중' }); down();
     let last = { type: 'error', text: LOST };
     try {
       for await (const line of lines(await call('/api/chat/say', { text: words }))) if (line.type === 'step') living.current.step(line); else last = line;
@@ -92,8 +92,8 @@ export function Chat() {
   }
   async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
     if (s.busy) return;
-    const words = `${number}번으로 할게요`, at = s.messages.length, before = s.messages.filter(mine).length;
-    now({ type: 'asked', words, doing: '선택한 상품을 확인하고 있어요' }); down();
+    const words = `${number}번 상품 선택`, at = s.messages.length, before = s.messages.filter(mine).length;
+    now({ type: 'asked', words, doing: '선택한 상품 확인 중' }); down();
     try {
       const got = await ask('/api/chat/choose', { product_id: id });
       now({ ...got, type: 'answered', messages: got.messages.slice(1) });   // 첫 말은 이미 그린 고객의 말이다
@@ -117,8 +117,8 @@ export function Chat() {
     const grade = form.get('grade');
     try {
       const made = await ask('/api/chat/product', { name: form.get('name'), category: form.get('category'), kind: form.get('kind'), grade: grade ? +grade : null, protected: form.has('protected'), description: form.get('description') });
-      setMenu(false); notice(`'${made.name}' 상품을 넣었어요. 새 상담을 시작하면 사라져요.`);
-    } catch (error) { notice(error.message || '상품을 넣지 못했어요. 빈칸이 없는지 봐 주세요.', true); }
+      setMenu(false); notice(`'${made.name}' 상품을 추가했습니다. 새 상담을 시작하면 사라집니다.`);
+    } catch (error) { notice(error.message || '상품을 추가하지 못했습니다. 빈칸이 있는지 확인하세요.', true); }
   }
 
   useEffect(() => {
@@ -151,7 +151,7 @@ export function Chat() {
         </header>
         <main className="scroll" inert={menu} ref={scroll}>
           <div className={cx('log', isFirst(s) && 'first')} role="log" aria-live="polite" ref={log}>
-            {s.past && <Notice words={`${day(s.past.created_at)}에 한 상담이에요`} />}
+            {s.past && <Notice words={`${day(s.past.created_at)} 상담 내역`} />}
             {notices(0)}
             {messages.map((m, n) => (
               <Fragment key={`${s.past?.chat_id ?? ''}${n}`}>
@@ -164,8 +164,8 @@ export function Chat() {
         </main>
         <footer className="foot" inert={menu} hidden={!!s.past}>
           <div className="chips">{s.suggestions.map(words => <button key={`${messages.length}${words}`} type="button" disabled={s.busy} onClick={() => say(words)}>{words}</button>)}</div>
-          <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 3천만 원을 3년 넣고 싶어요" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
-          <p className="careful">AI 답변은 틀릴 수 있어요.</p>
+          <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 노후 자금 3천만 원, 3년" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
+          <p className="careful">AI 답변은 틀릴 수 있습니다.</p>
         </footer>
         <footer className="foot" inert={menu} hidden={!s.past}><button className="line" onClick={guard(load)}>지금 상담으로</button></footer>
         <Side ref={side} me={s.me} talks={s.talks} reading={s.past?.chat_id} onRead={read} onSignOut={signOut} onLeave={() => openDialog(leaving)} />

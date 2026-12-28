@@ -136,7 +136,7 @@ def test_steps_come_first_and_a_sentence_without_ground_never_goes_out(open_clie
     [line] = message["cards"][0]["lines"]
     assert line["text"] == "손해를 볼 수 있어요." and LOSS in line["source"]["text"]
     assert LIE not in json.dumps(message, ensure_ascii=False)
-    assert "근거를 찾지 못한 문장 1개는 뺐어요." in [step["note"] for step in message["steps"]]   # 뺐다는 것은 숨기지 않는다
+    assert "근거를 찾지 못한 문장 1개는 제외했습니다." in [step["note"] for step in message["steps"]]   # 뺐다는 것은 숨기지 않는다
     again = client.get("/api/chat").json()   # 새로 고쳐도 그대로다
     assert again["messages"][-1] == message and again["suggestions"] == lines[-1]["suggestions"] and again["choosable"] == ["F-001"]
 
@@ -145,8 +145,8 @@ def test_choice_is_recorded_and_seen_in_past_talks_of_its_owner_only(open_client
     client = open_client(who="A")
     say(client)
     said, asked = client.post("/api/chat/choose", json={"product_id": "F-001"}).json()["messages"]
-    assert (said["role"], said["text"]) == ("고객", "1번으로 할게요") and len(asked["options"]) == 3
-    summary = say(client, "아니요, 원금을 잃을 수 있어요")[-1]["messages"][-1]["summary"]
+    assert (said["role"], said["text"]) == ("고객", "1번 상품 선택") and len(asked["options"]) == 3
+    summary = say(client, "아니요, 원금을 잃을 수 있습니다")[-1]["messages"][-1]["summary"]
     assert (summary["product_id"], summary["understood"]) == ("F-001", "확인함")
     assert client.post("/api/chat/choose", json={"product_id": "F-999"}).status_code == 409
     assert past(client) == []   # 지금 하는 대화는 지난 상담이 아니다
@@ -368,7 +368,7 @@ def test_screens_look_like_a_real_service(open_client):
     shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]
     for words in screens + later + shown:
         assert not re.search("가상|체험|수업", words), words[:80]
-    assert "실제로 판매하는 상품이 아니에요" in screens[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
+    assert "실제로 판매하는 상품이 아닙니다" in screens[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
 
 
 def test_the_waiting_words_follow_the_steps():
@@ -430,5 +430,5 @@ def test_main_page_tells_what_the_service_does_now(open_client):
     page = open_client().get("/").text
     for gone in ("AI가 쓴 문장마다", "한 번 더 확인하는", "다시 읽고", "처음 쓴 문장", "고쳤는지", "추천 이유"):
         assert gone not in page, gone
-    for now in ("금융상품 추천 AI", "투자성향에 맞는 상품", "언제 손해가 나는지", "금융회사에 물어볼", "질문 11개"):
+    for now in ("금융상품 추천 AI", "투자성향에 맞는 상품", "언제 손실이 나는지", "금융회사에 확인할", "11개 문항"):
         assert now in page, now
