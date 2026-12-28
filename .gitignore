@@ -45,3 +45,7 @@ Thumbs.db
 
 # 패키지 빌드 산출물
 *.egg-info/
+
+# 화면 빌드 도구
+node_modules/
+web/.build/

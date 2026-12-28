@@ -2,61 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>금융상품 추천 AI | 핀세이프</title><meta name="description" content="내 투자성향에 맞는 예금, 펀드, 보험을 추천하는 AI, 핀세이프">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/assets/base-BOjUY9oy.css"><link rel="stylesheet" href="/static/assets/main-Bp9tL1tt.css"><link rel="stylesheet" href="/static/assets/fonts-D62UiENt.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg"><link rel="modulepreload" href="/static/assets/stage-CFs7yco1.js">
 </head>
 <body>
 <div class="stage" id="stage"></div>
-<header class="top"><a class="brand" href="/">핀세이프</a><a class="line" href="/login">로그인</a></header>
-<main>
-  <section class="scene in" data-pose="hero"><div class="up">
-    <h1 class="big">내게 맞는 금융상품을<br>AI가 추천해 드려요</h1>
-    <p class="sub">예금, 펀드, 보험 중에서 내 투자성향에 맞는 상품을 찾아 드려요. 금액과 기간을 알려 주세요.</p>
-    <div class="acts"><a class="solid" href="/login">추천받기</a></div>
-  </div></section>
-  <section class="scene" data-pose="ask"><div class="up">
-    <p class="label">이렇게 말해 보세요</p>
-    <p class="big said">퇴직금 3천만 원을<br>3년 동안 넣고 싶어요</p>
-    <p class="sub">조건을 다 적지 않아도 괜찮아요. 더 필요한 건 AI가 물어봐요.</p>
-  </div></section>
-  <section class="scene" data-pose="out"><div class="up">
-    <p class="label">추천받은 상품이 궁금하면</p>
-    <p class="big">수수료는 얼마고<br>중간에 해지하면?</p>
-    <p class="sub">상품 설명에서 찾아 바로 답해 드려요. 설명에 없는 내용은 금융회사에 물어볼 목록으로 정리해 드리고요.</p>
-  </div></section>
-  <section class="scene" data-pose="lit"><div class="up">
-    <p class="label">상품을 고르기 전에</p>
-    <p class="big">언제 손해가 나는지도<br>확인하세요</p>
-    <p class="sub">펀드는 원금을 잃을 수 있어요. 어떤 때 손해가 나는지 질문 하나로 확인하고, 헷갈리면 다시 설명해 드려요.</p>
-  </div></section>
-  <section class="scene how" data-pose="how">
-    <div><h2>추천받는 순서</h2>
-      <ol class="rows">
-        <li><b>투자성향 확인</b><span>결과를 알면 고르고, 모르면 질문 11개로 알아봐요.</span></li>
-        <li><b>조건 말하기</b><span>금액과 기간, 원하는 상품을 말해 주세요.</span></li>
-        <li><b>상품 비교</b><span>투자성향보다 위험한 상품은 빼고 추천해요. 무엇에 투자하는지, 언제 손해가 나는지 비교해 드려요.</span></li>
-        <li><b>상담 요약</b><span>고른 상품과 주의할 점, 금융회사에 물어볼 것을 한 장으로 정리해 드려요.</span></li>
-      </ol></div>
-    <div><h2>알아 두세요</h2>
-      <ol class="rows">
-        <li><b>가입과 결제는 하지 않아요</b><span>핀세이프는 추천과 상담까지만 해요.</span></li>
-        <li><b>AI 답변은 틀릴 수 있어요</b><span>답변에 붙은 상품 설명을 꼭 함께 확인하세요.</span></li>
-        <li><b>투자성향 결과는 참고용이에요</b><span>금융회사에서 가입할 때는 다시 진단받아야 해요.</span></li>
-      </ol></div>
-    <div class="end"><p>개인이 만든 서비스예요. 여기 나오는 상품은 실제로 판매하는 상품이 아니에요. <a href="/privacy">개인정보 처리방침</a></p><a class="solid" href="/login">추천받기</a></div>
-  </section>
-</main>
-<script type="module">
-import { stage } from '/static/stage.js';
-for (const a of document.querySelectorAll('a[href="/login"]')) a.href += location.search;   // 발표용 주소(?demo)를 챗봇까지 가져간다
-const watchface = stage(document.getElementById('stage'), 'hero');
-// 화면 가운데에 온 장면에 맞춰 시계를 보는 자리를 옮긴다
-const scenes = [...document.querySelectorAll('.scene')], watch = new IntersectionObserver(() => { const s = scenes.findLast(s => s.getBoundingClientRect().top <= innerHeight / 2) ?? scenes[0]; s.classList.add('in'); watchface.fly(s.dataset.pose, s.dataset.pose === 'out' ? 1.8 : 2.6); }, { rootMargin: '-50% 0px -50% 0px' });
-scenes.forEach(s => watch.observe(s));
-matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change', () => location.reload());   // 켜 둔 채 '움직임 줄이기'를 바꾸면 새로 연다
-// 넘기는 동안 글이 밝은 시계 위를 지나가면 시계를 어둡게 하고, 제자리에 오면 다시 밝힌다. 휴대폰에서 긴 글이 화면을 덮으면 시계를 끈다
-const small = matchMedia('(max-aspect-ratio:1/1)'), box = document.getElementById('stage'), parts = [...document.querySelectorAll('.scene .up > :not(.acts)')], long = document.querySelector('.scene.how'), bar = document.querySelector('.top');
-const yield_ = () => { const h = innerHeight, on = small.matches; box.classList.toggle('pass', parts.some(w => { const r = w.getBoundingClientRect(); return r.top < h * (on ? .42 : .30) && r.bottom > 0; })); const top = long.getBoundingClientRect().top; bar.classList.toggle('over', top < 60); watchface.hold(on && top < h * .55); };
-addEventListener('scroll', yield_, { passive: true }); addEventListener('resize', yield_); yield_();
-</script>
+<div id="root"><header class="top"><a class="brand" href="/">핀세이프</a><a class="line" href="/login">로그인</a></header><main><section class="scene in" data-pose="hero"><div class="up"><h1 class="big">내게 맞는 금융상품을<br/>AI가 추천해 드려요</h1><p class="sub">예금, 펀드, 보험 중에서 내 투자성향에 맞는 상품을 찾아 드려요. 금액과 기간을 알려 주세요.</p><div class="acts"><a class="solid" href="/login">추천받기</a></div></div></section><section class="scene" data-pose="ask"><div class="up"><p class="label">이렇게 말해 보세요</p><p class="big said">퇴직금 3천만 원을<br/>3년 동안 넣고 싶어요</p><p class="sub">조건을 다 적지 않아도 괜찮아요. 더 필요한 건 AI가 물어봐요.</p></div></section><section class="scene" data-pose="out"><div class="up"><p class="label">추천받은 상품이 궁금하면</p><p class="big">수수료는 얼마고<br/>중간에 해지하면?</p><p class="sub">상품 설명에서 찾아 바로 답해 드려요. 설명에 없는 내용은 금융회사에 물어볼 목록으로 정리해 드리고요.</p></div></section><section class="scene" data-pose="lit"><div class="up"><p class="label">상품을 고르기 전에</p><p class="big">언제 손해가 나는지도<br/>확인하세요</p><p class="sub">펀드는 원금을 잃을 수 있어요. 어떤 때 손해가 나는지 질문 하나로 확인하고, 헷갈리면 다시 설명해 드려요.</p></div></section><section class="scene how" data-pose="how"><div><h2>추천받는 순서</h2><ol class="rows"><li><b>투자성향 확인</b><span>결과를 알면 고르고, 모르면 질문 11개로 알아봐요.</span></li><li><b>조건 말하기</b><span>금액과 기간, 원하는 상품을 말해 주세요.</span></li><li><b>상품 비교</b><span>투자성향보다 위험한 상품은 빼고 추천해요. 무엇에 투자하는지, 언제 손해가 나는지 비교해 드려요.</span></li><li><b>상담 요약</b><span>고른 상품과 주의할 점, 금융회사에 물어볼 것을 한 장으로 정리해 드려요.</span></li></ol></div><div><h2>알아 두세요</h2><ol class="rows"><li><b>가입과 결제는 하지 않아요</b><span>핀세이프는 추천과 상담까지만 해요.</span></li><li><b>AI 답변은 틀릴 수 있어요</b><span>답변에 붙은 상품 설명을 꼭 함께 확인하세요.</span></li><li><b>투자성향 결과는 참고용이에요</b><span>금융회사에서 가입할 때는 다시 진단받아야 해요.</span></li></ol></div><div class="end"><p>개인이 만든 서비스예요. 여기 나오는 상품은 실제로 판매하는 상품이 아니에요. <a href="/privacy">개인정보 처리방침</a></p><a class="solid" href="/login">추천받기</a></div></section></main></div>
+<script type="module" src="/static/assets/main-B2TUN6Co.js"></script>
 </body>
 </html>

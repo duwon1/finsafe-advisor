@@ -2,71 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>투자성향 | 핀세이프</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/assets/base-BOjUY9oy.css"><link rel="stylesheet" href="/static/assets/gate-Beqwl6YZ.css"><link rel="stylesheet" href="/static/assets/fonts-D62UiENt.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg"><link rel="preload" href="/api/me" as="fetch" crossorigin><link rel="modulepreload" href="/static/assets/react-DRbh9nA9.js"><link rel="modulepreload" href="/static/assets/parts-DM3yvwys.js">
 </head>
 <body>
 <div class="stage dim" id="stage"></div>
-<div class="gate">
-  <header><a class="brand" href="/">핀세이프</a></header>
-  <main id="ask" hidden>
-    <h1 id="risk"></h1>
-    <p class="lead">그사이 소득이나 재산, 투자 목적이 바뀌었나요?</p>
-    <dl class="facts"><div><dt>확인한 날</dt><dd id="day"></dd></div><div><dt>추천받을 수 있는 상품</dt><dd id="grades"></dd></div></dl>
-    <p class="small">위험등급은 숫자가 작을수록 위험해요.</p>
-    <div class="acts"><button class="solid" id="same">그대로예요</button><button class="line" id="changed">바뀌었어요</button></div>
-  </main>
-  <main id="pick" hidden>
-    <h1>투자성향을 알려 주세요</h1>
-    <p class="lead" id="guide">은행이나 증권사에서 받은 결과가 있으면 그대로 고르세요.</p>
-    <a class="line unsure" id="unsure" href="/survey">모르면 질문 11개로 알아보기</a>
-    <form id="form">
-      <fieldset class="types"><legend>투자성향</legend>
-        <label><input type="radio" name="risk" value="안정형" required><span><b>안정형</b>예금 이자 정도면 충분해요. 원금은 지키고 싶어요.</span></label>
-        <label><input type="radio" name="risk" value="안정추구형" required><span><b>안정추구형</b>큰 손해는 싫지만 예금보다는 더 받고 싶어요.</span></label>
-        <label><input type="radio" name="risk" value="위험중립형" required><span><b>위험중립형</b>수익이 더 난다면 어느 정도 손해는 괜찮아요.</span></label>
-        <label><input type="radio" name="risk" value="적극투자형" required><span><b>적극투자형</b>손해를 보더라도 높은 수익을 바라요.</span></label>
-        <label><input type="radio" name="risk" value="공격투자형" required><span><b>공격투자형</b>원금을 많이 잃을 수 있어도 큰 수익을 원해요.</span></label>
-      </fieldset>
-      <div class="acts"><button class="solid">시작하기</button><button class="line" type="button" id="back" hidden>취소</button></div>
-    </form>
-  </main>
-  <p class="problem" id="problem" role="alert" hidden></p>
-  <footer class="gate-foot"><button id="out">로그아웃</button><button id="leave" hidden>탈퇴하기</button></footer>
-</div>
-<script type="module">
-import { stage } from '/static/stage.js';
-const glass = stage(document.getElementById('stage'), 'gate', true), $ = id => document.getElementById(id), asked = new URLSearchParams(location.search);
-const LOST = '연결이 끊겼어요. 잠시 뒤에 다시 시도해 주세요.';
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const fail = words => { $('problem').textContent = words ?? LOST; $('problem').hidden = false; };
-const pick = back => { $('ask').hidden = true; $('pick').hidden = false; $('back').hidden = !back; $('problem').hidden = true; };
-const chat = () => { location.href = '/chat' + (asked.has('demo') ? '?demo' : ''); };
-// 잘되면 답을, 안되면 까닭을 보여 주고 아무것도 돌려주지 않는다
-async function send(url, body) {
-  const r = await post(url, body).catch(() => null), got = await r?.json().catch(() => null);
-  if (r?.status === 401) location.href = '/login';
-  else if (r?.ok) return got;
-  else fail(got?.detail);
-}
-$('same').onclick = async () => { const got = await send('/api/profile', { unchanged: true }); if (got?.ok) chat(); else if (got) pick(false); };
-$('changed').onclick = () => pick(true);
-$('back').onclick = () => { if (asked.has('change')) return chat(); $('pick').hidden = true; $('ask').hidden = false; $('problem').hidden = true; };
-$('form').onsubmit = async e => { e.preventDefault(); if (await send('/api/risk', { risk_type: new FormData($('form')).get('risk') })) chat(); };
-$('out').onclick = async () => { if (await send('/api/logout', {})) location.href = '/'; };
-$('leave').onclick = async () => { if (confirm('탈퇴하시겠어요? 투자성향과 지난 상담이 모두 지워지고, 되돌릴 수 없어요.') && await send('/api/leave', {})) location.href = '/'; };
-if (asked.has('demo')) $('unsure').href += '?demo';
-const r = await fetch('/api/me').catch(() => null);
-if (r?.ok) {
-  const me = await r.json();
-  $('leave').hidden = !me.member;
-  if (me.state === '기한 지남') $('guide').textContent = me.guide;
-  if (me.guide || asked.has('change')) pick(!me.guide);
-  else {
-    $('risk').textContent = `투자성향은 ${me.risk_type}이에요`; $('grades').textContent = `위험등급 ${me.grades} 상품, 예금, 보험`;
-    $('day').textContent = new Date(me.diagnosed_on + 'T00:00').toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }); $('ask').hidden = false;
-  }
-} else if (r?.status === 401) location.href = '/login';
-else fail((await r?.json().catch(() => null))?.detail);
-</script>
+<div id="root"><div class="gate"><header><a class="brand" href="/">핀세이프</a></header><main hidden=""><h1></h1><p class="lead">그사이 소득이나 재산, 투자 목적이 바뀌었나요?</p><dl class="facts"><div><dt>확인한 날</dt><dd></dd></div><div><dt>추천받을 수 있는 상품</dt><dd></dd></div></dl><p class="small">위험등급은 숫자가 작을수록 위험해요.</p><div class="acts"><button class="solid">그대로예요</button><button class="line">바뀌었어요</button></div></main><main id="pick" hidden=""><h1>투자성향을 알려 주세요</h1><p class="lead">은행이나 증권사에서 받은 결과가 있으면 그대로 고르세요.</p><a class="line unsure" href="/survey">모르면 질문 11개로 알아보기</a><form><fieldset class="types"><legend>투자성향</legend><label><input type="radio" required="" name="risk" value="안정형"/><span><b>안정형</b>예금 이자 정도면 충분해요. 원금은 지키고 싶어요.</span></label><label><input type="radio" required="" name="risk" value="안정추구형"/><span><b>안정추구형</b>큰 손해는 싫지만 예금보다는 더 받고 싶어요.</span></label><label><input type="radio" required="" name="risk" value="위험중립형"/><span><b>위험중립형</b>수익이 더 난다면 어느 정도 손해는 괜찮아요.</span></label><label><input type="radio" required="" name="risk" value="적극투자형"/><span><b>적극투자형</b>손해를 보더라도 높은 수익을 바라요.</span></label><label><input type="radio" required="" name="risk" value="공격투자형"/><span><b>공격투자형</b>원금을 많이 잃을 수 있어도 큰 수익을 원해요.</span></label></fieldset><div class="acts"><button class="solid">시작하기</button><button class="line" type="button" hidden="">취소</button></div></form></main><p class="problem" role="alert" hidden=""></p><footer class="gate-foot"><button>로그아웃</button><button hidden="">탈퇴하기</button></footer></div></div>
+<script type="module">import { stage } from '/static/assets/stage-CFs7yco1.js'; stage(document.getElementById('stage'), 'gate', true);</script>
+<script type="module" src="/static/assets/profile-D0McqrFt.js"></script>
 </body>
 </html>

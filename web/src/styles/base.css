@@ -1,0 +1,36 @@
+/* 화면 모두가 함께 쓰는 모양. AI의 말은 고딕, 상품 설명의 원문은 명조로 써서 누구의 말인지 글씨로 가린다. */
+:root { --black:#000000; --glass:#111214; --edge:#313438; --text:#f5f5f6; --mute:#a6abb2; --mint:#f5efe6; --gold:#e3ba7c; --deep:#141517; --warn:#ffc48a;
+  --sans:"Pretendard Variable",Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; --serif:"Noto Serif KR","Nanum Myeongjo",AppleMyungjo,Batang,serif; color-scheme:dark; }
+* { box-sizing:border-box; }
+html, body { margin:0; }
+body { background:var(--black); color:var(--text); font:400 17px/1.6 var(--sans); word-break:keep-all; overflow-wrap:anywhere; -webkit-font-smoothing:antialiased; }
+h1, h2, h3, p, ul, ol { margin:0; padding:0; font-weight:inherit; }
+ul, ol { list-style:none; } p { text-wrap:pretty; }
+q { quotes:none; font-family:var(--serif); }
+button, input, textarea, select { font:inherit; color:inherit; }
+button { background:none; border:0; padding:0; cursor:pointer; }
+button:disabled { cursor:default; opacity:.45; }
+a { color:inherit; }
+::selection { background:#e3ba7c59; }
+:focus-visible { outline:2px solid var(--gold); outline-offset:4px; border-radius:2px; }
+[hidden] { display:none !important; }
+.solid { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 28px; border-radius:6px; background:var(--mint); color:var(--deep); font-weight:700; text-decoration:none; }
+.solid, .line { transition:background .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease, transform .12s ease; } .solid:hover:not(:disabled) { background:#ffffff; box-shadow:0 0 0 1px #e3ba7c, 0 10px 40px #e3ba7c33; } .solid:active:not(:disabled), .line:active:not(:disabled) { transform:translateY(1px); }
+.line { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 24px; border-radius:6px; border:1px solid #626871; font-weight:600; text-decoration:none; }
+.line:hover:not(:disabled) { border-color:var(--gold); color:var(--mint); }
+.brand { display:inline-flex; align-items:center; min-height:44px; font-weight:700; font-size:19px; letter-spacing:-.01em; text-decoration:none; }
+
+/* ---- 기계 ---- */
+.stage { position:fixed; inset:0; z-index:-1; overflow:hidden; background:#000000; }
+.stage canvas { position:absolute; inset:0; width:100%; height:100%; }
+.stage.dim { opacity:.9; } .stage:not(.dim) { transition:opacity .5s ease; } .stage:not(.dim).pass { opacity:.28; }
+@media (max-aspect-ratio:1/1) { .stage:not(.dim) { height:100lvh; bottom:auto; } .stage:not(.dim).away { opacity:0; } }
+
+/* ---- 여러 화면이 함께 쓰는 칸과 단추 자리 ---- */
+.field { display:grid; gap:7px; font-weight:600; font-size:16px; }
+.field input, .field textarea, .field select { width:100%; min-height:52px; padding:12px 16px; border-radius:6px; border:1px solid #626871; background:#000000cc; font-weight:400; font-size:17px; }
+.field input:focus, .field textarea:focus, .field select:focus { outline:2px solid var(--mint); outline-offset:0; border-color:transparent; }
+.problem { color:var(--warn); font-weight:600; }
+.acts { margin-top:32px; display:flex; flex-wrap:wrap; gap:12px; }
+
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01s !important; animation-iteration-count:1 !important; transition-duration:.01s !important; } }

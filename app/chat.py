@@ -1,4 +1,4 @@
-"""고객과 주고받는 상담 대화의 상태와 규칙. 화면(app/static)은 이것을 그리기만 한다.
+"""고객과 주고받는 상담 대화의 상태와 규칙. 화면(web/src)은 이것을 그리기만 한다.
 
 추천하기까지는 docs/specs/2026-12-23-self-judging-chat-design.md, 추천한 뒤는 docs/specs/2026-12-24-after-recommendation-design.md를 따른다.
 AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
