@@ -1,0 +1,114 @@
+[
+ {
+  "id": "P1",
+  "group": "없는 것",
+  "risk_type": "안정형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "F-002"
+  ],
+  "before": [],
+  "question": "이 펀드는 언제 만들어진 거예요?",
+  "expected": "",
+  "about": [
+   "F-002"
+  ],
+  "evidence": [],
+  "absent_words": []
+ },
+ {
+  "id": "P2",
+  "group": "없는 것",
+  "risk_type": "공격투자형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "N-10",
+   "F-009"
+  ],
+  "before": [],
+  "question": "금은 어디에 보관해요?",
+  "expected": "",
+  "about": [
+   "N-10",
+   "F-009"
+  ],
+  "evidence": [],
+  "absent_words": []
+ },
+ {
+  "id": "P3",
+  "group": "있는 것",
+  "risk_type": "적극투자형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "F-008",
+   "F-007"
+  ],
+  "before": [],
+  "question": "1번은 국내 주식만 사는 거예요?",
+  "expected": "",
+  "about": [
+   "F-008",
+   "F-007"
+  ],
+  "evidence": [],
+  "absent_words": []
+ },
+ {
+  "id": "P4",
+  "group": "있는 것",
+  "risk_type": "안정추구형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "M-06"
+  ],
+  "before": [],
+  "question": "최소 얼마부터 돼요?",
+  "expected": "",
+  "about": [
+   "M-06"
+  ],
+  "evidence": [],
+  "absent_words": []
+ },
+ {
+  "id": "P5",
+  "group": "비교",
+  "risk_type": "안정추구형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "M-01",
+   "N-03"
+  ],
+  "before": [],
+  "question": "둘 중에 만기가 있는 건 뭐예요?",
+  "expected": "",
+  "about": [
+   "M-01",
+   "N-03"
+  ],
+  "evidence": [],
+  "absent_words": []
+ },
+ {
+  "id": "P6",
+  "group": "이어 묻기",
+  "risk_type": "위험중립형",
+  "first_words": "상품 추천해 주세요",
+  "shown": [
+   "F-006",
+   "F-005"
+  ],
+  "before": [
+   "1번은 뭐에 투자해요?"
+  ],
+  "question": "그럼 해외 것도 사요?",
+  "expected": "",
+  "about": [
+   "F-006",
+   "F-005"
+  ],
+  "evidence": [],
+  "absent_words": []
+ }
+]
