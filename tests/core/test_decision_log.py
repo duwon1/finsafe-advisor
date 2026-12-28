@@ -1,4 +1,4 @@
-from app.decision_log import STEP_SUITABILITY, DecisionLog, load_log
+from core.decision_log import STEP_SUITABILITY, DecisionLog, load_log
 
 
 def test_save_and_load_roundtrip_keeps_korean(tmp_path):

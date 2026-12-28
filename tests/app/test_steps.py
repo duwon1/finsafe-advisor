@@ -2,7 +2,7 @@
 import pytest
 
 from app import steps as s
-from app.decision_log import STEP_RETRIEVE, LogEntry
+from core.decision_log import STEP_RETRIEVE, LogEntry
 from app.steps import step_view
 
 

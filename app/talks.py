@@ -11,8 +11,8 @@ from typing import Protocol
 from pydantic import BaseModel, ValidationError
 
 from app.chat import TalkState
-from app.decision_log import DEFAULT_LOG_DIR
 from app.supabase import Conflict, SignedOut, Supabase, Unreachable
+from core.decision_log import DEFAULT_LOG_DIR
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 BUSY_FOR = timedelta(minutes=5)   # 답을 만들다 서버가 멈춰도 이만큼 지나면 다시 말할 수 있다

@@ -24,12 +24,12 @@ from agents.llm import LLM, OllamaLLM
 from app.accounts import demo_accounts
 from app.catalog import FICTIONAL_NOTE, Catalog, open_catalog
 from app.chat import Chat, TalkState
-from app.decision_log import LogEntry
 from app.door import NONCE, Door, Person, open_door, today
 from app.settings import load_env
 from app.steps import step_view
 from app.supabase import SignedOut, Unreachable
 from app.talks import Head, Kept, Turn, Unreadable
+from core.decision_log import LogEntry
 from core.models import Customer, Product, RiskType
 from rules.diagnosis import diagnosis_state
 from rules.suitability import allowed_range

@@ -6,7 +6,7 @@ import pytest
 
 from app import talks as t
 from app.chat import Message, TalkState
-from app.decision_log import DecisionLog
+from core.decision_log import DecisionLog
 
 
 @pytest.fixture

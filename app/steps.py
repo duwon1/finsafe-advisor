@@ -1,6 +1,6 @@
 """판단 기록의 단계를 고객이 읽는 말로 옮긴다. 화면은 이 글을 그대로 보여 주기만 한다."""
 from app.chat import STEP_ANSWER, STEP_CHOICE, STEP_COMPARE, STEP_QUIZ
-from app.decision_log import (
+from core.decision_log import (
     STEP_APPROVAL, STEP_CAUTION, STEP_EXTRACT, STEP_FACT, STEP_NEEDS, STEP_RECOMMEND, STEP_RETRIEVE, STEP_RISK, STEP_SELF_CHECK, STEP_SUITABILITY, LogEntry)
 
 FOUND_IN = {"상품 정보": "상품 정보에서 찾음", "낱말 풀이": "낱말 풀이에서 찾음", "추천한 까닭": "조건에 맞는 점을 보여 줌", "없음": "상품 정보에 없음",

@@ -21,8 +21,8 @@ from agents.needs import missing_needs, wants_insurance
 from agents.turn import Turn, read_turn
 from agents.understanding import read_choice
 from app.cards import Card, Summary, fit_points, grade_words, kind_line, risk_order
-from app.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from app.quiz import UNSURE, Quiz, make_quiz, once_more
+from core.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from core.fixtures import load_terms
 from core.models import Conditions, ConsultResult, Customer, Product, RiskType
 from rules.suitability import LOWEST_RISK_GRADE, is_suitable

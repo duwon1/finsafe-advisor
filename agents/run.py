@@ -6,7 +6,7 @@ import sys
 
 from agents.flow import consult
 from agents.llm import OllamaLLM
-from app.decision_log import DecisionLog
+from core.decision_log import DecisionLog
 from core.fixtures import get_customer, load_products
 from core.models import ConsultResult, Product
 from search import build

@@ -16,7 +16,7 @@ from agents.needs import check_needs, extract_needs
 from agents.picker import pick
 from agents.recommender import recommend
 from agents.self_check import customer_context, self_check
-from app.decision_log import (
+from core.decision_log import (
     STEP_EXTRACT,
     STEP_FACT,
     STEP_NEEDS,
