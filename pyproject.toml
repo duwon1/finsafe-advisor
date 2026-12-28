@@ -19,6 +19,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "markdown>=3.5"]
 
+[tool.vercel]
+entrypoint = "app.vercel:app"
+
+[tool.uv]
+package = false   # 버셀이 이 저장소를 부품으로 또 설치하지 않게 한다. 그 사본에는 화면(app/static)이 없다
+
 [tool.setuptools]
 packages = ["core", "rules", "agents", "app", "search", "eval", "finetune"]
 

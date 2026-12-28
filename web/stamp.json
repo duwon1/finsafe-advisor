@@ -26,7 +26,7 @@
   "web/src/pages/Chat.jsx": "b51f5ba0fd4e2479",
   "web/src/pages/Login.jsx": "7ccb720bcdf44943",
   "web/src/pages/Main.jsx": "c4770dd19b0d5c50",
-  "web/src/pages/Privacy.jsx": "1b21271da862d93e",
+  "web/src/pages/Privacy.jsx": "e360327cb997bc54",
   "web/src/pages/Profile.jsx": "b11778d682f4b5e7",
   "web/src/pages/Signin.jsx": "34d84960a631787d",
   "web/src/pages/Survey.jsx": "f97e73990d3a009f",
@@ -158,7 +158,7 @@
   "app/static/icon.svg": "4c0746930bd6dd84",
   "app/static/index.html": "0834fc7e502fa0c4",
   "app/static/login.html": "48d5572a594b397e",
-  "app/static/privacy.html": "46e4d175d7eef15d",
+  "app/static/privacy.html": "a35c615272b6259e",
   "app/static/profile.html": "932da331f71eb811",
   "app/static/signin.html": "da5b3c5b5429c6aa",
   "app/static/survey.html": "a3d5e83d7f642071"

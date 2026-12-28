@@ -117,8 +117,25 @@ def routes(desk: Desk) -> APIRouter:
             raise HTTPException(503, SERVER_DOWN) from None
         return _view(chat, len(chat.messages) - len(new))
 
+    @router.get("/api/talks/{chat_id}")
+    def talk(chat_id: str, here: Talking) -> dict:
+        try:
+            found = here.person.talks.get(chat_id)
+        except Unreadable:
+            found = None
+        if found is None:
+            raise HTTPException(404)
+        return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
+
+    return router
+
+
+def practice_routes(desk: Desk) -> APIRouter:
+    """발표할 때만 여는 주소. 인터넷에 올린 사이트에는 없다."""
+    router = APIRouter()
+
     @router.post("/api/chat/product")
-    def add_product(body: NewProduct, here: Talking) -> dict:
+    def add_product(body: NewProduct, here: Annotated[Here, Depends(desk.talking)]) -> dict:
         """발표용. 새로 나온 상품을 이 대화의 목록에만 넣는다."""
         turn = here.take_turn()
         try:
@@ -129,15 +146,5 @@ def routes(desk: Desk) -> APIRouter:
         except SearchError:
             raise HTTPException(503, SERVER_DOWN) from None
         return {"name": body.name}
-
-    @router.get("/api/talks/{chat_id}")
-    def talk(chat_id: str, here: Talking) -> dict:
-        try:
-            found = here.person.talks.get(chat_id)
-        except Unreadable:
-            found = None
-        if found is None:
-            raise HTTPException(404)
-        return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
 
     return router

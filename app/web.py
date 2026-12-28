@@ -28,12 +28,16 @@ def _models() -> Models:
     return tuple(OllamaLLM(model=os.environ.get(name), client=client) for name in ("OLLAMA_MODEL", "RECOMMEND_MODEL", "JUDGE_MODEL", "EXPLAIN_MODEL"))
 
 
-def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None, door: Door | None = None) -> FastAPI:
+def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None, door: Door | None = None,
+               practice: bool = True) -> FastAPI:
+    """practice: 발표할 때 새 상품을 넣는 주소를 연다."""
     desk = Desk(door or open_door(), catalog or open_catalog(), make_models)
     app = FastAPI(title="FinSafe Advisor", docs_url=None, redoc_url=None, openapi_url=None)
     pages.serve(app)
     for part in (pages, members, talking):
         app.include_router(part.routes(desk))
+    if practice:
+        app.include_router(talking.practice_routes(desk))
 
     @app.exception_handler(SignedOut)
     def signed_out(*_) -> JSONResponse:
