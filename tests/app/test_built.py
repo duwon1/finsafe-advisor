@@ -31,6 +31,12 @@ def test_the_clock_is_as_it_was():
     assert {name: mark(ROOT / f"web/src/clock/{name}.js") for name in CLOCK} == CLOCK
 
 
+def test_the_phone_layout_reaches_older_phones():
+    """빌드 도구가 줄여 쓴 (width<=820px)는 2023년 전의 사파리가 모른다. 모르면 휴대폰에서 PC 배치가 나온다."""
+    styles = "".join(file.read_text(encoding="utf-8") for file in (ROOT / "app/static/assets").glob("*.css"))
+    assert "max-width:820px" in styles and "max-aspect-ratio:1/1" in styles.replace(" ", "") and not re.search(r"@media[^{]*[<>]=", styles)
+
+
 def test_words_from_the_server_are_only_put_in_as_text():
     for file in (ROOT / "web/src").rglob("*.js*"):
         assert not re.search("dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML", file.read_text(encoding="utf-8")), file.name

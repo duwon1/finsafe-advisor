@@ -44,12 +44,14 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
         print(f"회원 정보 오류: {error!a}")
         return JSONResponse({"detail": MEMBERS_DOWN}, 503)
 
-    if desk.door.kind == "google":
-        @app.middleware("http")
-        async def keys(request: Request, call_next):
-            response = await call_next(request)
+    @app.middleware("http")
+    async def finish(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):   # 담아 두면 뒤로 갔을 때 옛 대화와 바꾸기 전 투자성향이 나온다
+            response.headers.update(pages.FRESH)
+        if desk.door.kind == "google":
             desk.door.hand_over(request, response)
-            return response
+        return response
 
     return app
 

@@ -10,6 +10,7 @@ process.env.NODE_ENV = 'production';
 const { build } = await import('vite'), { default: react } = await import('@vitejs/plugin-react'), { createElement } = await import('react'), { renderToStaticMarkup, renderToString } = await import('react-dom/server');
 
 const WEB = dirname(fileURLToPath(import.meta.url)), OUT = join(WEB, '../app/static'), DRAFT = join(WEB, '.build'), CLOCK = 'src/clock/stage.js';
+const TARGET = ['chrome100', 'safari15.4'];   // 이보다 새 문법은 쓰지 않는다. 휴대폰을 바꾸지 않은 사람도 본다
 const GROUPS = [{ name: 'react', test: /node_modules|rolldown.runtime/ }, { name: 'parts', test: /src[\\/]parts/ }];   // 여러 화면이 함께 쓰는 것을 두 조각으로만 나눈다
 const shared = { configFile: false, root: WEB, base: '/static/', plugins: [react()], logLevel: 'warn', mode: 'production' };
 const files = dir => readdirSync(dir).sort().flatMap(name => { const path = join(dir, name); return statSync(path).isDirectory() ? files(path) : [path]; });
@@ -35,7 +36,7 @@ ${scripts.join('\n')}
 async function make() {
   const entries = readdirSync(join(WEB, 'src/entries')).map(name => `src/entries/${name}`), styles = readdirSync(join(WEB, 'src/styles')).map(name => `src/styles/${name}`);
   const { pages } = await draft(), received = new Set(Object.values(pages).map(page => `src/entries/${page.script}`));
-  await build({ ...shared, build: { outDir: OUT, emptyOutDir: true, assetsInlineLimit: 0, manifest: 'manifest.json', modulePreload: false, reportCompressedSize: false, rolldownOptions: { input: [...entries.filter(path => received.has(path)), CLOCK, ...styles], preserveEntrySignatures: 'allow-extension', output: { codeSplitting: { groups: GROUPS } } } } });
+  await build({ ...shared, build: { outDir: OUT, emptyOutDir: true, assetsInlineLimit: 0, target: TARGET, cssMinify: false, manifest: 'manifest.json', modulePreload: false, reportCompressedSize: false, rolldownOptions: { input: [...entries.filter(path => received.has(path)), CLOCK, ...styles], preserveEntrySignatures: 'allow-extension', output: { codeSplitting: { groups: GROUPS } } } } });
   const list = join(OUT, 'manifest.json'), manifest = JSON.parse(readFileSync(list, 'utf8')), url = key => '/static/' + manifest[key].file;
   rmSync(list);
   // 스크립트가 부르는 조각을 HTML에 적어 두면, 하나를 받아 읽고서야 다음을 아는 일이 없다
@@ -43,9 +44,10 @@ async function make() {
 
   for (const [name, { Page, live, script, inline, styles, ...about }] of Object.entries(pages)) {
     const key = script && `src/entries/${script}`, scripts = [];
-    if (about.clock === 'gate') scripts.push(`<script type="module">import { stage } from '${url(CLOCK)}'; stage(document.getElementById('stage'), 'gate', true);</script>`);
     if (inline) scripts.push(`<script type="module">\n${text(join(WEB, 'src/entries', inline))}</script>`);
     if (key) scripts.push(`<script type="module" src="${url(key)}"></script>`);
+    // 시계는 글을 화면에 칠한 다음에 시작한다. 준비하는 동안은 느린 휴대폰에서 아무것도 그려지지 않는다
+    if (about.clock === 'gate') scripts.push(`<script type="module">import { stage } from '${url(CLOCK)}'; requestAnimationFrame(() => setTimeout(() => stage(document.getElementById('stage'), 'gate', true)));</script>`);
     writeFileSync(join(OUT, `${name}.html`), html(about, {
       body: (live ? renderToString : renderToStaticMarkup)(createElement(Page)), scripts,
       styles: styles.map(css => url(`src/styles/${css}.css`)), fonts: url('src/styles/fonts.css'), preload: [...new Set(key ? needs(key).map(url) : [])],

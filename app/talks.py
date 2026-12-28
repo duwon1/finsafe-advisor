@@ -115,7 +115,7 @@ class FileTalks:
         try:
             with self._lock:
                 record = _Record.model_validate_json(path.read_text(encoding="utf-8")) if path and path.exists() else None
-        except ValidationError:
+        except (ValidationError, UnicodeDecodeError):   # 뒤의 것은 글자의 가운데에서 끊긴 파일이다
             raise Unreadable from None
         return record if record and (record.customer_id, record.visitor) == self.owner else None
 

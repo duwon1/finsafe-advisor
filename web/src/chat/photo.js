@@ -24,6 +24,7 @@ export async function hang(box) {
     scene.getContext('webgl2').getExtension('WEBGL_lose_context')?.loseContext(); scene.remove(); box.append(photo);
   });
   const { stage } = await import('../clock/stage.js');
+  await new Promise(done => requestAnimationFrame(() => setTimeout(done)));   // 대화를 화면에 칠한 다음에 시작한다. 시계를 준비하는 동안은 느린 휴대폰에서 몇 초씩 아무것도 그려지지 않는다
   clock = stage(box, 'chat', true, Math.min(1, Math.sqrt(1.3e6 / (innerWidth * innerHeight))));
   setTimeout(clock.stop, 3000);
   return clock;

@@ -3,6 +3,7 @@ import json
 import queue
 import threading
 from collections.abc import Iterator
+from contextlib import suppress
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -13,6 +14,7 @@ from app.chat import Chat
 from app.desk import Desk, Here
 from app.members import about
 from app.steps import step_view
+from app.supabase import Unreachable
 from app.talks import Unreadable
 from core.decision_log import LogEntry
 from core.models import Product
@@ -57,8 +59,10 @@ def routes(desk: Desk) -> APIRouter:
     @router.get("/api/chat")
     def chat(here: Talking) -> dict:
         """상담 화면을 열 때 필요한 것을 한 번에 준다. 요청마다 회원을 다시 확인해서, 나누면 Supabase에 그만큼 더 다녀온다."""
-        kept = here.kept
-        talks = None if kept.busy else here.person.talks.past(besides=kept.state.chat_id)   # 답을 기다리며 되풀이해 물을 때는 빼 준다
+        kept, talks = here.kept, None
+        if not kept.busy:   # 답을 기다리며 되풀이해 물을 때는 목록을 읽지 않는다
+            with suppress(Unreachable):   # 목록 하나 때문에 지금 하는 상담까지 못 보게 하지 않는다
+                talks = here.person.talks.past(besides=kept.state.chat_id)
         return {**_view(desk.seat(here.person.customer, kept.state, reading=True)), "busy": kept.busy, "pending": kept.pending,
                 "me": about(here.person, desk.door.kind == "google"), "talks": talks}
 

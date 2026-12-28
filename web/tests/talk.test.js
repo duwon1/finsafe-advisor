@@ -38,6 +38,10 @@ test('답을 만드는 동안 새로 열면 기다리던 말이 보인다', () =
   const s = loaded([ai('인사')], { busy: true, pending: '추천해 줘' });
   assert.deepEqual([s.messages.at(-1).text, s.live.words], ['추천해 줘', '답변을 준비하고 있어요']);
 });
+test('목록만 받지 못했으면 대화는 보여 주고 목록 자리에 알린다', () => {
+  assert.equal(loaded([ai('인사')], { talks: null }).talks, false);
+  assert.equal(start.talks, null);   // 아직 받지 않은 것과 다르다
+});
 test('답을 만드는 동안에는 지난 상담 목록을 그대로 둔다', () => {
   const s = talk(loaded([ai('인사')], { talks: [{ chat_id: 'a' }] }), { type: 'loaded', messages: [ai('인사')], suggestions: [], choosable: [], busy: true, pending: null, talks: null });
   assert.deepEqual(s.talks, [{ chat_id: 'a' }]);

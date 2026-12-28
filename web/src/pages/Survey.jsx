@@ -23,7 +23,7 @@ export function Survey() {
         <p className="count"><span>{q && `${s.at + 1} / ${total}`}</span><i style={q && { '--done': (s.at + 1) / total }} /></p>
         <h1 tabIndex={-1}>{q?.text}</h1>
         <p className="lead" hidden={!q?.help}>{q?.help}</p>
-        <div className="types">{q?.options.map((words, i) => <button key={i} type="button" className="choice" aria-pressed={s.chosen.includes(i)} onClick={() => act({ type: 'pick', i })}>{words}</button>)}</div>
+        <div className="types">{q?.options.map((words, i) => <button key={`${s.at}-${i}`} type="button" className="choice" aria-pressed={s.chosen.includes(i)} onClick={() => act({ type: 'pick', i })}>{words}</button>)}</div>
         <div className="acts"><button className="line" onClick={before}>{s.fixing ? '취소' : '이전'}</button><button className="solid" hidden={!q?.many} disabled={!s.chosen.length} onClick={() => act({ type: 'next' })}>다음</button></div>
       </main>
       <main className="survey" hidden={s.view !== 'review'}>

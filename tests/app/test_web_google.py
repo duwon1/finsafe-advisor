@@ -367,6 +367,26 @@ def test_opening_the_talk_asks_supabase_as_little_as_it_can(member, fake):
     assert (got["me"]["label"], got["me"]["member"], got["talks"]) == ("김회원", True, [])
 
 
+def test_the_talk_is_shown_even_if_past_talks_cannot_be_read(member, monkeypatch):
+    """지난 상담의 목록 하나 때문에 지금 하는 상담까지 못 보게 하지 않는다."""
+    from app.supabase import Unreachable
+    from app.talks import SupabaseTalks
+    client = member()
+    say(client)
+    monkeypatch.setattr(SupabaseTalks, "past", lambda *_, **__: (_ for _ in ()).throw(Unreachable(503)))
+    got = client.get("/api/chat")
+    assert (got.status_code, got.json()["busy"], got.json()["talks"]) == (200, False, None) and len(got.json()["messages"]) == 3
+
+
+def test_past_talks_are_not_read_again_while_the_answer_is_made(member, fake):
+    client = member()
+    say(client)
+    fake.tables["talks"][0].update(busy_until="2999-01-01T00:00:00+00:00", pending="기다리는 말")
+    before = len(fake.requests)
+    got = client.get("/api/chat").json()
+    assert (got["busy"], got["pending"], got["talks"]) == (True, "기다리는 말", None) and len(fake.requests) - before == 2
+
+
 def test_when_supabase_is_away_nobody_is_signed_out(member, fake):
     client = member()
     fake.down = True

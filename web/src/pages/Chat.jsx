@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useReducer, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Leaving, NewProduct, openDialog } from '../chat/Dialogs.jsx';
 import { Living } from '../chat/Living.jsx';
@@ -18,6 +18,8 @@ export function Chat() {
   const [menu, setMenu] = useState(false), [light, setLight] = useState(''), [practice, setPractice] = useState(false);
   const stage = useRef(null), log = useRef(null), scroll = useRef(null), text = useRef(null), side = useRef(null), menuButton = useRef(null), living = useRef(null), leaving = useRef(null), product = useRef(null);
   const clock = useRef({ stop() {} }), waiting = useRef(null), watching = useRef(0);   // waiting: 답을 만드는 동안 새로 연 화면이 기다리는 말
+  const opening = useRef(null), latest = useRef(s);   // opening: 대화를 처음 받는 일
+  useLayoutEffect(() => { latest.current = s; });   // 기다린 뒤에 이어 하는 일은 그때의 상태를 봐야 한다
 
   const down = () => { scroll.current.scrollTop = scroll.current.scrollHeight; };
   const now = a => flushSync(() => act(a));   // 바로 그린다. 다음 줄에서 자리를 재거나 내린다
@@ -63,8 +65,11 @@ export function Chat() {
   // ---- 하는 일 ----
   async function say(words) {
     words = words.trim();
-    if (s.busy || !words) return;
-    const at = s.messages.length, before = s.messages.filter(mine).length;
+    if (!words) return;
+    await opening.current;   // 대화를 받기도 전에 보낸 말은 받은 뒤에 보낸다
+    const { busy, messages } = latest.current;
+    if (busy) return;
+    const at = messages.length, before = messages.filter(mine).length;
     clock.current.stop();
     if (!text.current.value || text.current.value.trim() === words) { text.current.value = ''; grow(); }
     now({ type: 'asked', words, doing: '조건을 확인하고 있어요' }); down();
@@ -118,7 +123,8 @@ export function Chat() {
 
   useEffect(() => {
     setPractice(demo());
-    guard(async () => { await load(); text.current.focus(); })().then(() => hang(stage.current)).then(c => { clock.current = c; });   // 대화를 먼저 보여 주고 시계를 그린다
+    opening.current = guard(async () => { await load(); text.current.focus(); })();
+    opening.current.then(() => hang(stage.current)).then(c => { clock.current = c; });   // 대화를 먼저 보여 주고 시계를 그린다
     return () => clearTimeout(watching.current);
   }, []);
   useEffect(() => {
@@ -157,7 +163,7 @@ export function Chat() {
           </div>
         </main>
         <footer className="foot" inert={menu} hidden={!!s.past}>
-          <div className="chips">{s.suggestions.map(words => <button key={words} type="button" disabled={s.busy} onClick={() => say(words)}>{words}</button>)}</div>
+          <div className="chips">{s.suggestions.map(words => <button key={`${messages.length}${words}`} type="button" disabled={s.busy} onClick={() => say(words)}>{words}</button>)}</div>
           <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 3천만 원을 3년 넣고 싶어요" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
           <p className="careful">AI 답변은 틀릴 수 있어요.</p>
         </footer>

@@ -301,10 +301,19 @@ def test_scripts_go_out_compressed_and_the_answer_stream_does_not(open_client):
     client = open_client(who="A")
     react = next((pages.STATIC / "assets").glob("react-*.js"))
     got = client.get(f"/static/assets/{react.name}")
-    assert got.headers["content-encoding"] == "gzip" and int(got.headers.get("content-length", 0)) < react.stat().st_size / 2 and got.text == react.read_text(encoding="utf-8")
+    assert got.headers["content-encoding"] == "gzip" and 0 < got.num_bytes_downloaded < react.stat().st_size / 2 and got.text == react.read_text(encoding="utf-8")
     font = next((pages.STATIC / "assets").glob("*.woff2"))   # 이미 압축된 것이다
     assert "content-encoding" not in client.get(f"/static/assets/{font.name}").headers
     assert "content-encoding" not in client.post("/api/chat/say", json={"text": "안녕하세요"}).headers
+
+
+def test_answers_about_the_member_are_never_kept_by_the_browser(open_client):
+    """화면이 미리 물어 둔 답을 브라우저가 담아 두면, 뒤로 갔을 때 옛 대화와 바꾸기 전 투자성향이 나온다."""
+    client = open_client(who="A")
+    for path in ("/api/me", "/api/survey", "/api/chat", "/api/demo"):
+        assert client.get(path).headers["cache-control"] == "no-store", path
+    assert client.post("/api/chat/say", json={"text": "안녕하세요"}).headers["cache-control"] == "no-store"
+    assert open_client().get("/api/me").headers["cache-control"] == "no-store"   # 로그인하지 않았다는 답도
 
 
 @pytest.mark.parametrize("page, first", [("login", "/api/demo"), ("profile", "/api/me"), ("survey", "/api/survey"), ("chat", "/api/chat")])

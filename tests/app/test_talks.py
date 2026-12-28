@@ -108,6 +108,16 @@ def test_a_strange_number_is_not_a_file_name(box, chat_id):
     assert box().get(chat_id) is None
 
 
+def test_a_file_cut_in_the_middle_of_a_letter_does_not_hide_the_others(box, tmp_path):
+    keep(box(), talk("1", "안녕"))
+    keep(box(), talk("2", "또 안녕"))
+    file = tmp_path / "chats" / "2.json"
+    file.write_bytes(file.read_bytes().split("안녕".encode())[0] + "안".encode()[:2])
+    with pytest.raises(t.Unreadable):
+        box().get("2")
+    assert [head.chat_id for head in box().past()] == ["1"]
+
+
 def test_old_records_can_still_be_read(box, tmp_path):
     (tmp_path / "chats").mkdir()
     old = {"chat_id": "old1", "customer_id": "C-A", "visitor": "v1", "created_at": "2026-12-25T09:00:00+09:00",
