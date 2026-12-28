@@ -2,40 +2,12 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>로그인 | 핀세이프</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400&display=swap" media="print" onload="this.media='all'"><link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/assets/base-BfeR9_5M.css"><link rel="stylesheet" href="/static/assets/gate-DAuZ5NFA.css"><link rel="stylesheet" href="/static/assets/fonts-B7cwEYee.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg"><link rel="preload" href="/api/demo" as="fetch" crossorigin><link rel="modulepreload" href="/static/assets/react-DRbh9nA9.js"><link rel="modulepreload" href="/static/assets/parts-DM3yvwys.js">
 </head>
 <body>
 <div class="stage dim" id="stage"></div>
-<div class="gate">
-  <header><a class="brand" href="/">핀세이프</a></header>
-  <main>
-    <h1>로그인</h1>
-    <p class="lead">아이디와 비밀번호를 입력해 주세요.</p>
-    <form id="form">
-      <label class="field">아이디<input id="login_id" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-      <label class="field">비밀번호<input id="password" type="password" autocomplete="current-password" required></label>
-      <p class="problem" id="problem" role="alert" hidden></p>
-      <button class="solid">로그인</button>
-    </form>
-    <section class="demo"><h2>간편 로그인</h2><p>계정을 누르면 자동으로 입력돼요.</p><ul id="demo"></ul></section>
-  </main>
-</div>
-<script type="module">
-import { stage } from '/static/stage.js';
-stage(document.getElementById('stage'), 'gate', true);
-const $ = id => document.getElementById(id);
-for (const a of await (await fetch('/api/demo')).json()) {
-  const li = document.createElement('li'), b = document.createElement('button'), name = document.createElement('b'), about = document.createElement('small');
-  name.textContent = a.label; about.textContent = `${a.about}, ${a.risk_type ?? '진단 전'}`; b.type = 'button'; b.append(name, about);
-  b.onclick = () => { $('login_id').value = a.login_id; $('password').value = a.password; $('problem').hidden = true; for (const o of $('demo').querySelectorAll('button')) o.setAttribute('aria-pressed', o === b); $('form').querySelector('.solid').focus(); };
-  li.append(b); $('demo').append(li);
-}
-$('form').onsubmit = async e => {
-  e.preventDefault();
-  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login_id: $('login_id').value.trim(), password: $('password').value }) }).catch(() => null);
-  if (r?.ok) { location.href = '/profile' + location.search; return; }
-  $('problem').textContent = r?.status === 401 ? (await r.json()).detail : '로그인하지 못했어요. 잠시 뒤에 다시 시도해 주세요.'; $('problem').hidden = false;
-};
-</script>
+<div id="root"><div class="gate"><header><a class="brand" href="/">핀세이프</a></header><main><h1>로그인</h1><p class="lead">아이디와 비밀번호를 입력해 주세요.</p><form><label class="field">아이디<input id="login_id" autoComplete="username" autoCapitalize="none" spellCheck="false" required=""/></label><label class="field">비밀번호<input id="password" type="password" autoComplete="current-password" required=""/></label><p class="problem" role="alert" hidden=""></p><button class="solid">로그인</button></form><section class="demo"><h2>간편 로그인</h2><p>계정을 누르면 자동으로 입력돼요.</p><ul></ul></section></main></div></div>
+<script type="module" src="/static/assets/login-CvmoD8aF.js"></script>
+<script type="module">import { stage } from '/static/assets/stage-CFs7yco1.js'; requestAnimationFrame(() => setTimeout(() => stage(document.getElementById('stage'), 'gate', true)));</script>
 </body>
 </html>

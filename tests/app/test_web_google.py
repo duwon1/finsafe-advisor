@@ -12,12 +12,12 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from agents.llm import FakeLLM  # noqa: E402
-from app import web  # noqa: E402
+from app import desk, talking, web  # noqa: E402
 from app import door as d  # noqa: E402
 from app.supabase import Supabase  # noqa: E402
 from search.embedder import SearchError  # noqa: E402
 from fake_supabase import CLIENT, KEY, URL, FakeSupabase  # noqa: E402
-from test_web import ACCOUNT, CAUTIONS, COMPARED, DEPOSIT, FULL, LOSS, WISH, Down, say  # noqa: E402
+from test_web import ACCOUNT, CAUTIONS, COMPARED, DEPOSIT, FULL, LOSS, WISH, Down, past, say  # noqa: E402
 
 SITE = "http://testserver"
 FIRST = "노후 자금 3천만 원을 3년 맡기고 싶어요"
@@ -180,24 +180,24 @@ def test_past_talks_are_seen_on_every_device_of_the_member_only(member, site):
     app = site()
     client = member(app=app)
     say(client)
-    chat_id = client.cookies[web.CHAT]
-    assert client.get("/api/talks").json() == []
+    chat_id = client.cookies[desk.CHAT]
+    assert past(client) == []
     client.post("/api/chat/new")
     phone = member(app=app)
     for device in (client, phone):
-        [talk] = device.get("/api/talks").json()
+        [talk] = past(device)
         assert (talk["chat_id"], talk["title"]) == (chat_id, FIRST) and device.get(f"/api/talks/{chat_id}").json()["messages"][-1]["cards"]
     other = member("다른 회원", app=app)
-    assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{chat_id}").status_code == 404
+    assert past(other) == [] and other.get(f"/api/talks/{chat_id}").status_code == 404
 
 
 def test_the_number_of_someone_elses_talk_opens_nothing(member, site, fake):
     app = site()
     mine = member(app=app)
     say(mine)
-    chat_id, before = mine.cookies[web.CHAT], json.dumps(fake.tables["talks"], sort_keys=True)
+    chat_id, before = mine.cookies[desk.CHAT], json.dumps(fake.tables["talks"], sort_keys=True)
     thief = member("도둑", app=app)
-    thief.cookies.set(web.CHAT, chat_id, domain="testserver.local", path="/")
+    thief.cookies.set(desk.CHAT, chat_id, domain="testserver.local", path="/")
     assert FIRST not in thief.get("/api/chat").text
     assert thief.post("/api/chat/say", json={"text": "덮어쓰기"}).status_code == 409
     assert thief.post("/api/chat/choose", json={"product_id": "F-001"}).status_code == 409
@@ -266,7 +266,7 @@ def test_a_talk_that_cannot_be_read_does_not_lock_the_member_out(member, fake):
     fake.tables["talks"][0]["state"] = {"옛": "모양"}
     assert client.get("/api/chat").status_code == 403   # 투자성향을 확인하는 화면으로 가고, 거기서 새 상담이 열린다
     assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": True} and client.get("/api/chat").status_code == 200
-    [old] = client.get("/api/talks").json()
+    [old] = past(client)
     assert client.get(f"/api/talks/{old['chat_id']}").status_code == 404
 
 
@@ -285,7 +285,7 @@ def test_reading_a_talk_with_an_added_product_does_not_need_the_search_model(mem
     assert client.post("/api/chat/product", json=DEPOSIT).status_code == 200
     search.works = False
     assert client.get("/api/chat").status_code == 200
-    assert say(client)[-1] == {"type": "error", "text": web.SERVER_DOWN} and client.post("/api/chat/product", json=DEPOSIT).status_code == 503
+    assert say(client)[-1] == {"type": "error", "text": talking.SERVER_DOWN} and client.post("/api/chat/product", json=DEPOSIT).status_code == 503
     assert client.get("/api/chat").json()["busy"] is False   # 말하기는 안 되지만 차례를 붙들고 있지 않는다
 
 
@@ -302,7 +302,7 @@ def test_changing_the_risk_type_starts_a_new_talk_everywhere(member, site):
     for ask in (lambda: phone.get("/api/chat"), lambda: phone.post("/api/chat/choose", json={"product_id": "F-001"}), lambda: phone.post("/api/chat/say", json={"text": "또"})):
         assert ask().status_code == 403   # 예전 성향으로 권한 상품을 고르지 못한다
     assert phone.post("/api/profile", json={"unchanged": True}).json() == {"ok": True}   # 바뀐 성향을 확인하면 새 상담이 열린다
-    assert [len(phone.get("/api/chat").json()["messages"]), len(phone.get("/api/talks").json())] == [1, 1]
+    assert [len(phone.get("/api/chat").json()["messages"]), len(past(phone))] == [1, 1]
 
 
 def test_confirming_again_keeps_the_talk(member, site):
@@ -356,6 +356,37 @@ def test_why_a_login_failed_is_written_for_the_operator(fake, site, capsys):
     assert other_app.split("#id_token=")[1].split("&")[0] not in out   # 까닭만 남기고 토큰은 남기지 않는다
 
 
+def test_opening_the_talk_asks_supabase_as_little_as_it_can(member, fake):
+    """버셀에서 Supabase까지 요청마다 다녀온다. 화면을 여는 데 회원 확인은 화면과 대화에서 한 번씩, 상담과 지난 상담은 한 번씩만 읽는다."""
+    client = member()
+    say(client)
+    before = len(fake.requests)
+    assert client.get("/chat").status_code == 200
+    got = client.get("/api/chat").json()
+    assert len(fake.requests) - before == 4
+    assert (got["me"]["label"], got["me"]["member"], got["talks"]) == ("김회원", True, [])
+
+
+def test_the_talk_is_shown_even_if_past_talks_cannot_be_read(member, monkeypatch):
+    """지난 상담의 목록 하나 때문에 지금 하는 상담까지 못 보게 하지 않는다."""
+    from app.supabase import Unreachable
+    from app.talks import SupabaseTalks
+    client = member()
+    say(client)
+    monkeypatch.setattr(SupabaseTalks, "past", lambda *_, **__: (_ for _ in ()).throw(Unreachable(503)))
+    got = client.get("/api/chat")
+    assert (got.status_code, got.json()["busy"], got.json()["talks"]) == (200, False, None) and len(got.json()["messages"]) == 3
+
+
+def test_past_talks_are_not_read_again_while_the_answer_is_made(member, fake):
+    client = member()
+    say(client)
+    fake.tables["talks"][0].update(busy_until="2999-01-01T00:00:00+00:00", pending="기다리는 말")
+    before = len(fake.requests)
+    got = client.get("/api/chat").json()
+    assert (got["busy"], got["pending"], got["talks"]) == (True, "기다리는 말", None) and len(fake.requests) - before == 2
+
+
 def test_when_supabase_is_away_nobody_is_signed_out(member, fake):
     client = member()
     fake.down = True
@@ -375,7 +406,7 @@ def test_an_answer_that_could_not_be_saved_is_not_shown(member, site, fake):
             return super().chat_json(*args)
     reads, picks, judges, _ = models()
     client = member(app=site(lambda: (reads, picks, judges, Cut([COMPARED]))))
-    assert say(client)[-1] == {"type": "error", "text": web.SERVER_DOWN}
+    assert say(client)[-1] == {"type": "error", "text": talking.SERVER_DOWN}
     fake.down = False
     assert fake.tables["talks"][0]["state"]["messages"][1:] == []
 
@@ -423,7 +454,7 @@ def test_signing_in_as_someone_else_does_not_carry_the_talk_over(member, site, f
     client = member()
     say(client)
     sign_in(fake, client, "다른 회원")
-    assert web.CHAT not in client.cookies and client.get("/api/me").json()["label"] == "다른 회원"
+    assert desk.CHAT not in client.cookies and client.get("/api/me").json()["label"] == "다른 회원"
 
 
 def test_the_privacy_page_tells_what_is_kept(site):

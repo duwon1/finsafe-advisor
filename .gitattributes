@@ -1,1 +1,5 @@
 *.sh text eol=lf
+# 화면의 소스와 빌드 결과. 줄바꿈이 컴퓨터마다 달라지지 않게 한다
+web/** text=auto eol=lf
+app/static/** text=auto eol=lf linguist-generated
+*.woff2 binary

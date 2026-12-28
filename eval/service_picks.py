@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from agents.extractor import extract_conditions, needs_more_info
 from agents.flow import SEARCH_ERROR_MESSAGE, consult
 from agents.llm import DEFAULT_MODEL, LLM, LLMOutputError
-from app.decision_log import STEP_RETRIEVE
+from core.decision_log import STEP_RETRIEVE
 from core.models import Product, Status
 from eval.ai_only import failed_before, fingerprint, interval, make_llm, out_dir, patient, rate, report, run_items
 from eval.exam import ExamItem

@@ -6,7 +6,7 @@ import pytest
 
 from app import talks as t
 from app.chat import Message, TalkState
-from app.decision_log import DecisionLog
+from core.decision_log import DecisionLog
 
 
 @pytest.fixture
@@ -106,6 +106,16 @@ def test_a_broken_file_does_not_hide_the_others(box, tmp_path):
 @pytest.mark.parametrize("chat_id", ["../x", "..\\x", "a/b", "", "C:x"])
 def test_a_strange_number_is_not_a_file_name(box, chat_id):
     assert box().get(chat_id) is None
+
+
+def test_a_file_cut_in_the_middle_of_a_letter_does_not_hide_the_others(box, tmp_path):
+    keep(box(), talk("1", "안녕"))
+    keep(box(), talk("2", "또 안녕"))
+    file = tmp_path / "chats" / "2.json"
+    file.write_bytes(file.read_bytes().split("안녕".encode())[0] + "안".encode()[:2])
+    with pytest.raises(t.Unreadable):
+        box().get("2")
+    assert [head.chat_id for head in box().past()] == ["1"]
 
 
 def test_old_records_can_still_be_read(box, tmp_path):

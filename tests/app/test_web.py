@@ -10,7 +10,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from agents.llm import FakeLLM  # noqa: E402
-from app import door, web  # noqa: E402
+from app import desk, door, members, pages, talking, web  # noqa: E402
 from app.accounts import demo_accounts  # noqa: E402
 from app.catalog import FICTIONAL_NOTE, REAL_NOTE, Catalog, open_catalog  # noqa: E402
 from app.talks import FileTalks  # noqa: E402
@@ -52,6 +52,11 @@ def say(client, text="노후 자금 3천만 원을 3년 맡기고 싶어요"):
     return [json.loads(line) for line in response.text.splitlines()]
 
 
+def past(client):
+    """지난 상담의 목록. 상담 화면을 열 때 대화와 함께 온다."""
+    return client.get("/api/chat").json()["talks"]
+
+
 def test_pages_lead_to_the_next_step(open_client):
     client = open_client()
 
@@ -88,7 +93,7 @@ def test_sign_in_and_out(open_client):
 def test_talk_needs_a_confirmed_diagnosis(open_client):
     client = open_client(who="A", confirm=False)
     assert client.get("/api/chat").status_code == 403 and client.post("/api/chat/say", json={"text": "안녕"}).status_code == 403
-    assert client.post("/api/profile", json={"unchanged": False}).json() == {"ok": False, "text": web.CHANGED}
+    assert client.post("/api/profile", json={"unchanged": False}).json() == {"ok": False, "text": members.CHANGED}
     assert client.get("/api/chat").status_code == 403
     client.post("/api/profile", json={"unchanged": True})
     assert client.get("/api/chat").status_code == 200
@@ -98,7 +103,7 @@ def test_talk_needs_a_confirmed_diagnosis(open_client):
 
 def test_customer_without_a_diagnosis_cannot_open_a_talk(open_client):
     client = open_client(who="D", confirm=False)
-    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["없음"]}
+    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": members.NO_DIAGNOSIS["없음"]}
     assert client.get("/api/chat").status_code == 403
 
 
@@ -117,8 +122,9 @@ def test_google_and_leaving_are_closed_with_the_old_login(open_client):
 
 def test_expired_diagnosis_cannot_open_a_talk(open_client, monkeypatch):
     client = open_client(who="A", confirm=False)
-    monkeypatch.setattr(web, "diagnosis_state", lambda *_: "기한 지남")
-    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": web.NO_DIAGNOSIS["기한 지남"]}
+    for part in (desk, members):
+        monkeypatch.setattr(part, "diagnosis_state", lambda *_: "기한 지남")
+    assert client.post("/api/profile", json={"unchanged": True}).json() == {"ok": False, "text": members.NO_DIAGNOSIS["기한 지남"]}
     assert client.get("/api/me").json()["guide"] and client.get("/api/chat").status_code == 403
 
 
@@ -143,13 +149,13 @@ def test_choice_is_recorded_and_seen_in_past_talks_of_its_owner_only(open_client
     summary = say(client, "아니요, 원금을 잃을 수 있어요")[-1]["messages"][-1]["summary"]
     assert (summary["product_id"], summary["understood"]) == ("F-001", "확인함")
     assert client.post("/api/chat/choose", json={"product_id": "F-999"}).status_code == 409
-    assert client.get("/api/talks").json() == []   # 지금 하는 대화는 지난 상담이 아니다
+    assert past(client) == []   # 지금 하는 대화는 지난 상담이 아니다
     client.post("/api/chat/new")
-    [talk] = client.get("/api/talks").json()
+    [talk] = past(client)
     assert talk["title"] == "노후 자금 3천만 원을 3년 맡기고 싶어요"
     assert client.get(f"/api/talks/{talk['chat_id']}").json()["messages"][-1]["summary"]["product_id"] == "F-001"
     other = open_client(who="B")
-    assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
+    assert past(other) == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
     assert other.get("/api/talks/..%2F..%2Fx").status_code == 404
 
 
@@ -158,15 +164,15 @@ def test_another_browser_with_the_same_account_does_not_see_the_talk(open_client
     mine = open_client(who="A")
     say(mine)
     mine.post("/api/chat/new")
-    [talk] = mine.get("/api/talks").json()
+    [talk] = past(mine)
     other = TestClient(mine.app)
     other.post("/api/login", json=ACCOUNT["A"])
     other.post("/api/profile", json={"unchanged": True})
-    assert other.get("/api/talks").json() == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
+    assert past(other) == [] and other.get(f"/api/talks/{talk['chat_id']}").status_code == 404
     mine.post("/api/logout")   # 같은 브라우저로 다시 들어오면 자기 상담은 그대로 보인다
     mine.post("/api/login", json=ACCOUNT["A"])
     mine.post("/api/profile", json={"unchanged": True})
-    assert [t["chat_id"] for t in mine.get("/api/talks").json()] == [talk["chat_id"]]
+    assert [t["chat_id"] for t in past(mine)] == [talk["chat_id"]]
 
 
 def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
@@ -181,7 +187,7 @@ def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
 def test_server_down_keeps_the_talk_and_allows_another_try(open_client):
     client = open_client(models=lambda: (Down(),) * 4, who="A")
     for _ in range(2):
-        assert say(client) == [{"type": "error", "text": web.SERVER_DOWN}]
+        assert say(client) == [{"type": "error", "text": talking.SERVER_DOWN}]
     assert len(client.get("/api/chat").json()["messages"]) == 1
 
 
@@ -197,7 +203,7 @@ def test_server_down_while_choosing_says_so_and_allows_another_try(open_client):
     explains.on = False
     before = len(client.get("/api/chat").json()["messages"])
     down = client.post("/api/chat/choose", json={"product_id": "F-001"})
-    assert (down.status_code, down.json()["detail"]) == (503, web.SERVER_DOWN) and len(client.get("/api/chat").json()["messages"]) == before
+    assert (down.status_code, down.json()["detail"]) == (503, talking.SERVER_DOWN) and len(client.get("/api/chat").json()["messages"]) == before
     explains.on = True
     assert client.post("/api/chat/choose", json={"product_id": "F-001"}).status_code == 200
 
@@ -230,10 +236,10 @@ def test_new_product_is_only_for_this_talk(open_client):
     assert client.post("/api/chat/product", json={**DEPOSIT, "name": "  "}).status_code == 422
     client.post("/api/chat/product", json=DEPOSIT)
     talks = FileTalks("C-A", client.cookies[door.VISITOR])
-    assert [p.product_id for p in talks.get(client.cookies[web.CHAT]).state.added] == ["NEW-1", "NEW-2"]
+    assert [p.product_id for p in talks.get(client.cookies[desk.CHAT]).state.added] == ["NEW-1", "NEW-2"]
     client.post("/api/chat/new")
     client.post("/api/chat/product", json=DEPOSIT)
-    assert [p.product_id for p in talks.get(client.cookies[web.CHAT]).state.added] == ["NEW-1"]
+    assert [p.product_id for p in talks.get(client.cookies[desk.CHAT]).state.added] == ["NEW-1"]
 
 
 @pytest.mark.parametrize("text", ["", "   ", "가" * 1001])
@@ -290,8 +296,45 @@ def test_every_file_a_page_asks_for_is_served(open_client):
         seen.add(path)
         response = client.get(path)
         assert response.status_code == 200, path
-        todo += re.findall(r"""["'](/static/[\w./-]+)["']""", response.text) + [f"/static/{name}" for name in re.findall(r"from '\./([\w.-]+)'", response.text)]
-    assert {"/static/stage.js", "/static/chat.js", "/static/style.css"} <= seen
+        todo += re.findall(r"""["'(](/(?:static|fonts)/[\w./-]+)["')]""", response.text)
+        todo += [f"{path.rpartition('/')[0]}/{name}" for name in re.findall(r"""["'`]\./([\w.-]+\.js)["'`]""", response.text)] if path.endswith(".js") else []
+    assets = {f"/static/assets/{file.name}" for file in (pages.STATIC / "assets").iterdir()}
+    assert assets and assets <= seen   # 아무도 부르지 않는 파일도 없다
+
+
+def test_files_named_after_their_contents_are_kept_and_pages_are_not(open_client):
+    """해시 이름이 붙은 파일은 1년 담아 두고, HTML은 담아 두지 않는다. 그래서 새로 올려도 옛 HTML이 새 파일과 섞이지 않는다."""
+    client = open_client()
+    kept = next((pages.STATIC / "assets").glob("*.js")).name
+    said = lambda path: client.get(path).headers["cache-control"]  # noqa: E731
+    assert said(f"/static/assets/{kept}") == "public, max-age=31536000, immutable"
+    assert (said("/"), said("/login"), said("/static/chat.html"), said("/static/icon.svg")) == ("no-store", "no-store", "no-cache", "no-cache")
+
+
+def test_scripts_go_out_compressed_and_the_answer_stream_does_not(open_client):
+    """React는 압축하면 3분의 1이 된다. 답은 한 줄씩 바로 나가야 하므로 압축하려고 모으지 않는다."""
+    client = open_client(who="A")
+    react = next((pages.STATIC / "assets").glob("react-*.js"))
+    got = client.get(f"/static/assets/{react.name}")
+    assert got.headers["content-encoding"] == "gzip" and 0 < got.num_bytes_downloaded < react.stat().st_size / 2 and got.text == react.read_text(encoding="utf-8")
+    font = next((pages.STATIC / "assets").glob("*.woff2"))   # 이미 압축된 것이다
+    assert "content-encoding" not in client.get(f"/static/assets/{font.name}").headers
+    assert "content-encoding" not in client.post("/api/chat/say", json={"text": "안녕하세요"}).headers
+
+
+def test_answers_about_the_member_are_never_kept_by_the_browser(open_client):
+    """화면이 미리 물어 둔 답을 브라우저가 담아 두면, 뒤로 갔을 때 옛 대화와 바꾸기 전 투자성향이 나온다."""
+    client = open_client(who="A")
+    for path in ("/api/me", "/api/survey", "/api/chat", "/api/demo"):
+        assert client.get(path).headers["cache-control"] == "no-store", path
+    assert client.post("/api/chat/say", json={"text": "안녕하세요"}).headers["cache-control"] == "no-store"
+    assert open_client().get("/api/me").headers["cache-control"] == "no-store"   # 로그인하지 않았다는 답도
+
+
+@pytest.mark.parametrize("page, first", [("login", "/api/demo"), ("profile", "/api/me"), ("survey", "/api/survey"), ("chat", "/api/chat")])
+def test_the_first_answer_is_asked_for_while_the_script_is_on_its_way(open_client, page, first):
+    """화면은 스크립트를 다 받은 뒤에야 움직인다. 그때 처음 물으면 느린 회선에서 그만큼 더 기다린다."""
+    assert f'<link rel="preload" href="{first}" as="fetch" crossorigin>' in open_client().get(f"/static/{page}.html").text
 
 
 def test_the_survey_tells_the_type_and_keeps_no_answers(open_client, tmp_path):
@@ -334,24 +377,26 @@ def test_every_screen_carries_the_korean_name(open_client, name):
 def test_screens_look_like_a_real_service(open_client):
     """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
     client = open_client(who="A")
-    pages = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy", "/survey")] + [client.get("/api/survey").text]
+    screens = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy", "/survey")] + [client.get("/api/survey").text]
+    later = [file.read_text(encoding="utf-8") for file in (pages.STATIC.parents[1] / "web/src").rglob("*.jsx")]   # 누른 뒤에야 나오는 글은 HTML에 없다
+    assert any("결과 보기" in words for words in later)
     shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]
-    for words in pages + shown:
+    for words in screens + later + shown:
         assert not re.search("가상|체험|수업", words), words[:80]
-    assert "실제로 판매하는 상품이 아니에요" in pages[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
+    assert "실제로 판매하는 상품이 아니에요" in screens[0]   # 진짜 금융회사로 오해하지 않게 맨 아래 한 줄은 남긴다
 
 
-def test_the_waiting_words_follow_the_steps(open_client):
+def test_the_waiting_words_follow_the_steps():
     """화면은 끝난 단계의 이름을 보고 다음에 하는 일을 말한다. 단계의 이름만 바꾸면 말이 멈춘다."""
     from app.steps import TITLES
-    doing = re.search(r"const DOING = \{(.*?)\};", open_client().get("/static/live.js").text, re.S)[1]
+    doing = re.search(r"const DOING = \{(.*?)\};", (pages.STATIC.parents[1] / "web/src/chat/Living.jsx").read_text(encoding="utf-8"), re.S)[1]
     named = re.findall(r"'([^']+)': '", doing)
     assert named and set(named) <= set(TITLES.values())
 
 
 def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch):
     client = open_client(who="A")
-    monkeypatch.setattr(web.Chat, "add_product", lambda self, product: (_ for _ in ()).throw(SearchError("꺼짐")))
+    monkeypatch.setattr(desk.Chat, "add_product", lambda self, product: (_ for _ in ()).throw(SearchError("꺼짐")))
     assert client.post("/api/chat/product", json=DEPOSIT).status_code == 503
     assert client.get("/api/chat").json()["busy"] is False   # 실패해도 다음 말을 할 수 있다
 

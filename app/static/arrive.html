@@ -2,12 +2,13 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><meta name="referrer" content="no-referrer"><title>로그인 | 핀세이프</title>
-<link rel="stylesheet" href="/static/style.css"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/assets/base-BfeR9_5M.css"><link rel="stylesheet" href="/static/assets/gate-DAuZ5NFA.css"><link rel="stylesheet" href="/static/assets/fonts-B7cwEYee.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg">
 </head>
 <body>
-<div class="gate"><header><span class="brand">핀세이프</span></header><main><p class="lead" role="status">로그인하는 중이에요</p><p class="small">오래 걸리면 <a href="/login">다시 로그인해 주세요</a></p><noscript><p class="problem">이 브라우저에서는 로그인할 수 없어요. 자바스크립트를 켜 주세요.</p></noscript></main></div>
+<div id="root"><div class="gate"><header><span class="brand">핀세이프</span></header><main><p class="lead" role="status">로그인하는 중이에요</p><p class="small">오래 걸리면 <a href="/login">다시 로그인해 주세요</a></p><noscript><p class="problem">이 브라우저에서는 로그인할 수 없어요. 자바스크립트를 켜 주세요.</p></noscript></main></div></div>
 <script type="module">
 // 구글이 주소의 # 뒤에 붙여 준 것을 꺼내 서버에 낸다. 주소창과 뒤로 가기에 남지 않게 먼저 지운다(브라우저의 방문 기록에는 남는다. 이 토큰만으로는 들어올 수 없다)
+// 다른 파일을 기다리지 않게 build.mjs가 이 글을 그대로 HTML에 넣는다. 그래서 아무것도 부르지 않는다
 const got = new URLSearchParams(location.hash.slice(1));
 history.replaceState(null, '', location.pathname);
 const r = await fetch('/auth/callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id_token: got.get('id_token') ?? '', error: (got.get('error') ?? '').slice(0, 200) }) }).catch(() => null);

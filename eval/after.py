@@ -24,8 +24,8 @@ from agents.llm import LLM, LLMOutputError
 from app import chat as words
 from app.catalog import _on_screen
 from app.chat import QUESTIONS, STEP_ANSWER, Chat, Message
-from app.decision_log import DecisionLog
 from app.web import _models
+from core.decision_log import DecisionLog
 from core.fixtures import FIXTURES_DIR, load_products
 from core.models import Conditions, ConsultResult, Customer, Product
 from rules.suitability import LOWEST_RISK_GRADE

@@ -1,4 +1,4 @@
-"""고객과 주고받는 상담 대화의 상태와 규칙. 화면(app/static)은 이것을 그리기만 한다.
+"""고객과 주고받는 상담 대화의 상태와 규칙. 화면(web/src)은 이것을 그리기만 한다.
 
 추천하기까지는 docs/specs/2026-12-23-self-judging-chat-design.md, 추천한 뒤는 docs/specs/2026-12-24-after-recommendation-design.md를 따른다.
 AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
@@ -22,9 +22,9 @@ from agents.needs import missing_needs, wants_insurance
 from agents.turn import Turn, read_turn
 from agents.understanding import read_choice
 from app.cards import Card, Summary, fit_points, grade_words, kind_line, risk_order
-from app.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from app.quiz import UNSURE, Quiz, make_quiz, once_more
 from core.catalog import PAST_RETURN
+from core.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from core.fixtures import load_terms
 from core.models import Conditions, ConsultResult, Customer, Product, RiskType
 from rules.fact_check import extract_numbers
