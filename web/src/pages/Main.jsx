@@ -1,3 +1,5 @@
+import { Brand } from '../parts/Brand.jsx';
+
 const STEPS = [
   ['투자성향 확인', '진단 결과를 알면 바로 선택하고, 모르면 11개 문항으로 확인합니다.'],
   ['조건 입력', '금액과 기간, 원하는 상품을 입력합니다.'],
@@ -19,7 +21,7 @@ const Scene = ({ pose, first, children }) => <section className={first ? 'scene 
 export function Main() {
   return (
     <>
-      <header className="top"><a className="brand" href="/">핀세이프</a><a className="line" href="/login">로그인</a></header>
+      <header className="top"><Brand /><a className="line" href="/login">로그인</a></header>
       <main>
         <Scene pose="hero" first>
           <h1 className="big">내게 맞는 금융상품을<br />AI가 추천합니다</h1>

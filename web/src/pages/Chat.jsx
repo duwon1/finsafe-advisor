@@ -8,6 +8,7 @@ import { Say } from '../chat/Say.jsx';
 import { day, Side } from '../chat/Side.jsx';
 import { isFirst, marks, mine, start, talk } from '../chat/talk.js';
 import { cx } from '../parts/cx.js';
+import { Brand } from '../parts/Brand.jsx';
 import { ask, call, demo, lines, LOST, told } from '../parts/server.js';
 
 const Notice = ({ words, problem }) => <p className={cx('notice', problem && 'problem')} role={problem ? 'alert' : undefined}>{words}</p>;
@@ -144,7 +145,7 @@ export function Chat() {
         <div className="stage" aria-hidden="true" ref={stage} />
         <header className="bar" inert={menu}>
           <button id="menu" aria-expanded={menu} aria-controls="side" ref={menuButton} onClick={e => { e.stopPropagation(); setMenu(!menu); }}><svg width="20" height="14" aria-hidden="true"><path d="M0 1.5h20M0 12.5h13" stroke="currentColor" strokeWidth="2" /></svg>메뉴</button>
-          <a className="brand" href="/">핀세이프</a>
+          <Brand />
           <span id="risk">{s.me && `투자성향: ${s.me.risk_type}`}</span>
           {practice && <button className="line" disabled={s.busy} onClick={() => openDialog(product)}>새 상품 넣기</button>}
           <button className="line" disabled={s.busy} onClick={fresh}>새 상담</button>

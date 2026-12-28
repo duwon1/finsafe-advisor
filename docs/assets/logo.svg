@@ -1,11 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
-  <!-- FinSafe 로고: 그라데이션 입체 상자 (검증을 거친 금융상품 하나). 2026-12-21 작성자 선택 -->
-  <defs>
-    <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a18cff"/><stop offset="1" stop-color="#7af0d8"/></linearGradient>
-    <linearGradient id="l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a5cff"/><stop offset="1" stop-color="#3a2cc0"/></linearGradient>
-    <linearGradient id="r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1ed6b4"/><stop offset="1" stop-color="#0a8f7a"/></linearGradient>
-  </defs>
-  <path d="M64 12 L108 34 L64 56 L20 34 Z" fill="url(#t)"/>
-  <path d="M20 34 L64 56 V114 L20 92 Z" fill="url(#l)"/>
-  <path d="M108 34 L64 56 V114 L108 92 Z" fill="url(#r)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512"><!-- 핀세이프 로고: 두 갈래 S. 2026-12-28 작성자 선택 --><rect width="128" height="128" rx="28" fill="#0d0d0e"/><g transform="translate(64 64) scale(.76) translate(-64 -64)"><path d="M95.00 31.00C93.00 18.00 83.00 9.00 67.00 9.00C43.00 9.00 27.00 23.00 27.00 42.00C27.00 65.00 44.00 72.00 60.00 79.50C71.00 84.50 81.00 88.50 81.00 98.50C81.00 109.00 72.00 116.60 60.00 116.60C46.00 116.60 35.50 109.00 33.00 97.00L33.00 97.00C35.29 109.41 45.59 117.60 60.41 117.60C77.39 117.60 89.30 107.34 89.30 93.31C89.30 77.92 76.39 72.67 63.32 66.64C49.39 60.17 35.30 54.42 35.30 36.81C35.30 21.34 48.39 10.00 67.42 10.00C82.59 10.00 92.79 18.41 95.00 31.00Z" fill="#dcb67e" stroke="#dcb67e" stroke-width="1.3" stroke-linejoin="round"/><path d="M95.00 31.00C92.71 18.59 82.41 10.40 67.58 10.40C50.61 10.40 38.70 20.66 38.70 34.69C38.70 50.08 51.61 55.33 64.68 61.37C78.61 67.83 92.70 73.58 92.70 91.19C92.70 106.66 79.61 118.00 60.59 118.00C45.41 118.00 35.21 109.59 33.00 97.00L33.00 97.00C35.00 110.00 45.00 119.00 61.00 119.00C85.00 119.00 101.00 105.00 101.00 86.00C101.00 63.00 84.00 56.00 68.00 48.50C57.00 43.50 47.00 39.50 47.00 29.50C47.00 19.00 56.00 11.40 68.00 11.40C82.00 11.40 92.50 19.00 95.00 31.00Z" fill="#dcb67e" stroke="#dcb67e" stroke-width="1.3" stroke-linejoin="round"/></g></svg>

@@ -355,8 +355,11 @@ def test_the_types_are_explained_the_same_way_everywhere(open_client):
 @pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy", "survey"])
 def test_every_screen_carries_the_korean_name(open_client, name):
     """사이트 이름은 한글 "핀세이프"다. FinSafe Advisor는 프로젝트 이름이라 고객 화면에 나오지 않는다 (작성자 결정 2026-12-28)."""
-    page = open_client().get(f"/static/{name}.html").text
-    assert re.search("<title>[^<]*핀세이프</title>", page) and re.search('class="brand"[^>]*>핀세이프<', page) and "FinSafe" not in page
+    client = open_client()
+    page = client.get(f"/static/{name}.html").text
+    assert re.search("<title>[^<]*핀세이프</title>", page) and "FinSafe" not in page
+    logo = re.search('class="brand"[^>]*><img src="([^"]+)"[^>]*alt="핀세이프"', page)   # 이름이 그림이라, 화면을 읽어 주는 프로그램은 alt를 읽는다
+    assert logo and client.get(logo[1]).headers["content-type"] == "image/svg+xml"
 
 
 def test_screens_look_like_a_real_service(open_client):

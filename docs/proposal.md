@@ -1,5 +1,5 @@
 <!-- cover -->
-<p align="center"><img src="assets/logo.svg" width="96" alt="FinSafe Advisor 로고"></p>
+<p align="center"><img src="assets/proposal/logo.svg" width="96" alt="FinSafe Advisor 로고"></p>
 
 # FinSafe Advisor
 
