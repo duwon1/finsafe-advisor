@@ -1,4 +1,7 @@
 import { hydrateRoot } from 'react-dom/client';
 import { Profile } from '../pages/Profile.jsx';
 
-hydrateRoot(document.getElementById('root'), <Profile />);
+export function start(root) {
+  const screen = hydrateRoot(root, <Profile />);
+  return () => screen.unmount();
+}

@@ -1,0 +1,1 @@
+var e=/KAKAOTALK|NAVER\(inapp|Instagram|FBAV|FB_IAB|Line\//i.test(navigator.userAgent);function t(t){t.querySelector(`#inapp`).hidden=!e,t.querySelector(`#problem`).hidden=!new URLSearchParams(location.search).has(`again`)}export{t as start};

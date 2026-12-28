@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from 'react';
 import { Gate, Problem } from '../parts/Gate.jsx';
+import { go } from '../parts/go.js';
 import { ask, call, keep } from '../parts/server.js';
 import { useAttempt } from '../parts/useAttempt.js';
 import { start, survey } from './survey.js';
@@ -16,7 +17,7 @@ export function Survey() {
 
   const before = () => s.fixing || s.at ? act({ type: 'before' }) : history.back();
   const see = attempt(async () => act({ type: 'result', result: await ask('/api/survey', { answers: s.given }) }));
-  const begin = attempt(async () => { await call('/api/risk', { risk_type: s.result.risk_type }); location.href = keep('/chat'); });
+  const begin = attempt(async () => { await call('/api/risk', { risk_type: s.result.risk_type }); go(keep('/chat')); });
   return (
     <Gate>
       <main className="survey" hidden={s.view !== 'question'}>

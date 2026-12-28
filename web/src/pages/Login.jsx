@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Gate, Problem } from '../parts/Gate.jsx';
+import { go } from '../parts/go.js';
 import { ask, call, keep, told } from '../parts/server.js';
 
 /** 아이디 로그인. 구글 설정 없이 켰을 때의 화면이다. */
@@ -18,7 +19,7 @@ export function Login() {
     const { login_id, password } = form.current.elements;
     try {
       await call('/api/login', { login_id: login_id.value.trim(), password: password.value }, { stay: true });
-      location.href = keep('/profile');
+      go(keep('/profile'));
     } catch (error) { setProblem(told(error, '로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.')); }
   }
   return (

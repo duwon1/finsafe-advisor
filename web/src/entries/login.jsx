@@ -1,4 +1,7 @@
 import { hydrateRoot } from 'react-dom/client';
 import { Login } from '../pages/Login.jsx';
 
-hydrateRoot(document.getElementById('root'), <Login />);
+export function start(root) {
+  const screen = hydrateRoot(root, <Login />);
+  return () => screen.unmount();
+}

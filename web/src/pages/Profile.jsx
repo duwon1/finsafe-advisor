@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Gate, Problem } from '../parts/Gate.jsx';
+import { go } from '../parts/go.js';
 import { ask, call, keep } from '../parts/server.js';
 import { useAttempt } from '../parts/useAttempt.js';
 
@@ -11,7 +12,6 @@ const TYPES = [   // 글은 rules/survey.py의 ABOUT과 같다
   ['공격투자형', '원금을 크게 잃을 수 있어도 매우 높은 수익을 추구'],
 ];
 const day = iso => new Date(iso + 'T00:00').toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
-const go = path => { location.href = path; };
 const changing = () => new URLSearchParams(location.search).has('change');   // 상담 화면의 메뉴에서 왔다
 
 /** 투자성향. 확인한 적이 있으면 그대로인지 묻고(ask), 없거나 바뀌었으면 고르게 한다(pick). */
@@ -23,6 +23,7 @@ export function Profile() {
       setMe(got); setView(got.guide || changing() ? 'pick' : 'ask');
     })();
   }, []);
+  useEffect(() => { if (view) document.querySelector('main:not([hidden]) h1').focus({ preventScroll: true }); }, [view]);   // 화면을 읽어 주는 기기가 새 제목부터 읽게 한다
   const show = next => attempt(() => setView(next));   // 화면을 넘기면 앞의 까닭은 지운다
 
   const same = attempt(async () => {
@@ -43,14 +44,14 @@ export function Profile() {
   return (
     <Gate>
       <main hidden={view !== 'ask'}>
-        <h1>{me?.risk_type && `투자성향은 ${me.risk_type}입니다`}</h1>
+        <h1 tabIndex={-1}>{me?.risk_type && `투자성향은 ${me.risk_type}입니다`}</h1>
         <p className="lead">소득이나 재산, 투자 목적에 변동이 있었나요?</p>
         <dl className="facts"><div><dt>확인한 날</dt><dd>{me?.diagnosed_on && day(me.diagnosed_on)}</dd></div><div><dt>추천받을 수 있는 상품</dt><dd>{me?.grades && `위험등급 ${me.grades} 상품, 예금, 보험`}</dd></div></dl>
         <p className="small">위험등급은 숫자가 작을수록 위험이 높습니다.</p>
         <div className="acts"><button className="solid" onClick={same}>변동 없음</button><button className="line" onClick={show('pick')}>다시 선택</button></div>
       </main>
       <main id="pick" hidden={view !== 'pick'}>
-        <h1>투자성향 선택</h1>
+        <h1 tabIndex={-1}>투자성향 선택</h1>
         <p className="lead">{me?.state === '기한 지남' ? me.guide : '은행이나 증권사에서 받은 진단 결과를 선택하세요.'}</p>
         <a className="line unsure" href={me ? keep('/survey') : '/survey'}>모르면 11개 문항으로 확인하기</a>
         <form onSubmit={start}>

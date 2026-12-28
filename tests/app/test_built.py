@@ -54,6 +54,24 @@ def test_react_is_only_sent_to_the_screens_that_change(name, live):
     assert any(file.startswith("react-") for file in seen) == live
 
 
+@pytest.mark.parametrize("name", ["index", "signin", "login", "profile", "survey", "privacy"])
+def test_the_clock_is_started_by_one_script_on_every_screen_that_shows_it(name):
+    """화면을 옮길 때 시계를 새로 만들지 않으려면, 시계가 있는 화면은 모두 같은 스크립트(entries/move.js)가 켜야 한다. 화면마다 다른 것은 data-start에 적힌 스크립트뿐이다."""
+    page = (ROOT / f"app/static/{name}.html").read_text(encoding="utf-8")
+    assert re.search(r'<div class="stage[^"]*" id="stage"></div>', page)
+    [script] = re.findall(r"<script[^>]*>", page)
+    assert re.fullmatch(r'<script type="module" src="/static/assets/move-[\w-]+\.js">', script)
+    own = re.search(r'<div id="root"(?: data-start="/static/assets/([\w-]+)\.js")?>', page)
+    assert own and (own[1] or "").partition("-")[0] == {"index": "main", "privacy": ""}.get(name, name)
+
+
+def test_screens_change_places_only_through_go():
+    """location.href로 옮기면 문서가 새로 열려 시계가 처음부터 다시 켜진다. 상담 화면은 문서를 새로 연다."""
+    for file in (ROOT / "web/src").rglob("*.js*"):
+        if file.name not in ("go.js", "move.js", "Chat.jsx", "arrive.js"):
+            assert not re.search(r"location\.(href *=|assign|replace)", file.read_text(encoding="utf-8")), file.name
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="Node가 있을 때만 실행")
 def test_the_rules_of_the_screens():
     """web/tests. 상담의 상태, 설문의 차례, 서버 부르기."""

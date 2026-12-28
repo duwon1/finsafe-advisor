@@ -1,4 +1,6 @@
 // 서버 부르기. 화면은 모두 이 파일로만 서버에 말한다.
+import { go } from './go.js';
+
 export const LOST = '연결이 끊겼습니다. 잠시 후 다시 시도해 주세요.';
 const AWAY = { 401: '/login', 403: '/profile' };   // 로그인이 끝났거나, 투자성향을 먼저 확인해야 한다
 
@@ -6,7 +8,7 @@ const AWAY = { 401: '/login', 403: '/profile' };   // 로그인이 끝났거나,
 export async function call(url, body, { stay = false } = {}) {
   const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (r.ok) return r;
-  if (!stay && AWAY[r.status]) { location.href = AWAY[r.status]; return new Promise(() => {}); }
+  if (!stay && AWAY[r.status]) { go(AWAY[r.status]); return new Promise(() => {}); }
   const { detail } = await r.json().catch(() => ({}));
   throw new Error(typeof detail === 'string' ? detail : '');
 }

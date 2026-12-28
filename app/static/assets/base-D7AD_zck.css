@@ -23,8 +23,11 @@ a { color:inherit; }
 /* ---- 기계 ---- */
 .stage { position:fixed; inset:0; z-index:-1; overflow:hidden; background:#000000; }
 .stage canvas { position:absolute; inset:0; width:100%; height:100%; }
-.stage.dim { opacity:.9; } .stage:not(.dim) { transition:opacity .5s ease; } .stage:not(.dim).pass { opacity:.28; }
-@media (max-aspect-ratio:1/1) { .stage:not(.dim) { height:100lvh; bottom:auto; } .stage:not(.dim).away { opacity:0; } }
+.stage { transition:opacity .5s ease; } .stage.dim { opacity:.9; } .stage:not(.dim).pass { opacity:.28; }
+@media (max-aspect-ratio:1/1) { .stage { height:100lvh; bottom:auto; } .stage:not(.dim).away { opacity:0; } }
+
+/* ---- 화면을 옮길 때 앞의 글만 짧게 바뀐다(entries/move.js) ---- */
+#root { transition:opacity .16s ease; } #root.away { opacity:0; } #root:focus, h1:focus { outline:0; }
 
 /* ---- 여러 화면이 함께 쓰는 칸과 단추 자리 ---- */
 .field { display:grid; gap:7px; font-weight:600; font-size:16px; }

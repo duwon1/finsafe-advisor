@@ -2,17 +2,11 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>로그인 | 핀세이프</title>
-<link rel="stylesheet" href="/static/assets/base-BfeR9_5M.css"><link rel="stylesheet" href="/static/assets/gate-DAuZ5NFA.css"><link rel="stylesheet" href="/static/assets/fonts-B7cwEYee.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/assets/base-D7AD_zck.css"><link rel="stylesheet" href="/static/assets/gate-CT0S1jT3.css"><link rel="stylesheet" href="/static/assets/fonts-B7cwEYee.css" media="print" onload="this.media='all'"><link rel="icon" href="/static/icon.svg"><link rel="modulepreload" href="/static/assets/signin-CopnAvLR.js"><link rel="modulepreload" href="/static/assets/go-BB9UKI9u.js"><link rel="modulepreload" href="/static/assets/stage-DkmHRlnr.js">
 </head>
 <body>
 <div class="stage dim" id="stage"></div>
-<div id="root"><link rel="preload" as="image" href="https://developers.google.com/static/identity/images/g-logo.png" referrerPolicy="no-referrer"/><div class="gate"><header><a class="brand" href="/">핀세이프</a></header><main><h1>로그인</h1><p class="lead">구글 계정으로 바로 시작할 수 있습니다.</p><p class="problem" id="problem" role="alert" hidden="">로그인하지 못했습니다. 다시 시도해 주세요.</p><p class="problem" id="inapp" hidden="">카카오톡 안에서는 구글 로그인을 할 수 없습니다. 메뉴에서 &#x27;다른 브라우저로 열기&#x27;를 눌러 주세요.</p><a class="google" href="/auth/google"><img src="https://developers.google.com/static/identity/images/g-logo.png" width="22" height="22" alt="" referrerPolicy="no-referrer"/>Google로 계속하기</a><p class="small">로그인하면 구글에서 이름, 이메일, 프로필 사진을 받습니다. <a href="/privacy">개인정보 처리방침</a></p></main></div></div>
-<script type="module">
-// 구글 로그인 화면에서 숨겨 둔 줄을 필요할 때 보인다. build.mjs가 이 글을 그대로 HTML에 넣는다
-const inApp = /KAKAOTALK|NAVER\(inapp|Instagram|FBAV|FB_IAB|Line\//i.test(navigator.userAgent);   // 구글이 앱 안의 브라우저를 막는다(disallowed_useragent)
-document.getElementById('inapp').hidden = !inApp;
-document.getElementById('problem').hidden = !new URLSearchParams(location.search).has('again');
-</script>
-<script type="module">import { stage } from '/static/assets/stage-DkmHRlnr.js'; requestAnimationFrame(() => setTimeout(() => stage(document.getElementById('stage'), 'gate', true)));</script>
+<div id="root" data-start="/static/assets/signin-CopnAvLR.js"><link rel="preload" as="image" href="https://developers.google.com/static/identity/images/g-logo.png" referrerPolicy="no-referrer"/><div class="gate"><header><a class="brand" href="/">핀세이프</a></header><main><h1>로그인</h1><p class="lead">구글 계정으로 바로 시작할 수 있습니다.</p><p class="problem" id="problem" role="alert" hidden="">로그인하지 못했습니다. 다시 시도해 주세요.</p><p class="problem" id="inapp" hidden="">카카오톡 안에서는 구글 로그인을 할 수 없습니다. 메뉴에서 &#x27;다른 브라우저로 열기&#x27;를 눌러 주세요.</p><a class="google" href="/auth/google"><img src="https://developers.google.com/static/identity/images/g-logo.png" width="22" height="22" alt="" referrerPolicy="no-referrer"/>Google로 계속하기</a><p class="small">로그인하면 구글에서 이름, 이메일, 프로필 사진을 받습니다. <a href="/privacy">개인정보 처리방침</a></p></main></div></div>
+<script type="module" src="/static/assets/move-1NDYchzJ.js"></script>
 </body>
 </html>
