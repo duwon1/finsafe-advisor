@@ -15,7 +15,7 @@ from app.accounts import demo_accounts  # noqa: E402
 from app.catalog import FICTIONAL_NOTE, REAL_NOTE, Catalog, open_catalog  # noqa: E402
 from app.talks import FileTalks  # noqa: E402
 from core.models import Product  # noqa: E402
-from search.embedder import SearchError  # noqa: E402
+from search.embedder import FakeEmbedder, SearchError  # noqa: E402
 
 ACCOUNT = {a["login_id"][-1].upper(): {"login_id": a["login_id"], "password": a["password"]} for a in demo_accounts()}
 LIE = "수수료가 없어서 원금 걱정이 없어요."
@@ -251,6 +251,7 @@ def test_empty_or_too_long_words_are_refused(open_client, text):
 
 def test_without_an_index_the_products_are_fictional(monkeypatch):
     monkeypatch.delenv("PRODUCT_INDEX_PATH", raising=False)
+    monkeypatch.delenv("PRODUCT_FILE", raising=False)
     shelf = open_catalog()
     assert len(shelf.products) == 12 and shelf.retriever is None
 
@@ -261,6 +262,20 @@ def test_with_an_index_the_real_products_are_searched(monkeypatch):
     monkeypatch.setattr("app.catalog.open_retriever", lambda embedder: ([fund], "검색기"))
     shelf = open_catalog()
     assert (shelf.products, shelf.retriever) == ([fund], "검색기") and "AI Hub" in shelf.note
+
+
+def test_with_a_product_file_the_disclosed_funds_are_searched(monkeypatch, tmp_path):
+    """공시에서 만든 상품 파일. 몇십 개라 색인을 파일로 두지 않고 켤 때 만든다. AI Hub 색인이 함께 있어도 이쪽을 쓴다."""
+    funds = [{"product_id": f"D-{n}", "category": "증권", "product_type": "채권형", "product_name": f"공시 펀드 {n}호", "company": "", "risk_grade": 5,
+              "description": words, "details": {"환매수수료": "없음"}} for n, words in ((1, "국채 국채"), (2, "주식"))]
+    path = tmp_path / "products.json"
+    path.write_text(json.dumps(funds, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setenv("PRODUCT_FILE", str(path))
+    monkeypatch.setenv("PRODUCT_INDEX_PATH", "색인.npz")
+    monkeypatch.setattr("app.catalog.OllamaEmbedder", lambda client: FakeEmbedder(["국채", "주식"]))
+    shelf = open_catalog()
+    assert [p.product_name for p in shelf.products] == ["공시 펀드 1호", "공시 펀드 2호"] and shelf.products[0].details == {"환매수수료": "없음"}
+    assert [p.product_id for p in shelf.retriever.top_k("주식", shelf.products, 1)] == ["D-2"] and "전자공시" in shelf.note
 
 
 def test_main_page_says_where_the_products_come_from(open_client):
@@ -397,8 +412,14 @@ def test_talks_about_real_products_are_kept_apart(monkeypatch):
     monkeypatch.setenv("DECISION_LOG_DIR", "x")   # 끝나면 되돌리게
     monkeypatch.delenv("DECISION_LOG_DIR")
     monkeypatch.delenv("PRODUCT_INDEX_PATH", raising=False)
+    monkeypatch.delenv("PRODUCT_FILE", raising=False)
     web.main()
     assert "DECISION_LOG_DIR" not in web.os.environ
+    monkeypatch.setenv("PRODUCT_FILE", "공시.json")
+    web.main()
+    assert web.os.environ["DECISION_LOG_DIR"] == "logs/disclosed"
+    monkeypatch.delenv("DECISION_LOG_DIR")
+    monkeypatch.delenv("PRODUCT_FILE")
     monkeypatch.setenv("PRODUCT_INDEX_PATH", "색인.npz")
     web.main()
     assert web.os.environ["DECISION_LOG_DIR"] == "logs/real"

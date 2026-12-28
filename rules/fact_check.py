@@ -187,8 +187,8 @@ def check_claim(text: str, quotes: list[str], product: Product, allowed_numbers:
     sources = [shown for quote in quotes if (shown := quote_to_show(quote, product.description))]
     if need_quote and not sources:
         return ClaimCheck(problem=check_quote(quotes[0], product.description) if quotes else "인용이 상품 정보에 없음")
-    # 위험등급과 보수는 설명 글에 없어도 상품 정보의 칸에 있다
-    fields = {number for value in (product.risk_grade, product.total_fee_pct) if value is not None
+    # 위험등급과 보수, 그 밖의 칸은 설명 글에 없어도 상품 정보에 있다
+    fields = {number for value in (product.risk_grade, product.total_fee_pct, *product.details.values()) if value is not None
               for number in extract_numbers(str(value))}
     quoted = {number for source in sources for number in extract_numbers(source)}   # 줄이 바뀌며 갈라진 숫자를 AI가 이어서 베낀 것
     problem = check_numbers(text, product, allowed_numbers | fields | quoted, product_ids) or ("한자 섞임" if has_hanja(text, product) else None)

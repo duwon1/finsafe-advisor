@@ -39,10 +39,10 @@ ANSWER_SYSTEM_PROMPT = (
     "당신은 금융상품 상담원입니다. 추천받은 상품에 대해 고객이 묻습니다. 앞에서 나눈 대화를 이어서 답하세요.\n"
     + NEVER_INVENT.format(given="상품 정보와 낱말 풀이") +
     "먼저 where에 답이 어디에 있는지 고르세요.\n"
-    "- 상품 정보: 물은 것의 답이 상품 정보에 있다. 수수료를 물으면 총보수와 환매수수료가 답이다.\n"
+    "- 상품 정보: 물은 것의 답이 상품 정보에 있다. 수수료를 물으면 적혀 있는 총보수와 환매수수료가 답이다. 앞에서 이미 답한 것을 다시 물어도 상품 정보에서 찾아 답한다.\n"
     "- 낱말 풀이: 낱말의 뜻을 물었고, 그 낱말이 낱말 풀이에 있다.\n"
     "- 추천한 까닭: 왜 이 상품을 추천했는지, 왜 자기에게 맞는지 묻는다.\n"
-    "- 없음: 수수료나 가입 방법처럼 상품에 대한 사실을 물었는데 상품 정보에 없다.\n"
+    "- 없음: 담당자나 가입 방법처럼 상품에 대한 사실을 물었는데 상품 정보에 없다.\n"
     "- 답할 수 없음: 앞으로 오를지 내릴지, 어느 것을 사야 하는지, 금융의 원리나 시장 이야기처럼 상품 정보로 답할 것이 아니다.\n"
     "- 어느 상품인지 모름: 대화를 다시 읽어도 어느 상품을 묻는지 정말로 알 수 없다. 추천한 상품 모두에 대해 답할 수 있으면 고르지 마세요.\n"
     "where가 상품 정보나 낱말 풀이면 sentences에 답을 쓰고, 나머지면 sentences를 빈 목록으로 두세요.\n"
@@ -57,6 +57,13 @@ ANSWER_SYSTEM_PROMPT = (
 
 # 상품을 가리키는 번호("1번은", "2번보다", "1번 상품"). 상품 정보의 숫자가 아니다. "한 달에 2번"처럼 횟수를 말한 것은 숫자로 센다
 _NAMED = re.compile(r"(?<!\d)(\d{1,2})번(?=은|이(?!나|상)|과|와|도|의|을|보다| 상품)")
+_ALONE = re.compile(r"(?<!\d)1번(?: 상품|(?=은|이(?!나|상)|과|와|도|의|을|보다|에|만|으로))")
+
+
+def without_number(text: str) -> str:
+    """상품 하나만 두고 답한 말에서 "1번"을 "이 상품"으로. 고객이 보는 1번은 추천한 상품이라 헷갈린다."""
+    return _ALONE.sub("이 상품", text)
+
 
 Where = Literal["상품 정보", "낱말 풀이", "추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"]
 
@@ -121,16 +128,29 @@ def _grades(said: _Pair, products: list[Product]) -> set[str] | None:
     return {str(products[n - 1].risk_grade) for n in named if products[n - 1].risk_grade is not None}
 
 
+JOINED = " / "   # 근거가 여러 구절일 때 원문 사이에 넣는 표시
+_JOINTS = (r"\n", r"\.{3}|…", r"(?<=[.?!])\s+", r"(?<=,)\s+")   # AI가 구절을 이어 붙이는 자리. 큰 것부터
+
+
+def _grounds(quote: str, product: Product, joints: tuple[str, ...] = _JOINTS) -> list[str]:
+    """근거의 원문. AI가 떨어진 구절을 이어 붙였으면 조각마다 찾는다. 하나라도 원문에 없으면 지어낸 것이 섞인 것이라 모두 버린다."""
+    whole = source_of(quote.strip().removeprefix("설명:"), product)
+    if whole or not joints:
+        return [whole] if whole else []
+    parts = [_grounds(part, product, joints[1:]) for part in re.split(joints[0], quote) if part.strip()]
+    return [text for part in parts for text in part] if all(parts) else []
+
+
 def _from_product(said: _Pair, product: Product, products: list[Product]) -> Source | None:
-    text, grades = source_of(said.quote, product), _grades(said, products)
-    if text is None or grades is None or check_claim(_NAMED.sub("", said.text), [said.quote], product, grades, need_quote=False).problem:
+    texts, grades = list(dict.fromkeys(_grounds(said.quote, product))), _grades(said, products)
+    if not texts or grades is None or check_claim(_NAMED.sub("", said.text), texts, product, grades, need_quote=False).problem:
         return None
-    return Source(label="상품 설명" if quote_to_show(said.quote, product.description) else "상품 정보", text=text)
+    return Source(label="상품 설명" if quote_to_show(said.quote, product.description) else "상품 정보", text=JOINED.join(texts))
 
 
 def _from_order(said: _Pair, order: str, products: list[Product]) -> Source | None:
     """어느 상품이 더 위험한지는 코드가 등급을 견줘 만든 말이라 그대로 근거가 된다."""
-    same, grades = "".join(said.quote.split()).rstrip(".") == "".join(order.split()).rstrip("."), _grades(said, products)
+    same, grades = "".join(said.quote.removeprefix("[위험등급 비교]").split()).rstrip(".") == "".join(order.split()).rstrip("."), _grades(said, products)
     if not order or not same or grades is None or hanja_in(said.text) or not set(extract_numbers(_NAMED.sub("", said.text))) <= grades:
         return None
     return Source(label="위험등급 비교", text=order)
@@ -145,7 +165,11 @@ def _from_terms(said: _Pair, terms: list[Term]) -> Source | None:
 
 
 def compare(products: list[Product], llm: LLM) -> Compared:
-    """상품마다 무엇에 투자하고 언제 손해를 볼 수 있는지. 어느 쪽이 더 위험한지는 코드가 말한다(app/cards.py)."""
+    """상품마다 무엇에 투자하고 언제 손해를 볼 수 있는지. 어느 쪽이 더 위험한지는 코드가 말한다(app/cards.py).
+
+    설명 글로만 소개한다. 다른 칸까지 읽히면 상품마다 손해 이야기가 "최대 100%"로 같아진다.
+    """
+    products = [p.model_copy(update={"details": {}}) for p in products]
     lines: dict[str, list[Line]] = {p.product_id: [] for p in products}
     schema = create_model("Comparison", products=(list[_Introduced], Field(min_length=len(products), max_length=len(products))))
     try:

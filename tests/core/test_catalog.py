@@ -26,6 +26,17 @@ def test_loads_securities_and_skips_insurance(tmp_path):
     assert p.product_id.startswith("S-") and len(p.product_id) == 12
 
 
+def test_every_other_field_is_kept_as_written(tmp_path):
+    """답하는 모델이 상품 자료를 전부 읽게 한다. 빈 칸은 담지 않는다."""
+    write(tmp_path, "a", "증권_01_칸이 많은 펀드", {**SEC, "maturity_type": "3년", "liquidity_conditions": "중도해지 가능", "payment_type": "일시납",
+                                            "loss_rate": "최대 100%", "tax_type": "무", "income_rate": "-3.2% (기준 6개월)"})
+    write(tmp_path, "b", "증권_01_빈 칸이 있는 펀드", {**SEC, "maturity_type": " "})
+    full, empty = sorted(load_aihub_securities(tmp_path), key=lambda p: -len(p.details))
+    assert full.details == {"만기": "3년", "중도해지": "중도해지 가능", "돈 넣는 방식": "일시납 (일시납은 처음에 한 번에 넣기, 추가납입은 나중에 더 넣기)",
+                            "최대 손실률": "최대 100%", "세금 혜택 유무": "무", "지난 수익률": "-3.2% (기준 6개월)"}
+    assert empty.details == {}
+
+
 def test_same_name_in_two_files_gets_two_ids_in_stable_order(tmp_path):
     write(tmp_path, "a", "증권_01_같은 이름(A)", SEC)
     write(tmp_path, "b", "증권_01_같은 이름(C)", SEC)

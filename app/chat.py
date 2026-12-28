@@ -13,8 +13,9 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from agents.caution import Cautions, find_cautions
-from agents.explain import Source, answer, compare
+from agents.explain import JOINED, Answer, Source, answer, compare, without_number
 from agents.extractor import extract_conditions
+from agents.find_product import find_product
 from agents.flow import consult, model_name
 from agents.llm import LLM, LLMOutputError
 from agents.needs import missing_needs, wants_insurance
@@ -22,9 +23,11 @@ from agents.turn import Turn, read_turn
 from agents.understanding import read_choice
 from app.cards import Card, Summary, fit_points, grade_words, kind_line, risk_order
 from app.quiz import UNSURE, Quiz, make_quiz, once_more
+from core.catalog import PAST_RETURN
 from core.decision_log import STEP_CAUTION, DecisionLog, LogEntry
 from core.fixtures import load_terms
 from core.models import Conditions, ConsultResult, Customer, Product, RiskType
+from rules.fact_check import extract_numbers
 from rules.suitability import LOWEST_RISK_GRADE, is_suitable
 from search.index import Retriever
 
@@ -56,10 +59,20 @@ GUIDE = "금융상품에 대한 질문에만 답변할 수 있습니다. 찾는 
 TRY_AGAIN = "질문을 이해하지 못했습니다. 조금 다르게 말씀해 주세요."
 NOTHING_SHOWN = "아직 추천한 상품이 없습니다. 찾으시는 상품을 먼저 알려 주세요."
 WHICH_PRODUCT = "추천한 상품 가운데 몇 번 상품인지 알려 주세요."
+WHICH_NAME = "어느 상품인지 이름을 조금 더 알려 주세요."
+NO_SUCH_NAME = "말씀하신 이름의 상품은 찾지 못했습니다. 상품 이름을 조금 더 자세히 알려 주세요."
+NOT_RECOMMENDED = "'{name}' 상품은 추천한 상품이 아닙니다. 자료에 있는 내용만 안내합니다."
+TOO_RISKY = "'{name}' 상품은 고객님 투자성향({risk})보다 위험해서 추천할 수 없는 상품입니다. 궁금하신 내용만 안내합니다."
+STILL_RISKY = "'{name}' 상품은 고객님 투자성향보다 위험해서 추천할 수 없습니다."
+ABOUT_OTHER = "'{name}' 상품에 대한 답변입니다."   # 어느 상품의 자료를 읽었는지 늘 말한다. 이름을 잘못 들었으면 고객이 알아챈다
+NO_GRADE = "'{name}' 상품은 위험등급 정보가 없어서 추천할 수 없는 상품입니다. 궁금하신 내용만 안내합니다."
+ABOUT_CHOSEN = "'{name}' 상품에 대한 질문입니다."   # 이해 확인 중에 다른 상품을 물으면 "이 상품"이 둘이 된다
+ONLY_SHOWN = "추천한 상품 가운데서만 선택할 수 있습니다. 몇 번으로 하실지 알려 주세요."
 NO_THANKS = "알겠습니다. 조건을 바꿔 말씀해 주시면 다시 찾아보겠습니다."
 NOT_WRITTEN = "상품 설명에 없는 내용입니다. 금융회사에 확인할 목록에 추가하겠습니다."
 CANNOT_ANSWER = "답변하기 어려운 질문입니다. 상품 설명에 있는 내용만 안내할 수 있습니다."
 NOT_CHECKED = "지금은 확인하지 못했습니다. 다시 질문해 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
+NOT_PROMISED = "지난 수익률이며, 앞으로의 수익을 뜻하지 않습니다."   # 금융소비자보호법 제22조 제3항이 판매업자의 광고에 요구하는 내용
 WHY_THESE = "조건에 맞는 상품 가운데 AI가 선정했습니다. 더 자세한 이유는 안내하기 어렵습니다."
 BEFORE_CHOOSING = "선택하기 전에 한 가지만 확인하겠습니다."
 ONCE_MORE = "상품 설명을 확인하고 다시 답해 주세요."
@@ -85,6 +98,7 @@ class TalkState(BaseModel):
     wishes: list[str] = []
     asked: list[str] = []
     shown: list[Card] = []
+    other: str | None = None                 # 이름으로 묻고 있는, 추천하지 않은 상품
     offered: list[Card] = []
     cautions: dict[str, Cautions] = {}
     quiz: Quiz | None = None
@@ -119,6 +133,7 @@ class Chat:
         self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
         self.asked: list[str] = []         # 이미 물은 칸
         self.shown: list[Card] = []        # 고객에게 보여 준 추천
+        self.other: str | None = None      # 추천하지 않았는데 고객이 이름으로 묻고 있는 상품의 ID
         self.cautions: dict[str, Cautions] = {}   # 상품마다 찾아 둔 주의할 점. 상품 설명만 보고 정해져 다시 찾지 않는다
         self.quiz: Quiz | None = None      # 답을 기다리는 이해 확인 질문
         self.to_ask: list[str] = []        # 상품 정보에 없어서 금융회사에 물어볼 것
@@ -211,7 +226,7 @@ class Chat:
             return self._recommend(text, Conditions(), on_step)
         if self.quiz and text in self.quiz.options:   # 버튼을 눌렀다
             return self._mark(text, on_step)
-        turn = read_turn(text, last, [card.name for card in self.shown], self.llm)
+        turn = read_turn(text, last, [card.name for card in self.shown], self.llm, other=self._other_name())
         if self.quiz:
             asked = [card.product_id for card in self.shown].index(self.quiz.product_id) + 1
             other = turn.kind == "고름" and turn.product_number not in (None, asked)   # "2번으로 할게요"의 번호를 보기로 읽지 않게 먼저 본다
@@ -220,7 +235,7 @@ class Chat:
                 return self._mark(self.quiz.options[choice], on_step)
             # 보기를 고른 말이 아니다. 틀린 것으로 세지 않고 그 말을 들어준다
             if turn.kind == "상품 질문":
-                return [*self._answer(text, on_step, turn.product_number), *self._ask_again()]
+                return [*self._about(text, turn, on_step), *self._ask_again(name_it=self.other is not None)]
             if turn.kind in ("그 밖", "좋아요", "그냥 추천") or turn.kind == "고름" and not other:
                 return self._ask_again()
             self.quiz = None
@@ -233,17 +248,32 @@ class Chat:
             return self._reply(NO_THANKS)
         if turn.kind == "그 밖" or turn.kind == "좋아요":
             return self._reply(GUIDE)
-        if turn.kind in ("상품 질문", "고름"):
+        if turn.kind == "상품 질문":
+            return self._about(text, turn, on_step)
+        if turn.kind == "고름":
             if not self.shown:
                 return self._reply(NOTHING_SHOWN)
-            if turn.kind == "상품 질문":
-                return self._answer(text, on_step, turn.product_number)
-            number = self._number(turn)
-            return self._reply(WHICH_PRODUCT) if number is None else self._choose(self.shown[number - 1], on_step)
+            return self._pick(text, turn, on_step)
         return self._wish(text, turn.kind == "그냥 추천" and bool(self.asked), on_step)   # 묻기도 전에 "하나 추천해 줘"라고 한 것은 그냥 추천이 아니다
 
-    def _number(self, turn: Turn) -> int | None:
-        return turn.product_number or (1 if len(self.shown) == 1 else None)
+    def _pick(self, text: str, turn: Turn, on_step) -> list[Message]:
+        """추천한 상품만 고를 수 있다. 이름을 말했으면 번호보다 이름을 먼저 본다."""
+        number = turn.product_number
+        if turn.product_name:
+            found = self._find(turn.product_name)
+            if found is None:
+                return self._reply(TRY_AGAIN)
+            if found:
+                number = self._shown_number(found[0]) if len(found) == 1 else None
+                if number is None:
+                    return self._reply(ONLY_SHOWN)
+            elif number is None:   # "예금으로 할래요"처럼 종류를 말한 것이면 원하는 것이다
+                return self._wish(text, False, on_step)
+        elif number is None and self.other:   # "그걸로 할게요"의 그것이 방금 물은 다른 상품일 수 있다
+            return self._reply(ONLY_SHOWN)
+        if number is None and len(self.shown) == 1:
+            number = 1
+        return self._reply(WHICH_PRODUCT) if number is None else self._choose(self.shown[number - 1], on_step)
 
     def _new_wish(self, text: str) -> bool:
         try:
@@ -282,7 +312,7 @@ class Chat:
             del self.wishes[-1:]
             return self._reply(result.message)
         self.result, self.log = result.model_copy(update={"log": {}}), log   # 같은 기록을 두 번 저장하지 않는다
-        self.shown, self.offered, self.to_ask, self.summary, self.phase = [], [], [], None, "대화"
+        self.shown, self.other, self.offered, self.to_ask, self.summary, self.phase = [], None, [], [], None, "대화"
         if result.status != "추천":
             return self._reply(result.message)
         cards = [self._card(product_id) for product_id in result.picked]
@@ -315,7 +345,7 @@ class Chat:
                 "lines": {pid: [line.model_dump() for line in lines] for pid, lines in compared.lines.items()}, **model_name(self.explain_llm)})
         for card, product in zip(cards, products):
             card.lines = compared.lines[card.product_id] or [kind_line(product)]
-        self.shown, self.offered, self.phase = cards, [], "대화"
+        self.shown, self.other, self.offered, self.phase = cards, None, [], "대화"
         words = [self._refused_kind() + FOUND[len(cards)], risk_order(products), ASK_WHICH.get(len(cards), "어느 상품이 더 궁금하신가요?")]
         return self._reply(" ".join(word for word in words if word), cards=cards)
 
@@ -329,41 +359,115 @@ class Chat:
 
     # ---- 물음에 답하기 ----
 
+    def _find(self, name: str) -> list[Product] | None:
+        """이름으로 말한 상품. 없으면 빈 목록, 모델의 답을 못 읽었으면 None. 같은 펀드라면 추천한 상품이 먼저다."""
+        shown = {card.product_id for card in self.shown}
+        try:
+            return find_product(name, sorted(self.products, key=lambda p: p.product_id not in shown), self.llm)
+        except LLMOutputError:
+            return None
+
+    def _shown_number(self, product: Product) -> int | None:
+        return next((n for n, card in enumerate(self.shown, 1) if card.product_id == product.product_id), None)
+
+    def _other_name(self) -> str | None:
+        """이름으로 묻고 있는 상품. 상품 목록을 바꿔 켜면 저장된 상담의 상품이 없을 수 있다."""
+        product = next((p for p in self.products if p.product_id == self.other), None)
+        if product is None:
+            self.other = None
+        return product.product_name if product else None
+
+    def _with_question(self, text: str) -> str:
+        """어느 상품인지 되물은 뒤에 이름만 말했으면, 처음에 물은 말을 앞에 잇는다."""
+        if len(self.messages) > 2 and self.messages[-2].text.startswith((WHICH_NAME, NO_SUCH_NAME)):
+            return f"{self.messages[-3].text} {text}"
+        return text
+
+    def _about(self, text: str, turn: Turn, on_step) -> list[Message]:
+        """고객이 물은 상품을 정하고, 그 상품의 자료를 읽고 답한다."""
+        number = turn.product_number
+        if turn.product_name:
+            found = self._find(turn.product_name)
+            if found is None:
+                return self._reply(NOT_CHECKED)
+            if len(found) != 1:
+                return self._reply(" ".join([WHICH_NAME, ", ".join(f"'{p.product_name}'" for p in found)]) if found else NO_SUCH_NAME)
+            number, text = self._shown_number(found[0]), self._with_question(text)
+            if number is None:
+                return self._answer_other(text, found[0], on_step)
+        self.other = None
+        return self._answer(text, on_step, number) if self.shown else self._reply(NOTHING_SHOWN)
+
+    def _answer_other(self, text: str, product: Product, on_step) -> list[Message]:
+        """추천하지 않은 상품. 그 상품의 자료만 읽고 답하며, 추천이 아니라는 것을 먼저 말한다."""
+        first = self.other != product.product_id
+        self.other = product.product_id
+        risky = not is_suitable(self.customer.risk_type, product) and product.risk_grade is not None
+        words = TOO_RISKY if risky else NOT_RECOMMENDED if is_suitable(self.customer.risk_type, product) else NO_GRADE
+        words = words if first else STILL_RISKY if risky else ABOUT_OTHER
+        opening = words.format(name=product.product_name, risk=self.customer.risk_type) + " "
+        known = " 고객의 투자성향보다 위험해서 추천할 수 없다." if risky else ""
+        got = answer(f"{text}\n(고객이 묻는 상품은 1번 상품이다. 추천한 상품이 아니다.{known} 고객에게 맞는지, 사도 되는지 물으면 \"답할 수 없음\"을 고른다)",
+                     [product], "", [], TERMS, self.explain_llm)
+        self._note_answer(text, got, on_step, product_id=product.product_id)
+        if got.where == "없음":
+            return self._not_written(f"{text} ({product.product_name})", opening)
+        if not got.lines:
+            return self._reply(opening + (CANNOT_ANSWER if got.where in ("답할 수 없음", "추천한 까닭") else NOT_CHECKED))
+        return self._reply(opening + without_number(self._words(got)), sources=self._sources(got))
+
+    def _not_written(self, asked: str, opening: str = "") -> list[Message]:
+        """자료에 없는 물음은 금융회사에 물어볼 목록에 적는다. 이미 준 요약에는 없으므로, 더한 것을 다시 준다."""
+        self.to_ask = list(dict.fromkeys([*self.to_ask, asked]))
+        if self.summary is None or self.quiz:
+            return self._reply(opening + NOT_WRITTEN)
+        self.summary = self.summary.model_copy(update={"to_ask": self.to_ask})
+        return self._reply(opening + NOT_WRITTEN, summary=self.summary)
+
+    def _note_answer(self, text: str, got: Answer, on_step, **more) -> None:
+        if self.log is None:   # 아직 추천한 적이 없다. 판단 기록은 추천부터 적는다
+            return
+        with self._telling(on_step):
+            self.log.add(STEP_ANSWER, got.where, detail={"question": text, "dropped": got.dropped, "lines": [line.model_dump() for line in got.lines],
+                                                         **more, **model_name(self.explain_llm)})
+
+    def _words(self, got: Answer) -> str:
+        past = any(part.startswith(PAST_RETURN) and extract_numbers(part) for line in got.lines for part in line.source.text.split(JOINED))
+        return " ".join([*(line.text for line in got.lines), *([NOT_PROMISED] if past else [])])
+
+    def _sources(self, got: Answer) -> list[Source]:
+        """같은 근거는 한 번만 보여 준다."""
+        return list({(line.source.label, line.source.text): line.source for line in got.lines}.values())
+
     def _answer(self, text: str, on_step, number: int | None = None) -> list[Message]:
-        """number는 고객이 말한 상품의 번호다."""
+        """추천한 상품에 대한 물음. number는 고객이 말한 상품의 번호다. 견주는 물음에도 답하도록 추천한 상품을 모두 읽는다."""
         products = [self._product(card.product_id) for card in self.shown]
         talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in self.messages[:-1]]
         got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
-        with self._telling(on_step):
-            self.log.add(STEP_ANSWER, got.where, detail={"question": text, "dropped": got.dropped, "lines": [line.model_dump() for line in got.lines],
-                                                         **model_name(self.explain_llm)})
+        self._note_answer(text, got, on_step)
         if got.where == "없음":
             about = f" ({self.shown[number - 1].name})" if number and len(self.shown) > 1 else ""   # 요약에는 번호가 없다
-            self.to_ask = list(dict.fromkeys([*self.to_ask, text + about]))
-            if self.summary is None or self.quiz:
-                return self._reply(NOT_WRITTEN)
-            self.summary = self.summary.model_copy(update={"to_ask": self.to_ask})   # 이미 준 요약에는 없으므로, 더한 것을 다시 준다
-            return self._reply(NOT_WRITTEN, summary=self.summary)
+            return self._not_written(text + about)
         if got.where == "추천한 까닭":
             fits = [f"{n}번: {'. '.join(card.fits)}." for n, card in enumerate(self.shown, 1) if card.fits]
             return self._reply(" ".join([*fits, WHY_THESE]))
         fixed = {"답할 수 없음": CANNOT_ANSWER, "어느 상품인지 모름": WHICH_PRODUCT}.get(got.where) or (None if got.lines else NOT_CHECKED)
         if fixed:
             return self._reply(fixed)
-        sources = {(line.source.label, line.source.text): line.source for line in got.lines}   # 같은 근거는 한 번만 보여 준다
-        return self._reply(" ".join(line.text for line in got.lines), sources=list(sources.values()))
+        return self._reply(self._words(got), sources=self._sources(got))
 
     # ---- 이해를 확인하고 정리하기 ----
 
     def _choose(self, card: Card, on_step=None) -> list[Message]:
-        product, self.quiz = self._product(card.product_id), None   # 다른 상품을 두고 묻던 것은 그만둔다
+        product, self.quiz, self.other = self._product(card.product_id), None, None   # 다른 상품을 두고 묻던 것은 그만둔다
         if product.principal_protected:
             return self._finish(card, on_step)
         self.quiz = make_quiz(product, self.cautions[card.product_id].loss, self.explain_llm)
         return self._reply(f"{BEFORE_CHOOSING} {self.quiz.question}", options=self.quiz.options)
 
-    def _ask_again(self) -> list[Message]:
-        return self._reply(f"{PICK_ONE} {self.quiz.question}", options=self.quiz.options)
+    def _ask_again(self, name_it: bool = False) -> list[Message]:
+        whose = ABOUT_CHOSEN.format(name=self._product(self.quiz.product_id).product_name) + " " if name_it else ""
+        return self._reply(f"{whose}{PICK_ONE} {self.quiz.question}", options=self.quiz.options)
 
     def _mark(self, choice: str, on_step) -> list[Message]:
         quiz, right = self.quiz, choice == self.quiz.answer

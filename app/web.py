@@ -63,7 +63,9 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
 def main() -> None:
     import uvicorn
     load_env()
-    if os.environ.get("PRODUCT_INDEX_PATH"):   # 가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오지 않게 따로 둔다
+    if os.environ.get("PRODUCT_FILE"):   # 상품 목록마다 지난 상담을 따로 둔다. 다른 목록의 상품이 섞여 나오지 않는다
+        os.environ.setdefault("DECISION_LOG_DIR", "logs/disclosed")
+    elif os.environ.get("PRODUCT_INDEX_PATH"):   # 가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오지 않게 따로 둔다
         os.environ.setdefault("DECISION_LOG_DIR", "logs/real")
     uvicorn.run(create_app(), host="127.0.0.1", port=int(os.environ.get("UI_PORT", "7860")), log_level="warning")
 

@@ -52,3 +52,9 @@ def test_only_numbers_that_do_not_exist_is_an_unreadable_answer(customer_by_id, 
 
 def test_nothing_picked_is_an_answer_too(customer_by_id, product_by_id):
     assert choose({"picks": []}, customer_by_id, product_by_id)[0] == []
+
+
+def test_the_picker_reads_the_same_words_with_or_without_the_other_fields(products):
+    """고르는 모델은 이 글로 학습했다. 칸이 늘어도 글이 같아야 다시 학습하지 않는다."""
+    more = [p.model_copy(update={"details": {"만기": "3년", "지난 수익률": "5.1%"}}) for p in products]
+    assert pick_prompt("추천해 주세요", "안정형", more) == pick_prompt("추천해 주세요", "안정형", products)

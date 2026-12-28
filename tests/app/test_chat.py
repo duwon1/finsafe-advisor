@@ -271,6 +271,29 @@ def test_an_answer_shows_where_it_came_from(make):
     assert [(s.label, s.text) for s in answer.sources] == [("1번 상품 설명", FEE + ".")]   # 같은 근거는 한 번만
 
 
+def test_past_returns_never_go_out_alone(make):
+    """지난 수익률을 근거로 말하면 앞날을 약속하는 것이 아니라고 코드가 붙인다."""
+    chat = recommended(make, [turn("상품 질문", 1)] * 2, guide=[told((1, "6개월 동안 5.1% 올랐어요.", "지난 수익률: 5.1% (기준 6개월)")), told((1, "환매수수료는 없어요.", FEE))])
+    chat.products = [p.model_copy(update={"details": {"지난 수익률": "5.1% (기준 6개월)"}}) if p.product_id == "F-001" else p for p in chat.products]
+    assert chat.say("1번 수익률은 어땠어요?")[-1].text == "6개월 동안 5.1% 올랐어요. 지난 수익률이며, 앞으로의 수익을 뜻하지 않습니다."
+    assert chat.say("1번 수수료는요?")[-1].text == "환매수수료는 없어요."
+
+
+@pytest.mark.parametrize("returns, noted", [("5.1% (기준 6개월)", True), ("해당사항 없음", False)])
+def test_past_returns_keep_the_note_when_the_ground_is_joined(make, returns, noted):
+    """보수와 지난 수익률을 한 문장으로 말하고 근거를 이어 붙이면, 지난 수익률이 근거의 맨 앞에 오지 않는다. 보수의 숫자를 수익률로 세지도 않는다."""
+    chat = recommended(make, [turn("상품 질문", 1)], guide=[told((1, "총보수와 지난 수익률입니다.", f"{FEE}\n지난 수익률: {returns}"))])
+    chat.products = [p.model_copy(update={"details": {"지난 수익률": returns}}) if p.product_id == "F-001" else p for p in chat.products]
+    answer = chat.say("1번 수수료와 수익률은요?")[-1].text
+    assert answer.startswith("총보수와 지난 수익률입니다.") and (c.NOT_PROMISED in answer) == noted
+
+
+def test_a_fund_without_past_returns_needs_no_such_words(make):
+    chat = recommended(make, [turn("상품 질문", 1)], guide=[told((1, "아직 수익률이 없어요.", "지난 수익률: 해당사항 없음"))])
+    chat.products = [p.model_copy(update={"details": {"지난 수익률": "해당사항 없음"}}) if p.product_id == "F-001" else p for p in chat.products]
+    assert chat.say("1번 수익률은 어땠어요?")[-1].text == "아직 수익률이 없어요."
+
+
 def test_the_whole_talk_goes_to_the_model(make):
     chat = recommended(make, [turn("상품 질문", 1), turn("상품 질문")], guide=[told((1, "환매수수료는 없어요.", FEE)), told((2, "2번도 없어요.", "총보수는 연 0.22%이며 환매수수료는 없다"))])
     chat.say("1번 수수료 있어요?")
@@ -311,6 +334,171 @@ def test_answers_the_code_writes(make, where, words):
     chat = recommended(make, [turn("상품 질문")], guide=[told(where=where)])
     [answer] = chat.say("왜요?")
     assert answer.text == words and answer.sources == [] and chat.to_ask == []
+
+
+# ---- 추천하지 않은 상품을 이름으로 묻기 ----
+
+STOCK = NAMES["F-008"]
+
+
+def named(name, kind="상품 질문"):
+    return {"kind": kind, "product_number": None, "product_name": name}
+
+
+def test_a_product_that_was_not_recommended_is_found_and_read_alone(make):
+    """안정형 고객이 주식형을 물었다. 추천할 수 없다고 먼저 말하고, 그 상품의 자료만 읽고 답한다."""
+    chat = recommended(make, [named(STOCK)], guide=[told((1, "1번은 원금이 보장되지 않아요. 1번 상품은 주식에 투자해요.", "원금 보장 여부: 보장 아님"))])
+    [answer] = chat.say(f"{STOCK}는 원금 보장?")
+    assert answer.text == (f"'{STOCK}' 상품은 고객님 투자성향(안정형)보다 위험해서 추천할 수 없는 상품입니다. 궁금하신 내용만 안내합니다. "
+                           "이 상품은 원금이 보장되지 않아요. 이 상품은 주식에 투자해요.")
+    assert [(s.label, s.text) for s in answer.sources] == [("상품 정보", "원금 보장 여부: 보장 아님")]
+    seen = chat.explain_llm.calls[-1]["user"]
+    assert "고객이 묻는 상품은 1번 상품이다. 추천한 상품이 아니다. 고객의 투자성향보다 위험해서 추천할 수 없다." in seen   # 모르면 잘 맞는다고 말할 수 있다
+    assert STOCK in seen and MMF not in seen and [card.product_id for card in chat.shown] == ["F-001", "F-002"]
+
+
+def test_a_suitable_one_only_says_it_was_not_recommended(make):
+    chat = recommended(make, [named(NAMES["F-003"])] * 2, guide=[told((1, "환매수수료를 내야 해요.", "원금 보장 여부: 보장 아님"))] * 2)
+    chat.customer = chat.customer.model_copy(update={"risk_type": "공격투자형"})
+    first, again = chat.say("그 상품은요?")[-1].text, chat.say("또 물을게요")[-1].text
+    assert first == f"'{NAMES['F-003']}' 상품은 추천한 상품이 아닙니다. 자료에 있는 내용만 안내합니다. 환매수수료를 내야 해요."
+    assert again == f"'{NAMES['F-003']}' 상품에 대한 답변입니다. 환매수수료를 내야 해요."   # 다른 상품으로 잘못 들었으면 고객이 알아챌 수 있다
+
+
+def test_the_other_product_is_remembered_until_the_talk_moves_on(make):
+    chat = recommended(make, [named(STOCK), turn("상품 질문", 1), turn("상품 질문")], guide=[told(where="없음"), told((1, "환매수수료는 없어요.", FEE)), told(where="없음")])
+    assert chat.say(f"{STOCK} 세금은요?")[-1].text.endswith(c.NOT_WRITTEN) and chat.to_ask == [f"{STOCK} 세금은요? ({STOCK})"]
+    assert chat.other == "F-008" and TalkState.model_validate_json(chat.state().model_dump_json()).other == "F-008"
+    chat.say("1번 수수료는요?")
+    assert chat.other is None and f"바로 앞에서 물은 다른 상품: {STOCK}" in chat.llm.calls[-1]["user"]
+    chat.say("세금은요?")
+    assert "바로 앞에서 물은 다른 상품" not in chat.llm.calls[-1]["user"]
+
+
+def test_a_shown_product_said_by_name_is_answered_as_before(make):
+    chat = recommended(make, [named(MMF)], guide=[told((1, "환매수수료는 없어요.", FEE))])
+    assert chat.say(f"{MMF} 수수료 있어요?")[-1].text == "환매수수료는 없어요." and chat.other is None
+    assert BOND in chat.explain_llm.calls[-1]["user"]
+
+
+def test_it_asks_back_when_the_name_is_not_clear(make):
+    chat = recommended(make, [named("가상 펀드"), {"numbers": [1, 2]}, named("한빛 우주"), {"numbers": []}])
+    several, none = chat.say("가상 펀드는요?")[-1].text, chat.say("한빛 우주는요?")[-1].text
+    assert several.startswith("어느 상품인지 이름을 조금 더 알려 주세요. ") and several.count("'") == 4
+    assert none == "말씀하신 이름의 상품은 찾지 못했습니다. 상품 이름을 조금 더 자세히 알려 주세요."
+
+
+def test_a_product_can_be_asked_by_name_before_any_recommendation(make):
+    chat = make([named(STOCK), turn("상품 질문")], guide=[told((1, "원금이 보장되지 않아요.", "원금 보장 여부: 보장 아님"))])
+    assert chat.say(f"{STOCK} 원금 보장돼요?")[-1].text.endswith("원금이 보장되지 않아요.")
+    assert chat.say("다른 건요?")[-1].text == c.NOTHING_SHOWN
+
+
+def test_only_a_recommended_product_can_be_chosen(make):
+    chat = recommended(make, [named(STOCK, "고름")])
+    assert chat.say(f"{STOCK}로 할게요")[-1].text == c.ONLY_SHOWN and chat.quiz is None
+
+
+def test_the_warning_goes_with_every_answer_about_a_risky_product(make):
+    chat = recommended(make, [named(STOCK)] * 2, guide=[told((1, "주식에 투자해요.", "종류: 주식형"))] * 2)
+    chat.say(f"{STOCK}는요?")
+    assert chat.say("저한테 맞아요?")[-1].text == f"'{STOCK}' 상품은 고객님 투자성향보다 위험해서 추천할 수 없습니다. 주식에 투자해요."
+
+
+def test_a_security_without_a_grade_is_not_called_too_risky(make):
+    chat = recommended(make, [named("등급 없는 펀드")], guide=[told((1, "채권형이에요.", "종류: 채권형"))])
+    chat.customer = chat.customer.model_copy(update={"risk_type": "공격투자형"})
+    chat.products.append(Product(product_id="NG", category="증권", product_type="채권형", product_name="등급 없는 펀드", company="", description="국채에 투자한다."))
+    assert chat.say("등급 없는 펀드는요?")[-1].text.startswith("'등급 없는 펀드' 상품은 위험등급 정보가 없어서 추천할 수 없는 상품입니다.")
+
+
+def one_recommended(make, talk, guide=()):
+    """F-001만 추천받은 상태의 대화."""
+    chat = make([turn("원하는 것"), FULL, *talk], [["F-001"]], [NONE], guide)
+    chat.say(WISH)
+    return chat
+
+
+def test_choosing_it_after_another_product_is_not_choosing_the_recommended_one(make):
+    """추천이 하나뿐이어도 "그걸로 할게요"의 그것은 방금 물은 다른 상품일 수 있다."""
+    about = told((1, "주식에 투자해요.", "종류: 주식형"))
+    chat = one_recommended(make, [named(STOCK), turn("고름")], [about])
+    chat.say(f"{STOCK}는요?")
+    assert chat.say("그걸로 할게요")[-1].text == c.ONLY_SHOWN and chat.quiz is None
+    chat = one_recommended(make, [{"kind": "고름", "product_number": 1, "product_name": STOCK}])
+    assert chat.say(f"{STOCK}로 할게요")[-1].text == c.ONLY_SHOWN and chat.quiz is None
+
+
+def test_a_recommended_product_can_be_chosen_by_its_name(make):
+    chat = recommended(make, [named(BOND, "고름")])
+    assert chat.say(f"{BOND}로 할게요")[-1].options and chat.quiz.product_id == "F-002"
+
+
+def test_the_question_before_choosing_says_which_product_it_is_about(make):
+    """이해 확인 중에 다른 상품을 물으면 "이 상품"이 둘이 된다."""
+    chat = recommended(make, [turn("고름", 2), named(STOCK)], guide=[{"choice": "없음"}, told((1, "주식에 투자해요.", "종류: 주식형"))])
+    chat.say("2번으로 할게요")
+    answer, again = chat.say(f"{STOCK}는 어디에 투자해요?")
+    assert "주식에 투자해요." in answer.text and again.text.startswith(f"'{BOND}' 상품에 대한 질문입니다. {c.PICK_ONE}") and again.options
+
+
+def test_the_other_product_is_forgotten_after_choosing_or_showing_again(make):
+    chat = recommended(make, [named(STOCK), turn("고름", 1)], guide=[told((1, "주식에 투자해요.", "종류: 주식형"))])
+    chat.say(f"{STOCK}는요?")
+    chat.say("1번으로 할게요")
+    assert chat.other is None
+    chat.other = "F-008"
+    chat._show(chat.shown, None)
+    assert chat.other is None
+
+
+def test_a_recommended_class_comes_before_its_sister_with_a_shorter_name(make):
+    """판매 방식만 다른 같은 펀드가 목록에 있어도, 줄여 말한 이름은 추천한 상품으로 듣는다."""
+    chat = recommended(make, [named("한빛 단기국공채"), {"numbers": [1]}], guide=[told((2, "2번은 채권에 투자해요.", "종류: 채권형"))])
+    sister = next(p for p in chat.products if p.product_id == "F-002").model_copy(update={"product_id": "SIS", "product_name": f"{BOND} A"})
+    chat.products.insert(0, sister)
+    assert chat.say("한빛 단기국공채는 어디에 투자해요?")[-1].text == "2번은 채권에 투자해요." and chat.other is None
+
+
+def test_the_question_is_kept_while_asking_which_product(make):
+    chat = recommended(make, [named("가상 펀드"), {"numbers": [1, 2]}, named(STOCK)], guide=[told(where="없음")])
+    chat.say("가상 펀드는 중간에 뺄 수 있어요?")
+    chat.say(f"{STOCK}요")
+    assert f"가상 펀드는 중간에 뺄 수 있어요? {STOCK}요" in chat.explain_llm.calls[-1]["user"]
+    assert chat.to_ask == [f"가상 펀드는 중간에 뺄 수 있어요? {STOCK}요 ({STOCK})"]
+
+
+def test_an_unreadable_name_changes_nothing(make):
+    chat = recommended(make, [named("가상 펀드"), "not json", named("가상 펀드", "고름"), "not json"])
+    chat.to_ask, before = ["세금은요?"], [card.product_id for card in chat.shown]
+    assert chat.say("가상 펀드는요?")[-1].text == c.NOT_CHECKED and chat.say("가상 펀드로 할게요")[-1].text == c.TRY_AGAIN
+    assert chat.to_ask == ["세금은요?"] and [card.product_id for card in chat.shown] == before
+
+
+def test_what_is_not_written_about_another_product_goes_into_the_summary(make):
+    chat = recommended(make, [turn("고름", 1), named(STOCK)], guide=[told(where="없음")])
+    chat.say("1번으로 할게요")
+    chat.say(chat.quiz.answer)
+    last = chat.say(f"{STOCK} 세금은요?")[-1]
+    assert last.summary.to_ask == [f"{STOCK} 세금은요? ({STOCK})"]
+
+
+def test_a_saved_talk_goes_on_when_the_other_product_is_gone(make):
+    chat = recommended(make, [turn("상품 질문", 1)], guide=[told((1, "환매수수료는 없어요.", FEE))])
+    chat.other = "없어진 상품"
+    assert chat.say("1번 수수료는요?")[-1].text == "환매수수료는 없어요." and chat.other is None
+
+
+def test_answers_about_another_product_are_logged_with_its_number(make):
+    chat = recommended(make, [named(STOCK)] * 2, guide=[told(where="답할 수 없음"), "not json"])
+    assert chat.say(f"{STOCK} 오를까요?")[-1].text.endswith(c.CANNOT_ANSWER) and chat.say("그래도요?")[-1].text.endswith(c.NOT_CHECKED)
+    assert [e.detail["product_id"] for e in chat.log.entries if e.step == c.STEP_ANSWER] == ["F-008", "F-008"]
+
+
+def test_choosing_a_kind_is_a_wish_not_a_product(make):
+    """"그냥 예금으로 할래요"의 예금은 상품 이름이 아니다."""
+    chat = recommended(make, [named("예금", "고름"), conditions("노후 자금", 36, 30000000)], [["F-002"]], [NONE])
+    assert chat.say("그냥 예금으로 할래요")[-1].cards[0].product_id == "F-002"
 
 
 # ---- 이해 확인과 상담 요약 ----

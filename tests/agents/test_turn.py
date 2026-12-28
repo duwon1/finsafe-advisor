@@ -18,3 +18,10 @@ def test_number_outside_the_list_is_dropped():
 def test_unreadable_answer_is_read_as_a_wish():
     """못 알아들어도 대화는 이어진다. 원하는 것으로 보고 조건을 읽는 쪽이 가장 안전하다."""
     assert read_turn("음", "", [], FakeLLM(["not json"])) == Turn(kind="원하는 것", product_number=None)
+
+
+def test_a_product_asked_by_name_is_carried_over():
+    llm = FakeLLM([{"kind": "상품 질문", "product_number": None, "product_name": " 가상 C "}, {"kind": "상품 질문"}])
+    assert read_turn("가상 C는 만기가 언제예요?", "", ["가상 A"], llm).product_name == "가상 C"
+    assert read_turn("수수료는요?", "", ["가상 A"], llm, other="가상 C").product_name == ""
+    assert "바로 앞에서 물은 다른 상품" not in llm.calls[0]["user"] and "바로 앞에서 물은 다른 상품: 가상 C" in llm.calls[1]["user"]
