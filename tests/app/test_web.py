@@ -358,7 +358,7 @@ def test_every_screen_carries_the_korean_name(open_client, name):
     client = open_client()
     page = client.get(f"/static/{name}.html").text
     assert re.search("<title>[^<]*핀세이프</title>", page) and "FinSafe" not in page
-    logo = re.search('class="brand"[^>]*><img src="([^"]+)"[^>]*alt="핀세이프"', page)   # 이름이 그림이라, 화면을 읽어 주는 프로그램은 alt를 읽는다
+    logo = re.search('class="brand"[^>]*><img src="([^"]+)"[^>]*alt=""[^>]*>핀세이프<', page)   # 로고 옆의 이름은 글자다. 그래서 그림의 이름은 비워 둔다
     assert logo and client.get(logo[1]).headers["content-type"] == "image/svg+xml"
 
 

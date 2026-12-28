@@ -18,7 +18,7 @@ a { color:inherit; }
 .solid, .line { transition:background .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease, transform .12s ease; } .solid:hover:not(:disabled) { background:#ffffff; box-shadow:0 0 0 1px #e3ba7c, 0 10px 40px #e3ba7c33; } .solid:active:not(:disabled), .line:active:not(:disabled) { transform:translateY(1px); }
 .line { display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:0 24px; border-radius:6px; border:1px solid #626871; font-weight:600; text-decoration:none; }
 .line:hover:not(:disabled) { border-color:var(--gold); color:var(--mint); }
-.brand { display:inline-flex; align-items:center; min-height:44px; font-weight:700; font-size:19px; letter-spacing:-.01em; text-decoration:none; }
+.brand { display:inline-flex; align-items:center; gap:7px; min-height:44px; font-weight:700; font-size:19px; letter-spacing:-.01em; text-decoration:none; }
 
 /* ---- 기계 ---- */
 .stage { position:fixed; inset:0; z-index:-1; overflow:hidden; background:#000000; }
