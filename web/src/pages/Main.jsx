@@ -14,7 +14,7 @@ const LIMITS = [
 const Start = () => <a className="solid" href="/login">추천받기</a>;
 const Rows = ({ title, rows }) => <div><h2>{title}</h2><ol className="rows">{rows.map(([name, words]) => <li key={name}><b>{name}</b><span>{words}</span></li>)}</ol></div>;
 
-/** pose: 시계를 보는 자리(clock/poses.js) */
+/** pose: 시계의 밝기(clock/poses.js) */
 const Scene = ({ pose, first, children }) => <section className={first ? 'scene in' : 'scene'} data-pose={pose}><div className="up">{children}</div></section>;
 
 /** 메인 화면. 글이 고정이라 HTML로만 나가고, 움직임은 entries/main.js가 맡는다. */

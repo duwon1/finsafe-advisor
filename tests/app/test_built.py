@@ -10,8 +10,8 @@ import pytest
 
 ROOT = Path(__file__).parents[2]
 STAMP = json.loads((ROOT / "web/stamp.json").read_text(encoding="utf-8"))
-CLOCK = {"clock": "4859943ff30a367e", "loop": "bb31c97b0d1ebf4c", "machine": "7ba86f8cf2c15fad", "poses": "235df010639be5b7", "rings": "ab4c92f1b7ba4306",
-         "shaders": "2286755fdac8de27", "stage": "cf111fb7615eb79a", "way": "a4d305ab940309d4"}
+CLOCK = {"clock": "4859943ff30a367e", "loop": "bb31c97b0d1ebf4c", "machine": "7ba86f8cf2c15fad", "poses": "d67d4f571e7a9799", "rings": "ab4c92f1b7ba4306",
+         "shaders": "2286755fdac8de27", "stage": "0451e15d7c9f909b"}
 
 
 def mark(path: Path) -> str:

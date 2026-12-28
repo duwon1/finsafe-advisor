@@ -42,7 +42,7 @@ async function move(path, back = false) {
     root.replaceWith(body); root = body;
     scrollTo(0, back ? spots.get(here) ?? 0 : 0);
     await begin();
-    if (pose() === 'gate') clock.then(c => c.fly('gate'));   // 메인은 보이는 장면에 맞춰 스스로 옮긴다
+    if (pose() === 'gate') clock.then(c => c.fly('gate'));   // 메인은 보이는 장면에 맞춰 스스로 바꾼다
     requestAnimationFrame(() => root.classList.remove('away'));
     const title = root.querySelector('main:not([hidden]) h1') ?? root;   // 화면을 읽어 주는 기기가 새 화면의 제목부터 읽게 한다
     title.tabIndex = -1; title.focus({ preventScroll: true });

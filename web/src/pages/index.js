@@ -10,7 +10,7 @@ import { Survey } from './Survey.jsx';
 
 /** live: 브라우저에서 React가 이어받는 화면. 나머지는 글이 고정이라 HTML만 나가고, 필요한 만큼의 스크립트만 붙는다.
  *  first: 화면이 맨 먼저 묻는 것. 스크립트를 받는 동안 미리 받아 둔다.
- *  script: 받아서 돌리는 것, inline: HTML 안에 넣는 것(둘 다 entries의 이름). clock: 배경 시계를 보는 자리. 시계가 있는 화면은 entries/move.js가 열고, script의 start를 부른다. */
+ *  script: 받아서 돌리는 것, inline: HTML 안에 넣는 것(둘 다 entries의 이름). clock: 배경 시계의 밝기. 시계가 있는 화면은 entries/move.js가 열고, script의 start를 부른다. */
 export const pages = {
   index: { Page: Main, title: '금융상품 추천 AI', about: '내 투자성향에 맞는 예금, 펀드, 보험을 추천하는 AI, 핀세이프', script: 'main.js', clock: 'hero', styles: ['base', 'main'] },
   signin: { Page: Signin, title: '로그인', script: 'signin.js', clock: 'gate', styles: ['base', 'gate'] },
