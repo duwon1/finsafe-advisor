@@ -36,7 +36,8 @@ def read_turn(text: str, last_message: str, shown: list[str], llm: LLM, other: s
     lines = ["추천해 보여 준 상품:", *(f"{n}. {name}" for n, name in enumerate(shown, 1))] if shown else ["추천해 보여 준 상품: 없음 (이름을 말한 상품에 대해 물으면 상품 질문이다)"]
     if other:
         lines.append(f"바로 앞에서 물은 다른 상품: {other}\n"
-                     "(번호나 \"둘 다\"처럼 추천해 보여 준 상품을 가리키는 말 없이 상품을 물으면 이 상품을 이어서 묻는 것이다. 그때는 product_name에 이 이름을 쓴다)")
+                     "(번호나 \"둘 다\"처럼 추천해 보여 준 상품을 가리키는 말 없이 상품을 물으면 이 상품을 이어서 묻는 것이다. 그때는 product_name에 이 이름을 쓴다. "
+                     "고객이 또 다른 상품의 이름을 새로 말했으면 새로 말한 이름을 쓴다)")
     prompt = "\n".join([*lines, f"바로 앞에 한 말: {last_message or '없음'}", f"고객이 방금 한 말: {text}"])
     try:
         turn = llm.chat_json(TURN_SYSTEM_PROMPT, prompt, Turn)

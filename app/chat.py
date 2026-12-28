@@ -63,7 +63,8 @@ WHICH_NAME = "어느 상품인지 이름을 조금 더 알려 주세요."
 NO_SUCH_NAME = "말씀하신 이름의 상품은 찾지 못했어요. 상품 이름을 조금 더 자세히 알려 주세요."
 NOT_RECOMMENDED = "'{name}' 상품은 추천해 드린 상품은 아니에요. 자료에 있는 내용만 알려 드릴게요."
 TOO_RISKY = "'{name}' 상품은 고객님 투자성향({risk})보다 위험해서 추천할 수 없는 상품이에요. 궁금하신 내용만 알려 드릴게요."
-STILL_RISKY = "고객님 투자성향보다 위험해서 추천할 수 없는 상품이에요."
+STILL_RISKY = "'{name}' 상품은 고객님 투자성향보다 위험해서 추천할 수 없어요."
+ABOUT_OTHER = "'{name}' 상품에 대한 답이에요."   # 어느 상품의 자료를 읽었는지 늘 말한다. 이름을 잘못 들었으면 고객이 알아챈다
 NO_GRADE = "'{name}' 상품은 위험등급 정보가 없어서 추천할 수 없는 상품이에요. 궁금하신 내용만 알려 드릴게요."
 ABOUT_CHOSEN = "'{name}' 상품에 대한 질문이에요."   # 이해 확인 중에 다른 상품을 물으면 "이 상품"이 둘이 된다
 ONLY_SHOWN = "추천한 상품 중에서만 고를 수 있어요. 몇 번으로 하실지 알려 주세요."
@@ -403,7 +404,8 @@ class Chat:
         self.other = product.product_id
         risky = not is_suitable(self.customer.risk_type, product) and product.risk_grade is not None
         words = TOO_RISKY if risky else NOT_RECOMMENDED if is_suitable(self.customer.risk_type, product) else NO_GRADE
-        opening = words.format(name=product.product_name, risk=self.customer.risk_type) + " " if first else STILL_RISKY + " " if risky else ""
+        words = words if first else STILL_RISKY if risky else ABOUT_OTHER
+        opening = words.format(name=product.product_name, risk=self.customer.risk_type) + " "
         known = " 고객의 투자성향보다 위험해서 추천할 수 없다." if risky else ""
         got = answer(f"{text}\n(고객이 묻는 상품은 1번 상품이다. 추천한 상품이 아니다.{known} 고객에게 맞는지, 사도 되는지 물으면 \"답할 수 없음\"을 고른다)",
                      [product], "", [], TERMS, self.explain_llm)

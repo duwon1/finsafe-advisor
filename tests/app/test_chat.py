@@ -353,7 +353,7 @@ def test_a_suitable_one_only_says_it_was_not_recommended(make):
     chat.customer = chat.customer.model_copy(update={"risk_type": "공격투자형"})
     first, again = chat.say("그 상품은요?")[-1].text, chat.say("또 물을게요")[-1].text
     assert first == f"'{NAMES['F-003']}' 상품은 추천해 드린 상품은 아니에요. 자료에 있는 내용만 알려 드릴게요. 환매수수료를 내야 해요."
-    assert again == "환매수수료를 내야 해요."   # 같은 상품을 이어서 물으면 되풀이하지 않는다
+    assert again == f"'{NAMES['F-003']}' 상품에 대한 답이에요. 환매수수료를 내야 해요."   # 다른 상품으로 잘못 들었으면 고객이 알아챌 수 있다
 
 
 def test_the_other_product_is_remembered_until_the_talk_moves_on(make):
@@ -393,7 +393,7 @@ def test_only_a_recommended_product_can_be_chosen(make):
 def test_the_warning_goes_with_every_answer_about_a_risky_product(make):
     chat = recommended(make, [named(STOCK)] * 2, guide=[told((1, "주식에 투자해요.", "종류: 주식형"))] * 2)
     chat.say(f"{STOCK}는요?")
-    assert chat.say("저한테 맞아요?")[-1].text == "고객님 투자성향보다 위험해서 추천할 수 없는 상품이에요. 주식에 투자해요."
+    assert chat.say("저한테 맞아요?")[-1].text == f"'{STOCK}' 상품은 고객님 투자성향보다 위험해서 추천할 수 없어요. 주식에 투자해요."
 
 
 def test_a_security_without_a_grade_is_not_called_too_risky(make):
