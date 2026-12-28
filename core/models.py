@@ -22,6 +22,7 @@ class Product(BaseModel):
     principal_protected: bool = False
     total_fee_pct: float | None = None
     description: str
+    details: dict[str, str] = {}   # 자료에 더 적힌 칸. 이름과 값을 그대로 담는다. 답하는 모델만 읽고, 고르는 모델과 검색은 읽지 않는다
 
 
 class Term(BaseModel):

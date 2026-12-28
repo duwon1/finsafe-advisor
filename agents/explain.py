@@ -57,6 +57,13 @@ ANSWER_SYSTEM_PROMPT = (
 
 # 상품을 가리키는 번호("1번은", "2번보다", "1번 상품"). 상품 정보의 숫자가 아니다. "한 달에 2번"처럼 횟수를 말한 것은 숫자로 센다
 _NAMED = re.compile(r"(?<!\d)(\d{1,2})번(?=은|이(?!나|상)|과|와|도|의|을|보다| 상품)")
+_ALONE = re.compile(r"(?<!\d)1번(?: 상품|(?=은|이(?!나|상)|과|와|도|의|을|보다|에|만|으로))")
+
+
+def without_number(text: str) -> str:
+    """상품 하나만 두고 답한 말에서 "1번"을 "이 상품"으로. 고객이 보는 1번은 추천한 상품이라 헷갈린다."""
+    return _ALONE.sub("이 상품", text)
+
 
 Where = Literal["상품 정보", "낱말 풀이", "추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"]
 
@@ -145,7 +152,11 @@ def _from_terms(said: _Pair, terms: list[Term]) -> Source | None:
 
 
 def compare(products: list[Product], llm: LLM) -> Compared:
-    """상품마다 무엇에 투자하고 언제 손해를 볼 수 있는지. 어느 쪽이 더 위험한지는 코드가 말한다(app/cards.py)."""
+    """상품마다 무엇에 투자하고 언제 손해를 볼 수 있는지. 어느 쪽이 더 위험한지는 코드가 말한다(app/cards.py).
+
+    설명 글로만 소개한다. 다른 칸까지 읽히면 상품마다 손해 이야기가 "최대 100%"로 같아진다.
+    """
+    products = [p.model_copy(update={"details": {}}) for p in products]
     lines: dict[str, list[Line]] = {p.product_id: [] for p in products}
     schema = create_model("Comparison", products=(list[_Introduced], Field(min_length=len(products), max_length=len(products))))
     try:

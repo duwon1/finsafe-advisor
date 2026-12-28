@@ -1,7 +1,7 @@
 """추천한 상품을 견주고 물음에 답하기(agents/explain.py). 근거가 상품 정보나 낱말 풀이에 있는 문장만 내보낸다."""
 import pytest
 
-from agents.explain import ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in
+from agents.explain import ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in, without_number
 from agents.llm import FakeLLM
 from core.models import Term
 
@@ -175,3 +175,68 @@ def test_only_words_written_in_the_products_are_given(pair):
     other = Term(word="환헤지", meaning="m", source="직접 씀")
     spaced = Term(word="환매 수수료", meaning="m", source="직접 씀")
     assert terms_in(pair, [DURATION, other, spaced]) == [spaced]   # 띄어쓰기는 보지 않는다
+
+
+# ---- 설명 글 말고 다른 칸 ----
+
+@pytest.fixture
+def detailed(pair):
+    return [pair[0].model_copy(update={"details": {"만기": "7년", "지난 수익률": "-8.4% (기준 6개월)"}}), pair[1]]
+
+
+def test_the_other_fields_are_read_and_can_be_the_ground(detailed):
+    got, llm = ask(detailed, said("만기는 7년이에요.", "만기: 7년"), said("6개월 동안 8.4% 떨어졌어요.", "지난 수익률: -8.4% (기준 6개월)"))
+    assert "만기: 7년" in llm.calls[0]["user"].split("2번 상품")[0]
+    assert [(line.text, line.source.label, line.source.text) for line in got.lines] == [
+        ("만기는 7년이에요.", "1번 상품 정보", "만기: 7년"), ("6개월 동안 8.4% 떨어졌어요.", "1번 상품 정보", "지난 수익률: -8.4% (기준 6개월)")]
+
+
+def test_the_whole_value_of_a_field_is_enough(detailed):
+    """모델은 칸 이름을 빼고 값만 대기도 한다. 짧은 조각은 뜻이 뒤집힐 수 있어 받지 않는다."""
+    down = "6개월 동안 8.4% 떨어졌어요."
+    got, _ = ask(detailed, said(down, "-8.4% (기준 6개월)"), said(down, "8.4%"), said(down, "-8.4%(기준 6개월)"))
+    assert [line.source.text for line in got.lines] == ["지난 수익률: -8.4% (기준 6개월)"] * 2 and got.dropped == 1
+
+
+def test_a_long_field_is_shown_by_the_sentence_like_the_description(detailed):
+    """공시의 칸에는 글이 길게 들어 있다. 댄 구절이 든 문장을 처음부터 끝까지 보여 줘서, 끝에 오는 부정이 잘리지 않게 한다."""
+    detailed[0].details["환매수수료"] = "3개월 안에 환매하면 이익금의 70%를 낸다. 3개월이 지나 환매하면 수수료를 내지 않는다."
+    got, _ = ask(detailed, said("3개월이 지나면 수수료가 없어요.", "3개월이 지나 환매하면 수수료를"))
+    assert [(line.source.label, line.source.text) for line in got.lines] == [("1번 상품 정보", "환매수수료: 3개월이 지나 환매하면 수수료를 내지 않는다.")]
+
+
+def test_a_value_that_two_fields_share_does_not_say_which(detailed):
+    detailed[0].details["환매 제한"] = "7년"
+    got, _ = ask(detailed, said("만기는 7년이에요.", "7년"))
+    assert got.lines == [] and got.dropped == 1
+
+
+def test_long_words_that_two_fields_share_do_not_say_which(detailed):
+    same = "가입한 날부터 3년이 지나야 할 수 있다."
+    detailed[0].details.update({"추가 납입": same, "중도환매": same})
+    got, _ = ask(detailed, said("3년이 지나야 해요.", same), said("3년이 지나야 해요.", "3년이 지나야 할 수 있다"), said("3년이 지나야 뺄 수 있어요.", f"중도환매: {same}"))
+    assert [line.source.text for line in got.lines] == [f"중도환매: {same}"] and got.dropped == 2
+
+
+def test_a_field_with_line_breaks_cannot_be_cut_at_the_break(detailed):
+    """줄이 바뀐 곳에서 잘리면 "없음"만 근거로 나가 뜻이 뒤집힌다."""
+    detailed[0].details.update({"환매수수료": "없음\n단, 90일 안에 환매하면 이익금의 70%를 낸다.", "빈 칸": " "})
+    got, llm = ask(detailed, said("환매수수료는 없어요.", "환매수수료: 없음"), said("아무 말이에요.", ""))
+    assert got.lines == [] and "환매수수료: 없음 단, 90일 안에 환매하면 이익금의 70%를 낸다." in llm.calls[0]["user"] and "빈 칸" not in llm.calls[0]["user"]
+
+
+def test_a_number_of_another_product_field_is_not_a_ground(detailed):
+    got, _ = ask(detailed, said("만기는 7년이에요.", "만기: 7년", 2), said("만기는 9년이에요.", "만기: 7년"))
+    assert got.lines == [] and got.dropped == 2
+
+
+def test_the_short_introduction_reads_only_the_description(detailed):
+    """칸까지 읽히면 모든 상품의 손해 이야기가 "최대 100%"로 같아진다."""
+    llm = FakeLLM([{"products": [{"product_number": n, "invests": {"text": "", "quote": ""}, "loses": {"text": "7년이에요.", "quote": "만기: 7년"}} for n in (1, 2)]}])
+    got = compare(detailed, llm)
+    assert "만기: 7년" not in llm.calls[0]["user"] and got.lines[detailed[0].product_id] == []
+
+
+def test_the_number_becomes_this_product_but_counts_stay():
+    assert without_number("1번 상품은 안전해요. 1번에는 수수료가 없고 1번만 보호돼요.") == "이 상품은 안전해요. 이 상품에는 수수료가 없고 이 상품만 보호돼요."
+    assert without_number("이자는 한 달에 1번 들어와요. 11번은 몰라요.") == "이자는 한 달에 1번 들어와요. 11번은 몰라요."

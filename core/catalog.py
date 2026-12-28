@@ -58,6 +58,13 @@ def fund_family(name: str) -> str:
     return normalize_name(text)
 
 
+PAST_RETURN = "지난 수익률"
+# 추천에는 쓰지 않고 물음에 답할 때만 읽는 칸. 값은 자료에 적힌 그대로 보여 준다
+_DETAILS = {"maturity_type": "만기", "liquidity_conditions": "중도해지", "payment_type": "돈 넣는 방식", "loss_rate": "최대 손실률",
+            "tax_type": "세금 혜택 유무", "income_rate": PAST_RETURN}
+_NOTES = {"payment_type": " (일시납은 처음에 한 번에 넣기, 추가납입은 나중에 더 넣기)"}
+
+
 def _to_product(path: Path, record: dict) -> Product:
     label = record["risk_grade"]
     grade = re.search(r"[1-6]", label)
@@ -71,6 +78,7 @@ def _to_product(path: Path, record: dict) -> Product:
         risk_label=label,
         principal_protected=record.get("protected_type") == "원금 보장형",
         description=record["investment_strategy"],
+        details={label: value + _NOTES.get(field, "") for field, label in _DETAILS.items() if (value := (record.get(field) or "").strip())},
     )
 
 

@@ -1,18 +1,20 @@
-"""상담이 고를 상품 목록. PRODUCT_INDEX_PATH가 있으면 AI Hub의 실제 상품을 검색하고, 없으면 가상 상품을 모두 후보로 넘긴다.
+"""상담이 고를 상품 목록. PRODUCT_FILE이 있으면 공시에서 만든 실제 펀드를, PRODUCT_INDEX_PATH가 있으면 AI Hub의 상품을 검색한다. 둘 다 없으면 가상 상품을 모두 후보로 넘긴다.
 
-실제 상품의 이름과 설명은 저장소에 올리지 않는다. 녹화하거나 공개할 화면은 가상 상품으로 켠다.
+실제 상품의 이름과 설명은 저장소에 올리지 않는다. AI Hub의 상품은 다른 사람에게 보여 줄 수 없으므로, 녹화하거나 공개할 화면은 공시의 펀드나 가상 상품으로 켠다.
 """
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from core.fixtures import load_products
 from core.models import Product
 from search.build import open_retriever
 from search.embedder import OllamaEmbedder
-from search.index import Retriever
+from search.index import Retriever, build_index
 
 FICTIONAL_NOTE = "여기 나오는 상품은 실제로 판매하는 상품이 아니에요."
 REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」예요. 추천까지만 하고, 실제로 가입되지는 않아요."
+DISCLOSED_NOTE = "상품 정보는 금융감독원 전자공시에 올라온 증권신고서에서 가져왔어요. 추천까지만 하고, 실제로 가입되지는 않아요."
 EMBED_TIMEOUT = 60   # 초
 
 
@@ -29,8 +31,13 @@ def _on_screen(product: Product) -> Product:
 
 
 def open_catalog() -> Catalog:
-    if not os.environ.get("PRODUCT_INDEX_PATH"):
+    disclosed = os.environ.get("PRODUCT_FILE")
+    if not disclosed and not os.environ.get("PRODUCT_INDEX_PATH"):
         return Catalog([_on_screen(p) for p in load_products()], None, FICTIONAL_NOTE)
     import ollama
-    products, retriever = open_retriever(OllamaEmbedder(client=ollama.Client(timeout=EMBED_TIMEOUT)))
+    embedder = OllamaEmbedder(client=ollama.Client(timeout=EMBED_TIMEOUT))
+    if disclosed:   # 몇십 개라 켤 때마다 색인을 만들어도 금방이다
+        products = load_products(Path(disclosed))
+        return Catalog(products, Retriever(build_index(products, embedder), embedder), DISCLOSED_NOTE)
+    products, retriever = open_retriever(embedder)
     return Catalog(products, retriever, REAL_NOTE)

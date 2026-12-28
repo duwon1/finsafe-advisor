@@ -56,3 +56,10 @@ def test_a_need_met_by_a_picked_product_is_not_missing():
     checks = [NeedCheck(product_id="P1", need="원금 보장", answer="맞음"), NeedCheck(product_id="P9", need="중간에 빼기", answer="맞음")]
     got = ConsultResult(status="추천", customer_id="C", question="q", needs=["원금 보장", "중간에 빼기"], picked=["P1"], need_checks=checks)
     assert missing_needs(got) == ["중간에 빼기"]
+
+
+def test_the_other_fields_can_meet_a_need(products):
+    product = products[0].model_copy(update={"details": {"중도해지": "중도해지 가능"}})
+    llm = FakeLLM([{"needs": [{"quote": "중도해지: 중도해지 가능", "answer": "맞음"}]}])
+    [check] = check_needs(product, ["중간에 뺄 수 있는 것"], llm)
+    assert (check.answer, check.quote) == ("맞음", "중도해지: 중도해지 가능")
