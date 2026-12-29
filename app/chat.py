@@ -191,12 +191,12 @@ class Chat:
             return []
         if self.phase == "보여 줄까요":
             return SHOW_OR_NOT
-        field = next((f for f, question in QUESTIONS.items() if question == self._last_words()), None)
+        field = next((f for f, question in QUESTIONS.items() if question == self._last_words((GENERAL, OPINION))), None)
         if field:
             return REPLIES[field]
         if self.shown:
             compare_all = [f"{AMONG[len(self.shown)]} 상품의 위험등급 비교"] if len(self.shown) > 1 else []
-            return ["1번 상품 자세히 설명", "총보수와 환매수수료는 얼마인가요?", *compare_all, "더 안전한 상품으로 다시 추천"]
+            return ["1번 상품 자세히 설명", *compare_all, "총보수와 환매수수료는 얼마인가요?", "더 안전한 상품으로 다시 추천"]   # 짧은 것 둘을 앞에 두면 휴대폰에서 한 줄에 들어간다
         return FIRST_WORDS
 
     # ---- 안에서 쓰는 것 ----
@@ -224,9 +224,9 @@ class Chat:
         self.messages.append(Message(role="AI", text=text, **extra))
         return self.messages[-1:]
 
-    def _last_words(self) -> str:
-        """AI가 마지막으로 한 말. 상식을 끼워 물어도 하던 상담을 잇도록 상식으로 답한 말은 건너뛴다."""
-        return next(m.text for m in reversed(self.messages) if m.role == "AI" and not m.text.endswith(GENERAL))
+    def _last_words(self, besides: tuple[str, ...] = (GENERAL,)) -> str:
+        """AI가 마지막으로 한 말. 상식을 끼워 물어도 하던 상담을 잇도록 상식으로 답한 말은 건너뛴다. 의견은 "그걸로 할게요"가 가리킬 수 있어 남긴다."""
+        return next(m.text for m in reversed(self.messages) if m.role == "AI" and not m.text.endswith(besides))
 
     def _product(self, product_id: str) -> Product:
         return next(p for p in self.products if p.product_id == product_id)
