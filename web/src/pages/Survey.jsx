@@ -1,13 +1,14 @@
 import { useEffect, useReducer } from 'react';
 import { Gate, Problem } from '../parts/Gate.jsx';
-import { go } from '../parts/go.js';
+import { back, go } from '../parts/go.js';
 import { ask, call, keep } from '../parts/server.js';
 import { useAttempt } from '../parts/useAttempt.js';
 import { start, survey } from './survey.js';
 
 /** 투자성향 알아보기. 문항, 검토, 결과 세 화면을 오간다. 답은 서버에 저장하지 않는다. */
 export function Survey() {
-  const [s, act] = useReducer(survey, start), [problem, attempt] = useAttempt();
+  const [s, send] = useReducer(survey, start), [problem, attempt] = useAttempt();
+  const act = action => attempt(() => send(action))();   // 화면을 넘기면 앞의 까닭은 지운다
   const q = s.questions[s.at], total = s.questions.length;
   useEffect(() => { attempt(async () => act({ type: 'open', questions: await ask('/api/survey') }))(); }, []);
   useEffect(() => {   // 화면이 바뀌면 맨 위로 올리고, 화면을 읽어 주는 기기가 새 제목부터 읽게 한다
@@ -15,7 +16,7 @@ export function Survey() {
     scrollTo(0, 0); document.querySelector('main:not([hidden]) h1').focus({ preventScroll: true });
   }, [s.view, s.at]);
 
-  const before = () => s.fixing || s.at ? act({ type: 'before' }) : history.back();
+  const before = () => s.fixing || s.at ? act({ type: 'before' }) : back(keep('/profile'));
   const see = attempt(async () => act({ type: 'result', result: await ask('/api/survey', { answers: s.given }) }));
   const begin = attempt(async () => { await call('/api/risk', { risk_type: s.result.risk_type }); go(keep('/chat')); });
   return (

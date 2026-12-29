@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from agents.llm import OllamaLLM
 from app import members, pages, talking
@@ -18,6 +18,7 @@ from app.settings import load_env
 from app.supabase import SignedOut, Unreachable
 
 MODEL_TIMEOUT = 180   # 초. 연결이 끊긴 채 답을 끝없이 기다리지 않게 한다
+NO_PAGE = '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>없는 페이지 | 핀세이프</title><body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding-top:30vh"><p>찾으시는 페이지가 없습니다.</p><p><a href="/" style="color:#d9b36c">처음으로</a></p></body></html>'
 MEMBERS_DOWN = "지금은 회원 정보를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요."
 
 
@@ -47,6 +48,13 @@ def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | N
     def members_down(_, error: Unreachable) -> JSONResponse:
         print(f"회원 정보 오류: {error!a}")
         return JSONResponse({"detail": MEMBERS_DOWN}, 503)
+
+    @app.exception_handler(404)
+    def no_page(request: Request, error) -> JSONResponse | HTMLResponse:
+        """주소를 잘못 친 고객에게 {"detail":"Not Found"}가 그대로 보이지 않게 한다."""
+        if request.url.path.startswith(("/api/", "/static/")):
+            return JSONResponse({"detail": error.detail}, 404)
+        return HTMLResponse(NO_PAGE, 404)
 
     @app.middleware("http")
     async def finish(request: Request, call_next):

@@ -85,7 +85,7 @@ class Compared(BaseModel):
 
 
 class Answer(BaseModel):
-    where: Where | Literal["못 읽음", "일반 상식"]   # 일반 상식은 agents/general.py가 답했을 때 부른 쪽이 적는다
+    where: Where | Literal["못 읽음", "일반 상식", "AI 의견"]   # 뒤의 둘은 agents/general.py와 agents/free.py가 답했을 때 부른 쪽이 적는다
     lines: list[Line] = []
     dropped: int = 0
 
@@ -116,7 +116,7 @@ def terms_in(products: list[Product], terms: list[Term]) -> list[Term]:
     return [term for term in terms if "".join(term.word.split()) in text]
 
 
-def _shelf(products: list[Product]) -> str:
+def shelf(products: list[Product]) -> str:
     return "\n\n".join(f"{n}번 상품\n{product_card(p)}" for n, p in enumerate(products, 1))
 
 
@@ -173,7 +173,7 @@ def compare(products: list[Product], llm: LLM) -> Compared:
     lines: dict[str, list[Line]] = {p.product_id: [] for p in products}
     schema = create_model("Comparison", products=(list[_Introduced], Field(min_length=len(products), max_length=len(products))))
     try:
-        told = llm.chat_json(COMPARE_SYSTEM_PROMPT, f"[상품 정보]\n{_shelf(products)}", schema).products
+        told = llm.chat_json(COMPARE_SYSTEM_PROMPT, f"[상품 정보]\n{shelf(products)}", schema).products
     except LLMOutputError:
         return Compared(lines=lines, dropped=0)
     dropped, numbers = 0, [one.product_number for one in told]
@@ -195,10 +195,10 @@ def answer(question: str, products: list[Product], order: str, talk: list[tuple[
     """order는 위험등급을 견준 말(코드가 만든다), talk는 앞에서 나눈 말(누가, 무엇을)이다."""
     given = terms_in(products, terms)
     prompt = "\n\n".join([
-        f"[상품 정보]\n{_shelf(products)}",
+        f"[상품 정보]\n{shelf(products)}",
         *([f"[위험등급 비교]\n{order}"] if order else []),
         "[낱말 풀이]\n" + ("\n".join(f"{t.word}: {t.meaning}" for t in given) or "없음"),
-        "[앞에서 나눈 대화]\n" + ("\n".join(_latest(talk)) or "없음"),
+        "[앞에서 나눈 대화]\n" + ("\n".join(latest(talk)) or "없음"),
         f"[고객이 방금 한 말]\n{question}"])
     try:
         told = llm.chat_json(ANSWER_SYSTEM_PROMPT, prompt, _Answered)
@@ -218,7 +218,7 @@ def answer(question: str, products: list[Product], order: str, talk: list[tuple[
     return Answer(where=told.where, lines=lines, dropped=len(told.sentences) - len(lines))
 
 
-def _latest(talk: list[tuple[str, str]]) -> list[str]:
+def latest(talk: list[tuple[str, str]]) -> list[str]:
     kept, size = [], 0
     for who, text in reversed(talk):
         size += len(text)

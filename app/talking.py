@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.chat import Chat
+from app.chat import Chat, NotOffered
 from app.desk import Desk, Here
 from app.members import about
 from app.steps import step_view
@@ -21,16 +21,20 @@ from core.models import Product
 from search.embedder import SearchError
 
 SERVER_DOWN = "지금은 상담할 수 없습니다. 잠시 후 다시 시도해 주세요."
+NO_TALK = "이 상담 내역은 불러올 수 없습니다."
+MOVED = "다른 창에서 새 상담을 시작했습니다. 이 상담에서 다시 말씀해 주세요."
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 class Said(BaseModel):
     text: Words
+    chat_id: str | None = None   # 화면이 보고 있는 상담. 지금 상담은 쿠키로 정해져 다른 창에서 바뀔 수 있다
 
 
 class Choice(BaseModel):
     product_id: str
+    chat_id: str | None = None
 
 
 class NewProduct(BaseModel):
@@ -48,13 +52,18 @@ def _view(chat: Chat, start: int = 0) -> dict:
     return {"messages": messages, "suggestions": chat.suggestions(), "choosable": [card.product_id for card in chat.shown]}
 
 
+def _same_talk(chat_id: str | None, here: Here) -> None:
+    if chat_id not in (None, here.kept.state.chat_id):
+        raise HTTPException(409, MOVED)
+
+
 def _failed(error: Exception) -> None:
     print(f"상담 오류: {type(error).__name__}: {error!a}")
 
 
 def routes(desk: Desk) -> APIRouter:
     router = APIRouter()
-    Talking, Speaking = Annotated[Here, Depends(desk.talking)], Annotated[Here, Depends(desk.speaking)]
+    Talking = Annotated[Here, Depends(desk.talking)]
 
     @router.get("/api/chat")
     def chat(here: Talking) -> dict:
@@ -63,7 +72,7 @@ def routes(desk: Desk) -> APIRouter:
         if not kept.busy:   # 답을 기다리며 되풀이해 물을 때는 목록을 읽지 않는다
             with suppress(Unreachable):   # 목록 하나 때문에 지금 하는 상담까지 못 보게 하지 않는다
                 talks = here.person.talks.past(besides=kept.state.chat_id)
-        return {**_view(desk.seat(here.person.customer, kept.state, reading=True)), "busy": kept.busy, "pending": kept.pending,
+        return {**_view(desk.seat(here.person.customer, kept.state, reading=True)), "chat_id": kept.state.chat_id, "busy": kept.busy, "pending": kept.pending,
                 "me": about(here.person, desk.door.kind == "google"), "talks": talks}
 
     @router.post("/api/chat/new")
@@ -72,8 +81,9 @@ def routes(desk: Desk) -> APIRouter:
         return {"ok": True}
 
     @router.post("/api/chat/say")
-    def say(body: Said, here: Speaking) -> StreamingResponse:
+    def say(body: Said, here: Talking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
+        _same_talk(body.chat_id, here)
         turn, events = here.take_turn(body.text), queue.Queue()
 
         def work() -> None:
@@ -105,12 +115,13 @@ def routes(desk: Desk) -> APIRouter:
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @router.post("/api/chat/choose")
-    def choose(body: Choice, here: Speaking) -> dict:
+    def choose(body: Choice, here: Talking) -> dict:
+        _same_talk(body.chat_id, here)
         turn = here.take_turn()
         try:
             with desk.going_on(here, turn) as chat:
                 new = chat.choose(body.product_id)
-        except ValueError as error:
+        except NotOffered as error:   # ValueError를 모두 받으면 JSON이 아닌 답을 읽다 난 오류의 영어 글이 고객에게 보인다
             raise HTTPException(409, str(error)) from None
         except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
             _failed(error)
@@ -124,7 +135,7 @@ def routes(desk: Desk) -> APIRouter:
         except Unreadable:
             found = None
         if found is None:
-            raise HTTPException(404)
+            raise HTTPException(404, NO_TALK)
         return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
 
     return router

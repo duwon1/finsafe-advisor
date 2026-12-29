@@ -18,7 +18,7 @@ const Tuck = ({ title, children }) => <details className="proof"><summary>{title
 /** 답의 근거가 된 원문. 많으면 접어 둔다. */
 function Grounds({ sources }) {
   const all = sources.map((s, i) => <Source key={i} {...s} />);
-  return all.length > 2 ? <Tuck title={`상품 설명 ${all.length}개 보기`}>{all}</Tuck> : all;
+  return all.length > 2 ? <Tuck title={`근거 ${all.length}개 보기`}>{all}</Tuck> : all;
 }
 
 /** 위험등급이 있으면 여섯 칸 가운데 어디인지도 그린다. 1등급이 가장 위험하다. */

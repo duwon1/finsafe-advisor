@@ -3,6 +3,7 @@ import pytest
 
 from agents.caution import CAUTION_SYSTEM_PROMPT, NOT_PROTECTED
 from agents.explain import COMPARE_SYSTEM_PROMPT
+from agents.free import CHECK_SYSTEM_PROMPT, FREE_SYSTEM_PROMPT
 from agents.general import GENERAL_SYSTEM_PROMPT
 from agents.llm import FakeLLM
 from agents.needs import INSURANCE_SYSTEM_PROMPT
@@ -64,9 +65,14 @@ class Judge(FakeLLM):
 class Guide(FakeLLM):
     """상품을 견주라고 하면 손해 문장을 근거로 한 줄씩 소개하고, 언제 손해를 보느냐고 하면 글에 적힌 대로 답한다. 금융 상식은 knows에 적힌 것만 안다. 다른 물음에는 정한 답을 차례로 준다."""
 
-    knows = ""
+    knows, thinks = "", ""   # thinks는 거절하는 대신 스스로 하는 답
 
     def chat_json(self, system, user, schema):
+        if system == FREE_SYSTEM_PROMPT:
+            self.free = user
+            return schema(sentences=[self.thinks])
+        if system == CHECK_SYSTEM_PROMPT:
+            return schema(wrong=[])
         if system == GENERAL_SYSTEM_PROMPT:
             self.general = user   # 상식을 물었을 때 읽은 글
             return schema(found="있는 말" if self.knows else "답할 것이 아님", text=self.knows)
@@ -410,6 +416,38 @@ def test_general_knowledge_can_be_asked_before_any_recommendation(make):
     chat.explain_llm.knows = MANAGER
     for question in ("펀드 매니저가 뭐예요?", "모자형 펀드가 뭐예요?"):   # 낱말을 상품 이름으로 들을 때가 있다
         assert chat.say(question)[-1].text.startswith(MANAGER)
+
+
+# ---- 거절하는 대신 AI가 직접 답하기 ----
+
+THINKS = "안정성을 중요하게 보시면 2번이 더 맞습니다."
+OPINION = f"{THINKS} AI의 의견입니다. 상품 설명을 함께 확인하세요."
+
+
+@pytest.mark.parametrize("told_first", [told(where="답할 수 없음"), told((1, "2번이 최고예요.", "없는 구절을 지어냈다")), told(where="낱말 풀이"), "not json"])
+def test_it_answers_instead_of_refusing(make, told_first):
+    """전에는 "둘 중에 뭐가 좋아?"가 "답변하기 어려운 질문입니다"로 끝났다."""
+    chat, seen = recommended(make, [turn("상품 질문")], guide=[told_first]), []
+    chat.explain_llm.thinks = THINKS
+    [answer] = chat.say("둘 중에 뭐가 좋아?", on_step=seen.append)
+    assert answer.text == OPINION and [e.result for e in seen][-1] == "AI 의견"
+    assert "안정형" in chat.explain_llm.free and "번 상품" in chat.explain_llm.free and f"고객: {WISH}" in chat.explain_llm.free
+
+
+def test_small_talk_gets_an_answer_without_the_note(make):
+    chat = make([turn("그 밖"), turn("상품 질문"), named("없는 상품"), {"numbers": []}])
+    chat.explain_llm.thinks = "안녕하세요. 무엇을 도와드릴까요?"
+    assert chat.say("안녕")[-1].text == "안녕하세요. 무엇을 도와드릴까요?"
+    assert chat.say("뭐가 좋아요?")[-1].text.startswith("안녕하세요.") and chat.say("없는 상품 어때요?")[-1].text.startswith("안녕하세요.")   # 추천하기 전에도 답한다
+
+
+def test_an_opinion_is_not_read_as_product_data_later(make):
+    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="답할 수 없음"), told((1, "환매수수료는 없어요.", FEE))])
+    chat.explain_llm.thinks = THINKS
+    chat.say("둘 중에 뭐가 좋아?")
+    chat.say("1번 수수료 있어요?")
+    assert THINKS not in chat.explain_llm.calls[-1]["user"]
+    assert f"바로 앞에 한 말: {OPINION}" in chat.llm.calls[-1]["user"]   # "그럼 그걸로 할게요"의 그것을 알아듣는다
 
 
 # ---- 추천하지 않은 상품을 이름으로 묻기 ----

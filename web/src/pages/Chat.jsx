@@ -25,12 +25,13 @@ export function Chat() {
   const down = () => { scroll.current.scrollTop = scroll.current.scrollHeight; };
   const now = a => flushSync(() => act(a));   // 바로 그린다. 다음 줄에서 자리를 재거나 내린다
   const notice = (words, problem) => { now({ type: 'notice', words, problem }); down(); };
-  const guard = work => async (...args) => { try { await work(...args); } catch (error) { notice(told(error), true); } };   // 조용히 실패하지 않게 한다
+  const guard = work => async (...args) => { try { await work(...args); } catch (error) { setMenu(false); notice(told(error), true); } };   // 조용히 실패하지 않게 한다. 메뉴가 열려 있으면 알림을 가린다
   const grow = () => { const t = text.current; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+  const ready = () => matchMedia('(pointer:coarse)').matches ? text.current.blur() : text.current.focus();   // 휴대폰에서는 자판이 올라와 답을 가린다
   const bubble = n => log.current.querySelector(`[data-n="${n}"]`);
 
   // ---- 서버의 대화를 그대로 보여 주기 ----
-  async function load() {
+  async function load(again) {   // again: 답을 기다리며 다시 볼 때. 위로 올려 읽는 고객을 끌어내리지 않는다
     const got = await ask('/api/chat'), said = got.messages.filter(mine).length;
     now({ type: 'loaded', ...got });
     if (got.busy) {   // 답을 만드는 동안 새로 고친 화면
@@ -40,14 +41,14 @@ export function Chat() {
       if (said <= waiting.current.said) giveBack(waiting.current.words, '답변하지 못했습니다. 다시 보내 주세요.');
       waiting.current = null;
     }
-    down();
+    if (!again || !got.busy) down();
     return got;
   }
   // 답이 끝났는지 다시 본다. 잠깐 끊겨도 그만두지 않고, 간격만 12초까지 늘린다
   function watch(failed = 0) {
     clearTimeout(watching.current);
     watching.current = setTimeout(async () => {
-      try { await load(); } catch (error) { if (failed === 1) notice(told(error), true); watch(failed + 1); }
+      try { await load(true); } catch (error) { if (failed === 1) notice(told(error), true); watch(failed + 1); }
     }, Math.min(1500 * 2 ** failed, 12000));
   }
   // 답하지 못한 말은 입력 칸에 되돌려 준다
@@ -68,7 +69,7 @@ export function Chat() {
     words = words.trim();
     if (!words) return;
     await opening.current;   // 대화를 받기도 전에 보낸 말은 받은 뒤에 보낸다
-    const { busy, messages } = latest.current;
+    const { busy, messages, chat_id } = latest.current;
     if (busy) return;
     const at = messages.length, before = messages.filter(mine).length;
     clock.current.stop();
@@ -76,7 +77,7 @@ export function Chat() {
     now({ type: 'asked', words, doing: '조건 확인 중' }); down();
     let last = { type: 'error', text: LOST };
     try {
-      for await (const line of lines(await call('/api/chat/say', { text: words }))) if (line.type === 'step') living.current.step(line); else last = line;
+      for await (const line of lines(await call('/api/chat/say', { text: words, chat_id }))) if (line.type === 'step') living.current.step(line); else last = line;
     } catch (error) { last = { type: 'error', text: told(error) }; }
     if (last.type === 'done') {
       await living.current.finish();
@@ -89,23 +90,25 @@ export function Chat() {
       now({ type: 'unsaid' });
       if (!await heard(words, before)) giveBack(words, last.text);
     }
-    text.current.focus();
+    ready();
   }
   async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
     if (s.busy) return;
     const words = `${number}번 상품 선택`, at = s.messages.length, before = s.messages.filter(mine).length;
     now({ type: 'asked', words, doing: '선택한 상품 확인 중' }); down();
     try {
-      const got = await ask('/api/chat/choose', { product_id: id });
+      const got = await ask('/api/chat/choose', { product_id: id, chat_id: s.chat_id });
       now({ ...got, type: 'answered', messages: got.messages.slice(1) });   // 첫 말은 이미 그린 고객의 말이다
-      down();
-      got.messages.slice(1).forEach((m, i) => { if (m.summary) print(bubble(at + 1 + i)); });
+      const answer = bubble(at + 1);
+      if (answer.offsetHeight < scroll.current.clientHeight) down(); else bubble(at).scrollIntoView();
+      if (got.messages[1].summary) print(answer);
     } catch (error) {
       now({ type: 'unsaid' });
       if (!await heard(words, before)) giveBack('', told(error));
     }
+    ready();
   }
-  const fresh = guard(async () => { await call('/api/chat/new', {}); setMenu(false); await load(); text.current.focus(); });
+  const fresh = guard(async () => { await call('/api/chat/new', {}); setMenu(false); await load(); ready(); });
   const read = guard(async t => {
     if (s.busy) return;
     const old = await ask(`/api/talks/${t.chat_id}`);
@@ -119,12 +122,12 @@ export function Chat() {
     try {
       const made = await ask('/api/chat/product', { name: form.get('name'), category: form.get('category'), kind: form.get('kind'), grade: grade ? +grade : null, protected: form.has('protected'), description: form.get('description') });
       setMenu(false); notice(`'${made.name}' 상품을 추가했습니다. 새 상담을 시작하면 사라집니다.`);
-    } catch (error) { notice(error.message || '상품을 추가하지 못했습니다. 빈칸이 있는지 확인하세요.', true); }
+    } catch (error) { notice(error.message ? told(error) : '상품을 추가하지 못했습니다. 빈칸이 있는지 확인하세요.', true); }
   }
 
   useEffect(() => {
     setPractice(demo());
-    opening.current = guard(async () => { await load(); text.current.focus(); })();
+    opening.current = guard(async () => { await load(); ready(); })();
     opening.current.then(() => hang(stage.current)).then(c => { clock.current = c; });   // 대화를 먼저 보여 주고 시계를 그린다
     return () => clearTimeout(watching.current);
   }, []);
@@ -168,8 +171,8 @@ export function Chat() {
           <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 노후 자금 3천만 원, 3년" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
           <p className="careful">AI 답변은 틀릴 수 있습니다.</p>
         </footer>
-        <footer className="foot" inert={menu} hidden={!s.past}><button className="line" onClick={guard(load)}>지금 상담으로</button></footer>
-        <Side ref={side} me={s.me} talks={s.talks} reading={s.past?.chat_id} onRead={read} onSignOut={signOut} onLeave={() => openDialog(leaving)} />
+        <footer className="foot" inert={menu} hidden={!s.past}><button className="line" onClick={guard(() => load())}>지금 상담으로</button></footer>
+        <Side ref={side} busy={s.busy} me={s.me} talks={s.talks} reading={s.past?.chat_id} onRead={read} onSignOut={signOut} onLeave={() => openDialog(leaving)} />
       </div>
       <Leaving ref={leaving} onOk={leave} />
       <NewProduct ref={product} onOk={addProduct} />

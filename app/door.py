@@ -80,9 +80,6 @@ class PasswordDoor:
         customer, visitor = self.sessions[token]
         self.sessions[token] = (customer.model_copy(update={"risk_type": risk_type, "diagnosed_on": today()}), visitor)
 
-    def count_use(self, request: Request) -> bool:
-        return True   # 이 컴퓨터에서 혼자 쓴다
-
     def sign_out(self, request: Request, response: Response) -> None:
         self.sessions.pop(request.cookies.get(COOKIE, ""), None)
         response.delete_cookie(COOKIE)
@@ -146,10 +143,6 @@ class GoogleDoor:
             if access:
                 self.base.sign_out(access)
         request.state.keys = None
-
-    def count_use(self, request: Request) -> bool:
-        """오늘 쓴 횟수를 하나 늘린다. 다 썼으면 False. 회원이 고칠 수 없게 데이터베이스가 센다(supabase/schema.sql)."""
-        return self.base.call(self._access(request), "count_use")
 
     def erase(self, request: Request) -> None:
         self.base.call(self._access(request), "delete_me")
