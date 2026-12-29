@@ -3,14 +3,13 @@ import pytest
 
 from agents.free import CHECK_SYSTEM_PROMPT, FREE_SYSTEM_PROMPT, answer_freely
 from agents.llm import FakeLLM
-from core.fixtures import load_terms
 
 BETTER, LOWER = "안정성을 중요하게 보시면 2번이 더 맞습니다.", "총보수도 2번이 연 0.22%로 더 낮습니다."
 
 
 def ask(product_by_id, *told, text="둘 중에 뭐가 좋아?", talk=(("고객", "노후 자금 3천만 원을 3년 맡겨요"), ("AI", "두 상품을 추천합니다."))):
     llm = FakeLLM(list(told))
-    return answer_freely(text, [product_by_id["F-003"], product_by_id["F-002"]], "1번이 2번보다 더 위험합니다.", list(talk), "안정추구형", load_terms(), llm), llm
+    return answer_freely(text, [product_by_id["F-003"], product_by_id["F-002"]], "1번이 2번보다 더 위험합니다.", list(talk), "안정추구형", llm), llm
 
 
 def test_the_answer_goes_out_when_nothing_is_wrong(product_by_id):
@@ -45,7 +44,7 @@ def test_nothing_is_said_when_nothing_true_is_left(product_by_id, told):
 
 def test_it_works_before_any_recommendation():
     llm = FakeLLM([{"sentences": ["안녕하세요."]}, {"wrong": []}])
-    assert answer_freely("안녕", [], "", [], None, [], llm) == "안녕하세요." and "추천한 상품이 아직 없다" in llm.calls[0]["user"]
+    assert answer_freely("안녕", [], "", [], None, llm) == "안녕하세요." and "추천한 상품이 아직 없다" in llm.calls[0]["user"]
 
 
 def test_fixed_facts_are_shown_even_when_the_customer_does_not_name_them(product_by_id):

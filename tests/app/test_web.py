@@ -520,7 +520,7 @@ def test_new_product_that_cannot_be_searched_is_refused(open_client, monkeypatch
 def test_talks_about_real_products_are_kept_apart(monkeypatch):
     """가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오면 안 된다."""
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
-    monkeypatch.setattr(web, "create_app", lambda: None)
+    monkeypatch.setattr(web, "create_app", lambda **_: None)
     monkeypatch.setattr(web, "load_env", lambda: None)
     monkeypatch.setenv("DECISION_LOG_DIR", "x")   # 끝나면 되돌리게
     monkeypatch.delenv("DECISION_LOG_DIR")
@@ -588,6 +588,18 @@ def test_a_wrong_address_shows_a_page(open_client):
     got = client.get("/chatt")
     assert got.status_code == 404 and "text/html" in got.headers["content-type"] and 'href="/"' in got.text
     assert client.get("/api/nope").json() == {"detail": "Not Found"}
+
+
+def test_the_search_reaches_the_talk_but_not_one_that_is_only_read(customer_by_id):
+    search = lambda query: []   # noqa: E731
+    table = desk.Desk(door.PasswordDoor(), open_catalog(), lambda: (FakeLLM([]),) * 4, search)
+    assert table.seat(customer_by_id["C-A"]).search is search and table.seat(customer_by_id["C-A"], reading=True).search is None
+
+
+def test_privacy_tells_about_the_search_company_and_nothing_we_no_longer_do(open_client):
+    page = open_client().get("/privacy").text
+    assert "Keenable" in page and "검색어" in page
+    assert "이용 횟수" not in page   # 하루 제한을 없앤 뒤에도 횟수를 적는다고 남아 있었다
 
 
 def test_privacy_says_where_the_ai_runs(open_client):

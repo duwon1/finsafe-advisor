@@ -4,6 +4,7 @@
 """
 import os
 
+from agents.web import Keenable
 from app.door import open_door
 from app.web import create_app
 
@@ -11,4 +12,4 @@ os.environ.setdefault("SITE_URL", f"https://{os.environ['VERCEL_PROJECT_PRODUCTI
 door = open_door()
 if door.kind != "google":
     raise SystemExit("SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, GOOGLE_CLIENT_ID가 없어요. 버셀의 Environment Variables에 적어 주세요.")
-app = create_app(door=door, practice=False)
+app = create_app(door=door, practice=False, search=Keenable(os.environ.get("KEENABLE_API_KEY")))

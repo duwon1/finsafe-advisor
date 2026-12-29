@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request, Response
 
 from agents.llm import LLM
+from agents.web import Search
 from app.catalog import Catalog
 from app.chat import Chat, TalkState
 from app.door import Door, Person, today
@@ -35,8 +36,8 @@ class Here:
 
 
 class Desk:
-    def __init__(self, door: Door, catalog: Catalog, make_models: Callable[[], Models]):
-        self.door, self.catalog, self.models = door, catalog, cache(make_models)
+    def __init__(self, door: Door, catalog: Catalog, make_models: Callable[[], Models], search: Search | None = None):
+        self.door, self.catalog, self.models, self.search = door, catalog, cache(make_models), search
 
     # ---- 누가 왔나 (주소마다 Depends로 부른다) ----
 
@@ -81,7 +82,8 @@ class Desk:
 
     def seat(self, customer: Customer, state: TalkState | None = None, reading: bool = False) -> Chat:
         """reading: 보기만 한다. 검색기를 붙이지 않아, 넣은 상품이 있어도 검색 모델을 부르지 않는다."""
-        chat = Chat(customer, self.catalog.products, *self.models(), retriever=None if reading else self.catalog.retriever)
+        chat = Chat(customer, self.catalog.products, *self.models(), retriever=None if reading else self.catalog.retriever,
+                    search=None if reading else self.search)
         if state:
             chat.resume(state)
         return chat

@@ -2,12 +2,13 @@
 import pytest
 
 from agents.caution import CAUTION_SYSTEM_PROMPT, NOT_PROTECTED
-from agents.explain import COMPARE_SYSTEM_PROMPT
+from agents.explain import COMPARE_SYSTEM_PROMPT, Answer, Line, Source
 from agents.free import CHECK_SYSTEM_PROMPT, FREE_SYSTEM_PROMPT
 from agents.general import GENERAL_SYSTEM_PROMPT
 from agents.llm import FakeLLM
 from agents.needs import INSURANCE_SYSTEM_PROMPT
 from agents.understanding import CHOICE_SYSTEM_PROMPT, MOMENT_SYSTEM_PROMPT
+from agents.web import Page
 from app import chat as c
 from app import quiz as q
 from app.chat import TalkState
@@ -353,7 +354,7 @@ def test_answers_the_code_writes(make, where, words):
 MANAGER = "펀드 매니저는 여러 사람의 돈을 모아 대신 투자하는 전문가입니다."
 
 
-@pytest.mark.parametrize("told_first", [told((None, MANAGER, "없는 구절을 지어냈다"), where="낱말 풀이"), told(where="답할 수 없음"), told(where="없음")])
+@pytest.mark.parametrize("told_first", [told(where="금융 상식"), told(where="답할 수 없음"), told(where="없음")])
 def test_general_knowledge_is_answered_and_marked(make, told_first):
     """전에는 "지금은 확인하지 못했습니다"나 "답변하기 어려운 질문입니다"로 끝났다."""
     chat, seen = recommended(make, [turn("상품 질문")], guide=[told_first]), []
@@ -363,6 +364,52 @@ def test_general_knowledge_is_answered_and_marked(make, told_first):
     assert answer.sources == [] and chat.to_ask == []
     assert [e.result for e in seen] == [told_first["where"], "일반 상식"]
     assert FEE not in chat.explain_llm.general   # 상품 글을 보여 주지 않으므로 상품 이야기를 섞지 못한다
+
+
+LIMIT = "예금은 1인당 1억원까지 보호합니다."
+IN_LAW = {"kind": "제도", "query": "예금자보호 한도"}
+
+
+def looking_up(make, *guide):
+    chat = recommended(make, [turn("상품 질문")], guide=[told(where="금융 상식"), *guide])
+    chat.search, chat.explain_llm.knows = lambda query: [Page(title="예금보호", url="https://fsc.go.kr/1", text=LIMIT)], "5,000만 원까지 보호합니다."
+    return chat
+
+
+def test_what_the_law_sets_is_looked_up(make):
+    chat = looking_up(make, IN_LAW, {"found": "있다", "sentences": [{"page": 1, "quote": LIMIT, "text": LIMIT}]})
+    seen = []
+    [answer] = chat.say("예금은 얼마까지 보호돼요?", on_step=seen.append)
+    assert answer.text == f"{LIMIT} 일반적인 금융 상식이며, 특정 상품의 정보는 아닙니다." and seen[-1].result == "공공기관 글"
+    assert [(s.text, s.url) for s in answer.sources] == [(LIMIT, "https://fsc.go.kr/1")]
+
+
+def test_a_word_heard_as_a_product_name_is_explained_and_forgotten(make):
+    """"TDF가 무슨 뜻이에요?"를 상품 이름으로 듣고 "지금은 확인하지 못했습니다"로 끝났다. 물은 상품으로 남겨 두면 다음 "그걸로 할게요"가 막힌다."""
+    chat = recommended(make, [named(STOCK)], guide=[told(where="금융 상식")])
+    chat.explain_llm.knows = "주식형은 주식에 주로 투자하는 펀드입니다."
+    assert chat.say("주식형이 무슨 뜻이에요?")[-1].text.startswith("주식형은") and chat.other is None
+
+
+def test_the_same_page_is_shown_once_when_one_part_holds_the_other(make):
+    whole = f"{LIMIT} 펀드는 보호되지 않습니다"
+    chat = looking_up(make, IN_LAW, {"found": "있다", "sentences": []})
+    lines = [Line(text=t, source=Source(label="예금보호", text=t, url="https://fsc.go.kr/1")) for t in (LIMIT, whole)]
+    assert [s.text for s in chat._sources(Answer(where="일반 상식", lines=lines))] == [whole]
+
+
+def test_a_number_from_memory_is_not_said_when_nothing_was_found(make):
+    """AI가 기억하는 한도는 옛것일 수 있다. 찾지 못했으면 기억으로 답하지 않는다."""
+    chat = looking_up(make, IN_LAW, {"found": "없다", "sentences": []})
+    chat.explain_llm.thinks = "네, 5,000만 원이 맞습니다."   # 고객이 말한 숫자는 의견의 숫자 검사를 지나간다
+    assert chat.say("예금은 5,000만 원까지 보호되는 거 맞죠?")[-1].text == c.NOT_CONFIRMED and not hasattr(chat.explain_llm, "general") and not hasattr(chat.explain_llm, "free")
+
+
+def test_words_and_reasons_are_answered_without_searching(make):
+    chat = looking_up(make, {"kind": "상식", "query": ""})
+    chat.explain_llm.knows = MANAGER
+    [answer] = chat.say("펀드 매니저가 뭐예요?")
+    assert answer.text.startswith(MANAGER) and answer.sources == []
 
 
 def test_product_facts_are_never_filled_in_from_general_knowledge(make):
@@ -381,7 +428,7 @@ def test_a_product_fact_that_is_not_written_still_goes_to_the_seller(make):
 
 def test_the_next_words_are_read_after_the_talk_not_after_the_general_answer(make):
     """"펀드 매니저가 뭐예요?" 바로 뒤의 "누구예요?"를 상담과 관계없는 말로 들었다. 상식을 끼워 물어도 하던 상담이 이어진다."""
-    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="낱말 풀이"), told(where="없음")])
+    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="금융 상식"), told(where="없음")])
     before = chat.messages[-1].text
     chat.explain_llm.knows = MANAGER
     chat.say("펀드 매니저가 뭐예요?")
@@ -398,9 +445,17 @@ def test_what_is_asked_about_a_numbered_product_goes_to_the_seller(make):
     assert chat.say("1번은 중간에 해지하면 손해예요?")[-1].text == c.NOT_WRITTEN and len(chat.to_ask) == 1
 
 
+@pytest.mark.parametrize("where", ["금융 상식", "답할 수 없음"])
+def test_what_is_asked_about_a_numbered_product_is_not_answered_with_general_knowledge(make, where):
+    """신협 예금인 2번을 두고 "2번도 예금보험공사가 지켜 줘요?"라고 물었는데, 펀드라서 보호되지 않는다고 답했다."""
+    chat = recommended(make, [turn("상품 질문", 2)], guide=[told(where=where)])
+    chat.explain_llm.knows, chat.explain_llm.thinks = "펀드는 보호되지 않습니다.", "2번은 상품 정보에 보호 여부가 적혀 있지 않습니다."
+    assert chat.say("2번도 예금보험공사가 지켜 줘요?")[-1].text.startswith("2번은 상품 정보에") and not hasattr(chat.explain_llm, "general")
+
+
 def test_general_knowledge_is_not_read_as_product_data_later(make):
     """상식으로 답한 말이 앞 대화에 남으면, 다음 물음에서 AI가 그 말을 근거로 대다가 "확인하지 못했습니다"가 나갔다."""
-    chat = recommended(make, [turn("상품 질문")] * 3, guide=[told(where="낱말 풀이"), told((1, "환매수수료는 없어요.", FEE)), told(where="없음")])
+    chat = recommended(make, [turn("상품 질문")] * 3, guide=[told(where="금융 상식"), told((1, "환매수수료는 없어요.", FEE)), told(where="없음")])
     chat.explain_llm.knows = MANAGER
     chat.say("펀드 매니저가 뭐예요?")
     chat.say("1번 수수료 있어요?")
@@ -424,7 +479,7 @@ THINKS = "안정성을 중요하게 보시면 2번이 더 맞습니다."
 OPINION = f"{THINKS} AI의 의견입니다. 상품 설명을 함께 확인하세요."
 
 
-@pytest.mark.parametrize("told_first", [told(where="답할 수 없음"), told((1, "2번이 최고예요.", "없는 구절을 지어냈다")), told(where="낱말 풀이"), "not json"])
+@pytest.mark.parametrize("told_first", [told(where="답할 수 없음"), told((1, "2번이 최고예요.", "없는 구절을 지어냈다")), told(where="금융 상식"), "not json"])
 def test_it_answers_instead_of_refusing(make, told_first):
     """전에는 "둘 중에 뭐가 좋아?"가 "답변하기 어려운 질문입니다"로 끝났다."""
     chat, seen = recommended(make, [turn("상품 질문")], guide=[told_first]), []

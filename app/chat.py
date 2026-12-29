@@ -1,7 +1,7 @@
 """고객과 주고받는 상담 대화의 상태와 규칙. 화면(web/src)은 이것을 그리기만 한다.
 
 추천하기까지는 docs/specs/2026-12-23-self-judging-chat-design.md, 추천한 뒤는 docs/specs/2026-12-24-after-recommendation-design.md를 따른다.
-AI가 만든 말은 근거가 상품 정보나 낱말 풀이에 있는 것만 Message에 담는다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
+상품에 대한 AI의 말은 근거가 상품 정보에 있는 것만 Message에 담는다. 금융 상식과 의견은 그렇다고 표시한다. 이해 확인의 보기는 AI가 손해 문장을 줄인 말이라 숫자와 한자만 보고,
 대신 원문을 함께 보여 준다. 그 밖의 말은 모두 여기에 정해 둔 글이다.
 """
 from collections.abc import Callable, Iterator
@@ -23,11 +23,11 @@ from agents.llm import LLM, LLMOutputError
 from agents.needs import missing_needs, wants_insurance
 from agents.turn import Turn, read_turn
 from agents.understanding import read_choice
+from agents.web import Search, answer_from_web
 from app.cards import Card, Summary, fit_points, grade_words, kind_line, risk_order
 from app.quiz import UNSURE, Quiz, make_quiz, once_more
 from core.catalog import PAST_RETURN
 from core.decision_log import STEP_CAUTION, DecisionLog, LogEntry
-from core.fixtures import load_terms
 from core.models import Conditions, ConsultResult, Customer, Product, RiskType
 from rules.fact_check import extract_numbers
 from rules.suitability import LOWEST_RISK_GRADE, is_suitable
@@ -38,7 +38,6 @@ STEP_ANSWER = "질문에 답하기"
 STEP_QUIZ = "이해 확인"
 STEP_CHOICE = "고객 선택"
 
-TERMS = load_terms()
 
 MAX_QUESTIONS = 2
 QUESTIONS = {   # 물을 차례대로. 키는 Conditions의 칸
@@ -75,6 +74,7 @@ NOT_WRITTEN = "상품 설명에 없는 내용입니다. 금융회사에 확인�
 CANNOT_ANSWER = "답변하기 어려운 질문입니다. 상품 설명에 있는 내용만 안내할 수 있습니다."
 NOT_CHECKED = "지금은 확인하지 못했습니다. 다시 질문해 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
 GENERAL = "일반적인 금융 상식이며, 특정 상품의 정보는 아닙니다."
+NOT_CONFIRMED = "지금 기준을 공공기관 글에서 확인하지 못했습니다. 정확한 기준은 국세청이나 금융감독원 같은 담당 기관에서 확인해 주세요."
 OPINION = "AI의 의견입니다. 상품 설명을 함께 확인하세요."
 NOT_PROMISED = "지난 수익률이며, 앞으로의 수익을 뜻하지 않습니다."   # 금융소비자보호법 제22조 제3항이 판매업자의 광고에 요구하는 내용
 WHY_THESE = "조건에 맞는 상품 가운데 AI가 선정했습니다. 더 자세한 이유는 안내하기 어렵습니다."
@@ -128,7 +128,7 @@ class Chat:
     """llm은 고객의 말을 읽고, recommend_llm은 상품을 고르고, judge_llm은 주의할 점과 꼭 원하는 것을 보고, explain_llm은 설명한다."""
 
     def __init__(self, customer: Customer, products: list[Product], llm: LLM, recommend_llm: LLM, judge_llm: LLM, explain_llm: LLM,
-                 retriever: Retriever | None = None):
+                 retriever: Retriever | None = None, search: Search | None = None):
         self.chat_id, self.created_at = str(uuid4()), datetime.now().astimezone().isoformat()
         self.customer = customer
         self.products = list(products)   # 새 상품은 이 대화에서만 더해진다
@@ -136,6 +136,7 @@ class Chat:
         self.steps: dict[int, list[dict]] = {}   # 서버가 적는다. 몇 번째 말의 확인 과정인지
         self.llm, self.recommend_llm, self.judge_llm, self.explain_llm = llm, recommend_llm, judge_llm, explain_llm
         self.retriever = retriever       # 없으면 상품을 모두 후보로 넘긴다
+        self.search = search             # 없으면 금융 상식을 AI가 아는 대로만 답한다
         self.messages: list[Message] = [Message(role="AI", text=GREETING)]
         self.phase: Literal["대화", "보여 줄까요"] = "대화"
         self.wishes: list[str] = []        # 원하는 것을 말한 고객의 말. 이어 붙여 조건을 읽는다
@@ -416,9 +417,16 @@ class Chat:
         self.other = None
         return self._answer(text, on_step, number) if self.shown else self._general(text, on_step) or self._free(text, on_step) or self._reply(NOTHING_SHOWN)
 
-    def _general(self, text: str, on_step) -> list[Message] | None:
-        """상품 자료로 답할 수 없는 금융 상식. AI도 모르면 None이고, 부른 쪽이 모른다고 답한다."""
-        known = explain_general(text, TERMS, self.explain_llm)
+    def _general(self, text: str, on_step, unfound: bool = True) -> list[Message] | None:
+        """상품 자료로 답할 수 없는 금융 상식. AI도 모르면 None이고, 부른 쪽이 모른다고 답한다. unfound: 한도나 세율을 찾지 못했을 때 그렇다고 말한다."""
+        found = answer_from_web(text, self.search, self.explain_llm) if self.search else None
+        if found == []:   # 찾아봐야 하는 한도나 세율인데 근거가 없다. AI가 기억하는 숫자는 옛것일 수 있고, 고객이 말한 숫자를 맞다고 할 수도 있어 의견으로도 답하지 않는다
+            return self._reply(NOT_CONFIRMED) if unfound else None
+        if found:
+            got = Answer(where="공공기관 글", lines=found)
+            self._note_answer(text, got, on_step)
+            return self._reply(f"{self._words(got)} {GENERAL}", sources=self._sources(got))
+        known = explain_general(text, self.explain_llm)
         if known is None:
             return None
         self._note_answer(text, Answer(where="일반 상식"), on_step, said=known)
@@ -427,7 +435,7 @@ class Chat:
     def _free(self, text: str, on_step, note: str = OPINION) -> list[Message] | None:
         """정해진 거절 문장 대신 AI가 자료와 앞 대화를 보고 답한다. 거짓말을 걸러 남는 말이 없으면 None이고, 부른 쪽이 정해진 문장으로 답한다."""
         products = [self._product(card.product_id) for card in self.shown]
-        said = answer_freely(text, products, risk_order(products) if products else "", self._talk(self.messages[:-1]), self.customer.risk_type, TERMS, self.explain_llm)
+        said = answer_freely(text, products, risk_order(products) if products else "", self._talk(self.messages[:-1]), self.customer.risk_type, self.explain_llm)
         if said is None:
             return None
         self._note_answer(text, Answer(where="AI 의견"), on_step, said=said)
@@ -440,7 +448,7 @@ class Chat:
 
     def _answer_other(self, text: str, product: Product, on_step) -> list[Message]:
         """추천하지 않은 상품. 그 상품의 자료만 읽고 답하며, 추천이 아니라는 것을 먼저 말한다."""
-        first = self.other != product.product_id
+        before, first = self.other, self.other != product.product_id
         self.other = product.product_id
         risky = not is_suitable(self.customer.risk_type, product) and product.risk_grade is not None
         words = TOO_RISKY if risky else NOT_RECOMMENDED if is_suitable(self.customer.risk_type, product) else NO_GRADE
@@ -448,8 +456,11 @@ class Chat:
         opening = words.format(name=product.product_name, risk=self.customer.risk_type) + " "
         known = " 고객의 투자성향보다 위험해서 추천할 수 없다." if risky else ""
         got = answer(f"{text}\n(고객이 묻는 상품은 1번 상품이다. 추천한 상품이 아니다.{known} 고객에게 맞는지, 사도 되는지 물으면 \"답할 수 없음\"을 고른다)",
-                     [product], "", [], TERMS, self.explain_llm)
+                     [product], "", [], self.explain_llm)
         self._note_answer(text, got, on_step, product_id=product.product_id)
+        if got.where == "금융 상식":   # "변액보험이 어떤 보험이에요?"처럼 낱말을 상품 이름으로 들었다. 묻고 있는 상품으로 남기지 않는다
+            self.other = before
+            return self._general(text, on_step) or self._free(text, on_step) or self._reply(NOT_CHECKED)
         if got.where == "없음":
             return self._not_written(f"{text} ({product.product_name})", opening)
         if not got.lines:
@@ -476,17 +487,18 @@ class Chat:
         return " ".join([*(line.text for line in got.lines), *([NOT_PROMISED] if past else [])])
 
     def _sources(self, got: Answer) -> list[Source]:
-        """같은 근거는 한 번만 보여 준다."""
-        return list({(line.source.label, line.source.text): line.source for line in got.lines}.values())
+        """같은 근거는 한 번만 보여 준다. 인터넷의 같은 글에서 긴 구절이 짧은 구절을 품고 있으면 긴 것만 보여 준다."""
+        shown = list({(line.source.label, line.source.text): line.source for line in got.lines}.values())
+        return [s for s in shown if not s.url or not any(s is not other and s.url == other.url and s.text in other.text for other in shown)]
 
     def _answer(self, text: str, on_step, number: int | None = None) -> list[Message]:
         """추천한 상품에 대한 물음. number는 고객이 말한 상품의 번호다. 견주는 물음에도 답하도록 추천한 상품을 모두 읽는다."""
         products, said = [self._product(card.product_id) for card in self.shown], self.messages[:-1]
         said = [m for n, m in enumerate(said) if not any(near.text.endswith((GENERAL, OPINION)) for near in said[n:n + 2])]   # 상식과 의견을 묻고 답한 것은 뺀다. 남겨 두면 AI가 그 말을 상품 자료처럼 근거로 댄다
-        got = answer(text, products, risk_order(products), self._talk(said), TERMS, self.explain_llm)
+        got = answer(text, products, risk_order(products), self._talk(said), self.explain_llm)
         self._note_answer(text, got, on_step)
-        if got.where == "없음" and number is None or got.where == "답할 수 없음" or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
-            general = self._general(text, on_step)
+        if got.where in ("없음", "금융 상식", "답할 수 없음") and number is None:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
+            general = self._general(text, on_step, unfound=got.where != "없음")   # 자료에 없는 상품의 사실은 금융회사에 물어볼 목록에 적는다
             if general:
                 return general
         if got.where == "없음":

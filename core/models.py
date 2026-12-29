@@ -25,13 +25,6 @@ class Product(BaseModel):
     details: dict[str, str] = {}   # 자료에 더 적힌 칸. 이름과 값을 그대로 담는다. 답하는 모델만 읽고, 고르는 모델과 검색은 읽지 않는다
 
 
-class Term(BaseModel):
-    """고객에게 쉽게 풀어 줄 낱말."""
-    word: str
-    meaning: str
-    source: Literal["우체국 금융용어사전", "우체국 금융용어사전, 직접 고침", "직접 씀"]
-
-
 class DemoQuestion(BaseModel):
     scenario: str
     question: str

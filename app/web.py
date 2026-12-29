@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from agents.llm import OllamaLLM
+from agents.web import Keenable, Search
 from app import members, pages, talking
 from app.catalog import Catalog, open_catalog
 from app.desk import Desk, Models
@@ -30,9 +31,9 @@ def _models() -> Models:
 
 
 def create_app(make_models: Callable[[], Models] = _models, catalog: Catalog | None = None, door: Door | None = None,
-               practice: bool = True) -> FastAPI:
-    """practice: 발표할 때 새 상품을 넣는 주소를 연다."""
-    desk = Desk(door or open_door(), catalog or open_catalog(), make_models)
+               practice: bool = True, search: Search | None = None) -> FastAPI:
+    """practice: 발표할 때 새 상품을 넣는 주소를 연다. search: 한도와 세율을 찾는 검색."""
+    desk = Desk(door or open_door(), catalog or open_catalog(), make_models, search)
     app = FastAPI(title="FinSafe Advisor", docs_url=None, redoc_url=None, openapi_url=None)
     pages.serve(app)
     for part in (pages, members, talking):
@@ -75,7 +76,7 @@ def main() -> None:
         os.environ.setdefault("DECISION_LOG_DIR", "logs/disclosed")
     elif os.environ.get("PRODUCT_INDEX_PATH"):   # 가상 상품으로 켠 공개용 화면의 지난 상담에 실제 상품 이름이 나오지 않게 따로 둔다
         os.environ.setdefault("DECISION_LOG_DIR", "logs/real")
-    uvicorn.run(create_app(), host="127.0.0.1", port=int(os.environ.get("UI_PORT", "7860")), log_level="warning")
+    uvicorn.run(create_app(search=Keenable(os.environ.get("KEENABLE_API_KEY"))), host="127.0.0.1", port=int(os.environ.get("UI_PORT", "7860")), log_level="warning")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,11 @@
-"""추천한 상품을 견주고 물음에 답하기(agents/explain.py). 근거가 상품 정보나 낱말 풀이에 있는 문장만 내보낸다."""
+"""추천한 상품을 견주고 물음에 답하기(agents/explain.py). 근거가 상품 정보에 있는 문장만 내보낸다."""
 import pytest
 
-from agents.explain import ALWAYS, ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in, without_number
+from agents.explain import ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, without_number
 from agents.llm import FakeLLM
-from core.fixtures import load_terms
-from core.models import Term
 
 RISE = "금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다"
 WHOLE = f"원금이 보장되지 않으며, {RISE}."
-DURATION = Term(word="듀레이션", meaning="채권에 투자한 돈을 돌려받는 데 걸리는 평균 기간. 길수록 금리가 바뀔 때 채권 값이 크게 움직인다.", source="우체국 금융용어사전, 직접 고침")
 ORDER = "1번이 2번보다 더 위험합니다."
 
 
@@ -17,19 +14,13 @@ def pair(product_by_id):
     return [product_by_id["F-003"], product_by_id["F-002"]]   # 5등급, 6등급
 
 
-@pytest.fixture
-def hard(pair):
-    """어려운 낱말이 글에 든 상품."""
-    return [pair[0].model_copy(update={"description": pair[0].description + " 듀레이션은 3년 안팎이다."}), pair[1]]
-
-
 def said(text, quote, number=1):
     return {"product_number": number, "text": text, "quote": quote}
 
 
-def ask(pair, *sentences, where="상품 정보", talk=(), terms=(DURATION,), question="2번 자세히 알려 주세요"):
+def ask(pair, *sentences, where="상품 정보", talk=(), question="2번 자세히 알려 주세요"):
     llm = FakeLLM([{"where": where, "sentences": list(sentences)}])
-    return answer(question, pair, ORDER, list(talk), list(terms), llm), llm
+    return answer(question, pair, ORDER, list(talk), llm), llm
 
 
 # ---- 답하기 ----
@@ -93,25 +84,14 @@ def test_the_model_is_told_to_speak_of_one_product_at_a_time():
     assert "한 문장에는 상품 하나만" in ANSWER_SYSTEM_PROMPT
 
 
-def test_a_word_is_explained_from_the_word_list(hard):
-    got, _ = ask(hard, said("돈을 돌려받는 데 걸리는 평균 기간이에요.", "돌려받는 데 걸리는 평균 기간", None), where="낱말 풀이", question="듀레이션이 뭐예요?")
-    [line] = got.lines
-    assert line.source.label == "낱말 풀이: 듀레이션 (우체국 금융용어사전, 직접 고침)" and line.source.text == DURATION.meaning
-
-
-def test_a_word_that_is_not_in_the_products_cannot_be_a_ground(pair):
-    got, _ = ask(pair, said("평균 기간이에요.", "돌려받는 데 걸리는 평균 기간", None), where="낱말 풀이")
-    assert got.lines == [] and got.dropped == 1
-
-
-@pytest.mark.parametrize("where", ["추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"])
+@pytest.mark.parametrize("where", ["금융 상식", "추천한 까닭", "없음", "답할 수 없음", "어느 상품인지 모름"])
 def test_other_answers_carry_no_sentences_of_the_model(pair, where):
     got, _ = ask(pair, said("제 생각에는 좋아요.", RISE, 2), where=where)
     assert (got.where, got.lines, got.dropped) == (where, [], 0)
 
 
 def test_an_answer_that_cannot_be_read(pair):
-    assert answer("수수료는요?", pair, ORDER, [], [], FakeLLM(["not json"])).where == "못 읽음"
+    assert answer("수수료는요?", pair, ORDER, [], FakeLLM(["not json"])).where == "못 읽음"
 
 
 def test_with_one_product_the_number_may_be_left_out(product_by_id):
@@ -119,11 +99,11 @@ def test_with_one_product_the_number_may_be_left_out(product_by_id):
     assert got.lines[0].source.label == "상품 설명"   # 상품이 하나면 번호를 붙이지 않는다
 
 
-def test_the_model_is_given_everything_it_may_use(hard):
-    _, llm = ask(hard, talk=[("고객", "노후 자금이에요"), ("AI", "두 상품을 찾았어요.")])
+def test_the_model_is_given_everything_it_may_use(pair):
+    _, llm = ask(pair, talk=[("고객", "노후 자금이에요"), ("AI", "두 상품을 찾았어요.")])
     [call] = llm.calls
     assert call["system"] == ANSWER_SYSTEM_PROMPT and "절대 지어내지 마세요" in call["system"]
-    for part in (hard[0].description, hard[1].description, ORDER, DURATION.meaning, "고객: 노후 자금이에요", "AI: 두 상품을 찾았어요.", "2번 자세히 알려 주세요"):
+    for part in (pair[0].description, pair[1].description, ORDER, "고객: 노후 자금이에요", "AI: 두 상품을 찾았어요.", "2번 자세히 알려 주세요"):
         assert part in call["user"]
 
 
@@ -168,31 +148,6 @@ def test_each_introduction_goes_to_the_product_it_names(pair):
 def test_products_are_shown_even_if_the_comparison_cannot_be_read(pair):
     got = compare(pair, FakeLLM(["not json"]))
     assert got.lines == {"F-003": [], "F-002": []} and got.dropped == 0
-
-
-# ---- 낱말 풀이 ----
-
-def test_only_words_written_in_the_products_are_given(pair):
-    other = Term(word="환헤지", meaning="m", source="직접 씀")
-    spaced = Term(word="환매 수수료", meaning="m", source="직접 씀")
-    assert terms_in(pair, [DURATION, other, spaced]) == [spaced]   # 띄어쓰기는 보지 않는다
-
-
-def test_facts_that_must_not_come_from_memory_are_always_shown(pair):
-    always = [t for t in load_terms() if t.word in ALWAYS]
-    assert len(always) == len(ALWAYS) == 6 and [t for t in terms_in(pair, load_terms()) if t in always] == always
-    for words in ("1억 원까지", "숫자가 작을수록 위험", "빚을 갚는 데 쓰이지 않습니다", "더 물어내지"):
-        assert any(words in t.meaning for t in always), words
-
-
-def test_what_a_fund_is_can_be_answered():
-    """"펀드가 정확히 뭐임?"에 환매의 뜻을 답했다. 낱말 풀이에 펀드가 없었다."""
-    assert "여러 사람의 돈을 모아" in next(t for t in load_terms() if t.word == "펀드").meaning
-
-
-def test_the_remaining_life_of_the_bonds_is_not_the_end_of_the_fund():
-    """"만기 언제야"에 펀드가 담은 채권의 잔존 만기를 답했다."""
-    assert "펀드의 만기가 아니다" in next(t for t in load_terms() if t.word == "잔존 만기").meaning
 
 
 # ---- 설명 글 말고 다른 칸 ----

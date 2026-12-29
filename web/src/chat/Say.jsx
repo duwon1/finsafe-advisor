@@ -8,9 +8,9 @@ import { mine } from './talk.js';
 const LONG = 130;   // 이보다 긴 원문은 몇 줄만 보여 준다
 const RISK = ['매우 높은 위험', '높은 위험', '다소 높은 위험', '보통 위험', '낮은 위험', '매우 낮은 위험'];   // 1등급부터 6등급까지의 공식 이름
 
-function Source({ text, label }) {
+function Source({ text, label, url }) {
   const [cut, setCut] = useState(text.length > LONG);
-  const line = <p className={cx('source', cut && 'cut')}>{label && <b>{label}</b>}<q>{text}</q></p>;
+  const line = <p className={cx('source', cut && 'cut')}>{label && <b>{url ? <a href={url} target="_blank" rel="noreferrer">{label}</a> : label}</b>}<q>{text}</q></p>;
   return text.length <= LONG ? line : <div>{line}{cut && <button type="button" className="more" onClick={() => setCut(false)}>더 보기</button>}</div>;
 }
 const Tuck = ({ title, children }) => <details className="proof"><summary>{title}</summary>{children}</details>;
