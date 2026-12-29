@@ -1,0 +1,12 @@
+/* 수록 펀드 찾기 */
+.fund-top { padding:32px clamp(20px,4vw,56px) 0; }
+.funds { min-height:80vh; max-width:1352px; padding:56px clamp(20px,4vw,56px) 90px; }
+.funds h1 { font-size:clamp(34px,4vw,54px); line-height:1.2; letter-spacing:-.035em; font-weight:300; } .funds .lead { margin-top:14px; max-width:640px; color:#d6d9dc; }
+.funds .field { margin-top:32px; max-width:640px; } .funds ::placeholder { color:var(--mute); opacity:1; } .sum { margin-top:26px; color:var(--mute); font-size:16px; }
+.firms { margin-top:12px; } .firms details { border-top:1px solid var(--edge); } .firms details:last-child { border-bottom:1px solid var(--edge); }
+.firms summary { display:flex; align-items:center; gap:14px; min-height:64px; cursor:pointer; list-style:none; } .firms summary::-webkit-details-marker { display:none; }
+.firms h2 { font-size:19px; font-weight:600; } .firms summary span { flex:none; color:var(--mute); font-size:16px; } .firms summary:hover h2 { color:var(--gold); }
+.firms summary::after { content:""; flex:none; width:9px; height:9px; margin:0 6px 5px auto; border:solid var(--mute); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); } .firms [open] > summary::after { margin-bottom:-5px; transform:rotate(-135deg); }
+.firms ul { padding-bottom:18px; } .firms li { display:grid; grid-template-columns:minmax(0,1fr) 110px 190px; gap:4px 28px; padding:12px 0; border-top:1px solid #ffffff14; font-size:16px; }
+.firms li b { font-weight:500; } .firms li span { color:var(--mute); } .firms mark { background:none; color:var(--gold); }
+@media (max-width:820px) { .fund-top { padding-top:20px; } .funds { padding-top:36px; } .firms li { grid-template-columns:auto 1fr; gap:2px 14px; } .firms li b { grid-column:1/-1; } }

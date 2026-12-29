@@ -13,8 +13,8 @@ from search.embedder import OllamaEmbedder
 from search.index import Retriever, build_index
 
 FICTIONAL_NOTE = "여기 나오는 상품은 실제로 판매하는 상품이 아닙니다."
-REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」입니다. 추천만 제공하며, 실제로 가입되지 않습니다."
-DISCLOSED_NOTE = "상품 정보는 금융감독원 전자공시에 올라온 증권신고서에서 가져왔습니다. 추천만 제공하며, 실제로 가입되지 않습니다."
+REAL_NOTE = "상품 정보는 AI Hub의 「금융상품·서비스 및 소비자 특성 데이터」입니다."
+DISCLOSED_NOTE = "상품 정보는 금융감독원 전자공시에 올라온 증권신고서에서 가져왔습니다."
 EMBED_TIMEOUT = 60   # 초
 
 
@@ -22,7 +22,8 @@ EMBED_TIMEOUT = 60   # 초
 class Catalog:
     products: list[Product]
     retriever: Retriever | None
-    note: str   # 메인 화면에 적는 상품의 출처
+    note: str   # 푸터에 적는 상품의 출처
+    listed: bool = True   # 로그인하지 않은 사람에게도 목록을 보여 줘도 되는가(수록 펀드 찾기)
 
 
 def _on_screen(product: Product) -> Product:
@@ -40,4 +41,4 @@ def open_catalog() -> Catalog:
         products = load_products(Path(disclosed))
         return Catalog(products, Retriever(build_index(products, embedder), embedder), DISCLOSED_NOTE)
     products, retriever = open_retriever(embedder)
-    return Catalog(products, retriever, REAL_NOTE)
+    return Catalog(products, retriever, REAL_NOTE, listed=False)

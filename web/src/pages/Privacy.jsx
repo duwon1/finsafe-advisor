@@ -1,3 +1,4 @@
+import { Foot } from '../parts/Foot.jsx';
 import { Gate } from '../parts/Gate.jsx';
 
 const ITEMS = [
@@ -14,12 +15,15 @@ const ITEMS = [
 
 export function Privacy() {
   return (
-    <Gate>
-      <main className="doc">
-        <h1>개인정보 처리방침</h1>
-        <p className="lead">핀세이프가 수집하는 정보와 사용 목적, 삭제 방법을 안내합니다. 2026년 12월 29일부터 적용됩니다.</p>
-        <dl>{ITEMS.map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
-      </main>
-    </Gate>
+    <>
+      <Gate>
+        <main className="doc">
+          <h1>개인정보 처리방침</h1>
+          <p className="lead">핀세이프가 수집하는 정보와 사용 목적, 삭제 방법을 안내합니다. 2026년 12월 29일부터 적용됩니다.</p>
+          <dl>{ITEMS.map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
+        </main>
+      </Gate>
+      <Foot />
+    </>
   );
 }

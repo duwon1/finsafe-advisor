@@ -50,13 +50,17 @@ def routes(desk: Desk) -> APIRouter:
         """발표용 주소(?demo)를 다음 화면까지 가져간다(web/src/parts/server.js의 keep과 같다)."""
         return RedirectResponse(path + ("?demo" if "demo" in request.query_params else ""), 303)
 
+    def noted(name: str) -> str:
+        """푸터의 상품 출처를 지금 쓰는 상품에 맞춘 화면."""
+        return (STATIC / f"{name}.html").read_text(encoding="utf-8").replace(FICTIONAL_NOTE, desk.catalog.note)
+
     @router.get("/")
     def main_page(request: Request) -> HTMLResponse:
-        text = (STATIC / "index.html").read_text(encoding="utf-8")
+        text = noted("index")
         with suppress(Unreachable):   # Supabase에 닿지 않아 모르면 "로그인"으로 둔다. 눌러도 들어와 있으면 상담으로 간다
             if desk.door.who(request) is not None:
                 text = text.replace(SIGN_IN, SIGN_OUT)
-        return HTMLResponse(text.replace(FICTIONAL_NOTE, desk.catalog.note), headers=FRESH)
+        return HTMLResponse(text, headers=FRESH)
 
     @router.get("/login")
     def login_page(request: Request):
@@ -77,8 +81,18 @@ def routes(desk: Desk) -> APIRouter:
         return _page("chat") if request.cookies.get(CHAT) else to(request, "/profile")
 
     @router.get("/privacy")
-    def privacy_page() -> FileResponse:
-        return _page("privacy")
+    def privacy_page() -> HTMLResponse:
+        return HTMLResponse(noted("privacy"), headers=FRESH)
+
+    @router.get("/funds")
+    def funds_page() -> FileResponse:
+        return _page("funds")
+
+    @router.get("/api/funds")
+    def funds() -> dict:
+        """AI가 쓰는 상품 가운데 펀드. 로그인하지 않아도 본다."""
+        shown = desk.catalog.products if desk.catalog.listed else []
+        return {"note": desk.catalog.note, "funds": [{"name": p.product_name, "company": p.company, "kind": p.product_type, "grade": p.risk_grade} for p in shown if p.category == "증권"]}
 
     if desk.door.kind == "google":
         @router.get("/auth/callback")

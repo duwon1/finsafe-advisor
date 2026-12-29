@@ -400,7 +400,7 @@ def test_main_page_shows_whether_you_are_signed_in(open_client):
 def test_every_file_a_page_asks_for_is_served(open_client):
     """화면 파일이 하나라도 빠지면 배경이 까맣게 되거나 챗봇이 멈춘다."""
     client = open_client(who="A")
-    todo, seen = ["/", "/login", "/profile", "/chat", "/privacy", "/survey", "/static/signin.html"], set()
+    todo, seen = ["/", "/login", "/profile", "/chat", "/privacy", "/survey", "/funds", "/static/signin.html"], set()
     todo[1:2] = ["/static/login.html"]   # 로그인한 뒤에는 /login이 /chat으로 넘어간다
     while todo:
         path = todo.pop()
@@ -480,7 +480,7 @@ def test_the_types_are_explained_the_same_way_everywhere(open_client):
         assert f"<b>{risk_type}</b>{words}<" in page
 
 
-@pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy", "survey"])
+@pytest.mark.parametrize("name", ["index", "login", "signin", "arrive", "profile", "chat", "privacy", "survey", "funds"])
 def test_every_screen_carries_the_korean_name(open_client, name):
     """사이트 이름은 한글 "핀세이프"다. FinSafe Advisor는 프로젝트 이름이라 고객 화면에 나오지 않는다 (작성자 결정 2026-12-28)."""
     client = open_client()
@@ -493,7 +493,7 @@ def test_every_screen_carries_the_korean_name(open_client, name):
 def test_screens_look_like_a_real_service(open_client):
     """자료에는 "가상"을 붙여 두지만, 고객이 보는 화면에는 나오지 않는다 (작성자 결정 2026-12-25)."""
     client = open_client(who="A")
-    screens = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy", "/survey")] + [client.get("/api/survey").text]
+    screens = [client.get(path).text for path in ("/", "/static/login.html", "/static/signin.html", "/profile", "/chat", "/privacy", "/survey", "/funds")] + [client.get("/api/survey").text, client.get("/api/funds").text]
     later = [file.read_text(encoding="utf-8") for file in (pages.STATIC.parents[1] / "web/src").rglob("*.jsx")]   # 누른 뒤에야 나오는 글은 HTML에 없다
     assert any("결과 보기" in words for words in later)
     shown = [open_catalog().note, *(f"{p.product_name} {p.company}" for p in open_catalog().products), *(a["label"] for a in demo_accounts())]

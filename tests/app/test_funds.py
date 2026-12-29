@@ -1,0 +1,68 @@
+"""푸터와 수록 펀드 찾기(/funds). AI가 쓰는 상품 목록이 그대로 나오고, 보여 줄 수 없는 자료는 나가지 않는다."""
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import door, web
+from app.catalog import DISCLOSED_NOTE, FICTIONAL_NOTE, REAL_NOTE, Catalog, open_catalog
+from core.models import Product
+
+FUND = Product(product_id="D-1", category="증권", product_type="채권형", product_name="국공채 1호", company="하나자산운용", risk_grade=5, description="국채에 투자합니다.")
+DEPOSIT = Product(product_id="D-2", category="예금", product_type="정기예금", product_name="정기예금", company="하나은행", description="예금입니다.")
+
+
+def client(catalog=None):
+    return TestClient(web.create_app(catalog=catalog, door=door.PasswordDoor()))
+
+
+def test_the_funds_the_ai_uses_are_listed_without_signing_in():
+    got = client(Catalog([FUND, DEPOSIT], None, DISCLOSED_NOTE)).get("/api/funds")
+    assert got.status_code == 200
+    assert got.json() == {"note": DISCLOSED_NOTE, "funds": [{"name": "국공채 1호", "company": "하나자산운용", "kind": "채권형", "grade": 5}]}   # 예금은 펀드가 아니다
+
+
+def test_a_new_catalog_changes_the_list():
+    """따로 적어 둔 목록이면 상품을 바꿨을 때 어긋난다."""
+    other = FUND.model_copy(update={"product_name": "국공채 2호"})
+    assert [f["name"] for f in client(Catalog([other], None, DISCLOSED_NOTE)).get("/api/funds").json()["funds"]] == ["국공채 2호"]
+
+
+def test_products_of_ai_hub_are_never_listed(monkeypatch):
+    """승인받지 않은 사람에게 보여 줄 수 없는 자료다. 로그인 없이 여는 화면에 나오면 안 된다."""
+    monkeypatch.delenv("PRODUCT_FILE", raising=False)
+    monkeypatch.setenv("PRODUCT_INDEX_PATH", "색인.npz")
+    monkeypatch.setattr("app.catalog.open_retriever", lambda embedder: ([FUND], "검색기"))
+    got = client(open_catalog()).get("/api/funds")
+    assert got.json() == {"note": REAL_NOTE, "funds": []} and FUND.product_name not in got.text
+
+
+def test_the_page_opens_without_signing_in():
+    page = client().get("/funds")
+    assert page.status_code == 200 and "수록 펀드 찾기" in page.text and '<link rel="preload" href="/api/funds" as="fetch" crossorigin>' in page.text
+
+
+@pytest.mark.parametrize("path", ["/", "/privacy", "/funds"])
+def test_the_footer_leads_to_the_list_and_the_notices(path):
+    page = client().get(path).text
+    foot = re.search('<footer class="site-foot">.*</footer>', page, re.S)[0]
+    assert {"/login", "/funds", "/privacy"} <= set(re.findall('href="([^"]+)"', foot))
+    for words in ("예금자보호법에 따라 보호되지 않습니다", "금융회사가 아니며", "개인이 만들어 운영합니다"):
+        assert words in foot
+
+
+@pytest.mark.parametrize("path", ["/", "/privacy"])
+def test_the_footer_says_where_the_products_come_from(path):
+    assert FICTIONAL_NOTE in client().get(path).text
+    page = client(Catalog([FUND], None, DISCLOSED_NOTE)).get(path).text
+    assert DISCLOSED_NOTE in page and FICTIONAL_NOTE not in page
+
+
+def test_the_list_never_says_the_wrong_source_while_it_loads():
+    """출처는 목록과 함께 온다. HTML에 미리 적어 두면 실제 펀드에도 "실제로 판매하는 상품이 아닙니다"가 잠깐 보인다."""
+    assert FICTIONAL_NOTE not in client().get("/funds").text
+
+
+@pytest.mark.parametrize("name", ["login", "signin", "profile", "survey", "chat"])
+def test_screens_for_one_task_have_no_footer(name):
+    assert 'class="site-foot"' not in client().get(f"/static/{name}.html").text

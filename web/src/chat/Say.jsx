@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { cx } from '../parts/cx.js';
+import { RISK } from '../parts/risk.js';
 import { Check, Heard } from './Living.jsx';
 import { correct, rest, still } from './motion.js';
 import { mine } from './talk.js';
 
 const LONG = 130;   // 이보다 긴 원문은 몇 줄만 보여 준다
-const RISK = ['매우 높은 위험', '높은 위험', '다소 높은 위험', '보통 위험', '낮은 위험', '매우 낮은 위험'];   // 1등급부터 6등급까지의 공식 이름
 
 function Source({ text, label, url }) {
   const [cut, setCut] = useState(text.length > LONG);

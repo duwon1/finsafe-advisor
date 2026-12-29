@@ -1,4 +1,5 @@
 import { Brand } from '../parts/Brand.jsx';
+import { Foot } from '../parts/Foot.jsx';
 
 const STEPS = [
   ['투자성향 확인', '진단 결과를 알면 바로 선택하고, 모르면 11개 문항으로 확인합니다.'],
@@ -47,10 +48,10 @@ export function Main() {
         <section className="scene how" data-pose="how">
           <Rows title="이용 순서" rows={STEPS} />
           <Rows title="유의 사항" rows={LIMITS} />
-          {/* 가운데 문장은 서버가 보여 주는 상품에 맞춰 바꿔 보낸다(app/catalog.py) */}
-          <div className="end"><p>개인이 만든 서비스입니다. 여기 나오는 상품은 실제로 판매하는 상품이 아닙니다. <a href="/privacy">개인정보 처리방침</a></p><Start /></div>
+          <div className="end"><Start /></div>
         </section>
       </main>
+      <Foot />
     </>
   );
 }

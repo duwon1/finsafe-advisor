@@ -42,7 +42,7 @@ def test_words_from_the_server_are_only_put_in_as_text():
         assert not re.search("dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML", file.read_text(encoding="utf-8")), file.name
 
 
-@pytest.mark.parametrize("name, live", [("index", False), ("signin", False), ("arrive", False), ("privacy", False), ("login", True), ("profile", True), ("survey", True), ("chat", True)])
+@pytest.mark.parametrize("name, live", [("index", False), ("signin", False), ("arrive", False), ("privacy", False), ("login", True), ("profile", True), ("survey", True), ("chat", True), ("funds", True)])
 def test_react_is_only_sent_to_the_screens_that_change(name, live):
     """글이 고정된 화면은 HTML로만 나간다. 첫 화면이 React를 기다리지 않는다."""
     todo, seen = re.findall(r"/static/assets/([\w.-]+\.js)", (ROOT / f"app/static/{name}.html").read_text(encoding="utf-8")), set()
