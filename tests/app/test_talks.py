@@ -87,6 +87,20 @@ def test_a_turn_that_was_never_given_back_ends_by_itself(box, monkeypatch):
     assert box().get("1") == t.Kept(state=talk("1", "안녕")) and box().take_turn(talk("1", "안녕"))   # 답하지 못한 말도 더는 보이지 않는다
 
 
+def test_a_deleted_talk_is_gone_and_only_its_owner_can_delete_it(box):
+    keep(box(), talk("1", "안녕"))
+    keep(box(), talk("2", "남길 말"))
+    assert not box("C-B").delete("1") and not box(visitor="v2").delete("1") and not box().delete("없음") and box().get("1")
+    assert box().delete("1") and box().get("1") is None and not box().delete("1")
+    assert [h.chat_id for h in box().past()] == ["2"]
+
+
+def test_an_answer_does_not_bring_a_deleted_talk_back(box):
+    turn = box().take_turn(talk("1", "안녕"), "두 번째 말")
+    assert box().delete("1")
+    assert not box().save(talk("1", "안녕", "두 번째 말"), turn) and box().get("1") is None and box().past() == []
+
+
 def test_the_decision_log_is_written_next_to_the_talk(box, tmp_path):
     log = DecisionLog(customer_id="C-A", question="q")
     keep(box(), talk("1", "안녕", log=log))

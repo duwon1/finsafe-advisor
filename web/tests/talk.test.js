@@ -46,3 +46,7 @@ test('답을 만드는 동안에는 지난 상담 목록을 그대로 둔다', (
   const s = talk(loaded([ai('인사')], { talks: [{ chat_id: 'a' }] }), { type: 'loaded', messages: [ai('인사')], suggestions: [], choosable: [], busy: true, pending: null, talks: null });
   assert.deepEqual(s.talks, [{ chat_id: 'a' }]);
 });
+test('지운 상담만 목록에서 빠지고 대화는 그대로다', () => {
+  const s = talk(loaded([ai('인사')], { talks: [{ chat_id: 'a' }, { chat_id: 'b' }] }), { type: 'deleted', chat_id: 'a' });
+  assert.deepEqual([s.talks, s.messages.length], [[{ chat_id: 'b' }], 1]);
+});

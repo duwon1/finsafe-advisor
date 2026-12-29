@@ -434,6 +434,16 @@ def test_it_answers_instead_of_refusing(make, told_first):
     assert "안정형" in chat.explain_llm.free and "번 상품" in chat.explain_llm.free and f"고객: {WISH}" in chat.explain_llm.free
 
 
+def test_the_reply_buttons_stay_after_an_opinion(make):
+    """금액을 물은 뒤 "둘 중에 뭐가 좋아?"라고 하면 금액 버튼이 사라졌다."""
+    chat = make([turn("원하는 것"), {}, turn("상품 질문")])
+    chat.explain_llm.thinks = "아직 추천한 상품이 없습니다."
+    chat.say("추천해 주세요")
+    before = chat.suggestions()
+    [answer] = chat.say("둘 중에 뭐가 좋아?")
+    assert answer.text.endswith(c.OPINION) and before == chat.suggestions() != c.FIRST_WORDS
+
+
 def test_small_talk_gets_an_answer_without_the_note(make):
     chat = make([turn("그 밖"), turn("상품 질문"), named("없는 상품"), {"numbers": []}])
     chat.explain_llm.thinks = "안녕하세요. 무엇을 도와드릴까요?"

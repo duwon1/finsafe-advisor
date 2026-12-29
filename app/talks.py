@@ -48,7 +48,9 @@ class Talks(Protocol):
     def take_turn(self, state: TalkState, pending: str | None = None) -> Turn | None:
         """답을 만들 차례를 잡고, 지금 저장돼 있는 상담을 돌려준다. 처음이면 state를 넣는다. 이미 만들고 있거나 남의 상담이면 None."""
     def save(self, state: TalkState, turn: Turn) -> bool:
-        """넣고 차례를 돌려준다. 너무 오래 걸려 차례가 다른 말로 넘어갔으면 넣지 않고 False."""
+        """넣고 차례를 돌려준다. 너무 오래 걸려 차례가 다른 말로 넘어갔거나 상담이 지워졌으면 넣지 않고 False."""
+    def delete(self, chat_id: str) -> bool:
+        """지운다. 답을 만드는 중이어도 지우고, 그 답은 save가 넣지 않는다. 없거나 남의 상담이면 False."""
 
 
 def _now() -> datetime:
@@ -100,6 +102,13 @@ class FileTalks:
         if state.log:
             state.log.save()
         return True
+
+    def delete(self, chat_id: str) -> bool:
+        with self._lock:
+            mine = self._mine(chat_id) is not None
+            if mine:
+                self._path(chat_id).unlink()
+        return mine
 
     # ---- 안에서 쓰는 것 ----
 
@@ -174,6 +183,9 @@ class SupabaseTalks:
 
     def save(self, state: TalkState, turn: Turn) -> bool:
         return self._if_mine(state.chat_id, turn.until, self._row(state))
+
+    def delete(self, chat_id: str) -> bool:
+        return bool(_UUID.fullmatch(chat_id) and self.base.remove(self.access, "talks", select="chat_id", chat_id=f"eq.{chat_id}"))
 
     def _if_mine(self, chat_id: str, until: datetime, values: dict) -> bool:
         """아직 내 차례일 때만 고친다."""

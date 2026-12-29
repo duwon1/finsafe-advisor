@@ -126,6 +126,9 @@ class FakeSupabase:
         if request.method == "PATCH":
             for row in found:
                 row.update(body)
+        if request.method == "DELETE":
+            assert "chat_id" in query   # 조건 없이 보내면 자기 줄이 모두 지워진다
+            self.tables[table] = [r for r in rows if r not in found]
         if "order" in query:
             assert query["order"] == "created_at.desc"
             found.sort(key=lambda r: r["created_at"], reverse=True)

@@ -82,6 +82,10 @@ class Supabase:
         """고친 줄에서 select의 칸만 돌려준다. 맞는 줄이 없으면 빈 목록이다."""
         return self._send("PATCH", f"/rest/v1/{table}", access, params={**where, "select": select}, json=values, prefer="return=representation").json()
 
+    def remove(self, access: str, table: str, select: str, **where: str) -> list[dict]:
+        """지운 줄에서 select의 칸만 돌려준다. 맞는 줄이 없으면 빈 목록이다."""
+        return self._send("DELETE", f"/rest/v1/{table}", access, params={**where, "select": select}, prefer="return=representation").json()
+
     def call(self, access: str, function: str):
         response = self._send("POST", f"/rest/v1/rpc/{function}", access)
         return response.json() if response.content else None   # 돌려줄 것이 없는 함수는 빈 답이 온다

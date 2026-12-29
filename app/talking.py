@@ -15,14 +15,15 @@ from app.desk import Desk, Here
 from app.members import about
 from app.steps import step_view
 from app.supabase import Unreachable
-from app.talks import Unreadable
+from app.talks import Kept, Unreadable
 from core.decision_log import LogEntry
 from core.models import Product
 from search.embedder import SearchError
 
 SERVER_DOWN = "지금은 상담할 수 없습니다. 잠시 후 다시 시도해 주세요."
 NO_TALK = "이 상담 내역은 불러올 수 없습니다."
-MOVED = "다른 창에서 새 상담을 시작했습니다. 이 상담에서 다시 말씀해 주세요."
+MOVED = "다른 창에서 새 상담을 시작했거나 다른 상담을 열었습니다. 이 상담에서 다시 말씀해 주세요."
+OTHER_RISK = "투자성향이 바뀌기 전의 상담이라 이어서 상담할 수 없습니다. 새 상담을 이용해 주세요."
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
@@ -55,6 +56,13 @@ def _view(chat: Chat, start: int = 0) -> dict:
 def _same_talk(chat_id: str | None, here: Here) -> None:
     if chat_id not in (None, here.kept.state.chat_id):
         raise HTTPException(409, MOVED)
+
+
+def _found(here: Here, chat_id: str) -> Kept:
+    with suppress(Unreadable):
+        if found := here.person.talks.get(chat_id):
+            return found
+    raise HTTPException(404, NO_TALK)
 
 
 def _failed(error: Exception) -> None:
@@ -130,13 +138,25 @@ def routes(desk: Desk) -> APIRouter:
 
     @router.get("/api/talks/{chat_id}")
     def talk(chat_id: str, here: Talking) -> dict:
-        try:
-            found = here.person.talks.get(chat_id)
-        except Unreadable:
-            found = None
-        if found is None:
-            raise HTTPException(404, NO_TALK)
+        found = _found(here, chat_id)
         return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
+
+    @router.post("/api/talks/{chat_id}/open")
+    def open_past(chat_id: str, response: Response, here: Talking) -> dict:
+        """지난 상담을 지금 상담으로 한다. 예전 성향으로 한 상담이면 잇지 않고 까닭을 준다."""
+        if not desk.fits(here.person, _found(here, chat_id)):
+            return {"ok": False, "text": OTHER_RISK}
+        desk.open_talk(response, chat_id)
+        return {"ok": True}
+
+    @router.post("/api/talks/{chat_id}/delete")
+    def delete(chat_id: str, response: Response, here: Talking) -> dict:
+        with suppress(Unreadable):
+            if here.person.talks.delete(chat_id):
+                if chat_id == here.kept.state.chat_id:
+                    desk.open_talk(response)
+                return {"ok": True}
+        raise HTTPException(404, NO_TALK)
 
     return router
 
