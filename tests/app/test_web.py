@@ -284,6 +284,16 @@ def test_main_page_says_where_the_products_come_from(open_client):
     assert REAL_NOTE in real.get("/").text and FICTIONAL_NOTE not in real.get("/").text
 
 
+def test_main_page_shows_whether_you_are_signed_in(open_client):
+    """들어와 있어도 늘 "로그인"이라고 적혀 있어서, 로그인했는지 알 수 없었다."""
+    client = open_client()
+    assert ">로그인</a>" in client.get("/").text and "로그아웃" not in client.get("/").text
+    client.post("/api/login", json=ACCOUNT["A"])
+    assert ">로그아웃</button>" in client.get("/").text and ">로그인</a>" not in client.get("/").text
+    client.post("/api/logout")
+    assert ">로그인</a>" in client.get("/").text
+
+
 def test_every_file_a_page_asks_for_is_served(open_client):
     """화면 파일이 하나라도 빠지면 배경이 까맣게 되거나 챗봇이 멈춘다."""
     client = open_client(who="A")

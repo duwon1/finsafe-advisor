@@ -21,6 +21,7 @@ const Scene = ({ pose, first, children }) => <section className={first ? 'scene 
 export function Main() {
   return (
     <>
+      {/* 들어와 있으면 서버가 "로그인"을 로그아웃 단추로 바꿔 보낸다(app/pages.py) */}
       <header className="top"><Brand /><a className="line" href="/login">로그인</a></header>
       <main>
         <Scene pose="hero" first>

@@ -1,5 +1,10 @@
 // 메인 화면의 움직임: 화면 가운데에 온 장면에 맞춰 시계의 밝기를 바꾸고, 글이 시계와 겹치면 시계를 더 어둡게 한다.
 export function start(root, ready) {
+  root.querySelector('#signout')?.addEventListener('click', async e => {
+    e.target.disabled = true;
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {});   // 안 됐으면 다시 연 화면에 로그아웃이 그대로 보인다
+    location.reload();
+  });
   if (new URLSearchParams(location.search).has('demo')) for (const a of root.querySelectorAll('a[href="/login"]')) a.href += '?demo';   // 발표용 주소를 챗봇까지 가져간다
   const over = new AbortController();
   ready.then(clock => over.signal.aborted || follow(root, clock, over.signal));

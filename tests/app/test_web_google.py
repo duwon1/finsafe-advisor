@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from agents.llm import FakeLLM  # noqa: E402
 from app import desk, talking, web  # noqa: E402
 from app import door as d  # noqa: E402
-from app.supabase import Supabase  # noqa: E402
+from app.supabase import Supabase, Unreachable  # noqa: E402
 from search.embedder import SearchError  # noqa: E402
 from fake_supabase import CLIENT, KEY, URL, FakeSupabase  # noqa: E402
 from test_web import ACCOUNT, CAUTIONS, COMPARED, DEPOSIT, FULL, LOSS, WISH, Down, past, say  # noqa: E402
@@ -85,6 +85,18 @@ def test_from_google_to_the_summary(member, fake):
     client.post("/api/chat/choose", json={"product_id": "F-001"})
     summary = say(client, "아니요, 원금을 잃을 수 있습니다")[-1]["messages"][-1]["summary"]
     assert (summary["product_id"], summary["understood"]) == ("F-001", "확인함")
+
+
+def test_main_page_shows_whether_the_member_is_signed_in(member, monkeypatch):
+    client = member()
+    assert ">로그아웃</button>" in client.get("/").text
+    client.post("/api/logout")
+    assert ">로그인</a>" in client.get("/").text
+
+    def off(*_):
+        raise Unreachable("꺼짐")
+    monkeypatch.setattr(d.GoogleDoor, "who", off)   # Supabase에 닿지 않아도 첫 화면은 열린다
+    assert client.get("/").status_code == 200 and ">로그인</a>" in client.get("/").text
 
 
 def test_only_the_five_risk_types_can_be_chosen(member):

@@ -1,5 +1,6 @@
 """화면의 주소. 화면은 web/에서 React로 쓰고 빌드해 app/static에 둔 것이다. 누구에게 어느 화면을 줄지는 여기서 정한다."""
 import mimetypes
+from contextlib import suppress
 from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, Request
@@ -13,6 +14,7 @@ from app.supabase import Unreachable
 
 STATIC = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("font/woff2", ".woff2")   # 윈도우의 파이썬은 모르는 형식이라, 알려 주지 않으면 이미 압축된 글꼴을 또 압축한다
+SIGN_IN, SIGN_OUT = '<a class="line" href="/login">로그인</a>', '<button class="line" id="signout" type="button">로그아웃</button>'   # 메인 화면 오른쪽 위. 누르면 하는 일은 web/src/entries/main.js
 FRESH = {"Cache-Control": "no-store"}   # 담아 두면 로그아웃한 뒤에도 뒤로 가기로 대화가 보인다
 
 
@@ -45,8 +47,11 @@ def routes(desk: Desk) -> APIRouter:
             return True
 
     @router.get("/")
-    def main_page() -> HTMLResponse:
+    def main_page(request: Request) -> HTMLResponse:
         text = (STATIC / "index.html").read_text(encoding="utf-8")
+        with suppress(Unreachable):   # Supabase에 닿지 않아 모르면 "로그인"으로 둔다. 눌러도 들어와 있으면 상담으로 간다
+            if desk.door.who(request) is not None:
+                text = text.replace(SIGN_IN, SIGN_OUT)
         return HTMLResponse(text.replace(FICTIONAL_NOTE, desk.catalog.note), headers=FRESH)
 
     @router.get("/login")
