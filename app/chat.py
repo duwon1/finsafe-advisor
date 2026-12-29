@@ -493,6 +493,10 @@ class Chat:
             about = f" ({self.shown[number - 1].name})" if number and len(self.shown) > 1 else ""   # 요약에는 번호가 없다
             return self._not_written(text + about)
         if got.where == "추천한 까닭":
+            opinion = len(self.messages) > 1 and self.messages[-2].text.endswith(OPINION)   # 의견 바로 뒤의 "왜요?"는 그 의견의 까닭을 묻는다
+            because = self._free(text, on_step) if opinion else None
+            if because:
+                return because
             fits = [f"{n}번: {'. '.join(card.fits)}." for n, card in enumerate(self.shown, 1) if card.fits]
             return self._reply(" ".join([*fits, WHY_THESE]))
         fixed = {"답할 수 없음": CANNOT_ANSWER, "어느 상품인지 모름": WHICH_PRODUCT}.get(got.where) or (None if got.lines else NOT_CHECKED)

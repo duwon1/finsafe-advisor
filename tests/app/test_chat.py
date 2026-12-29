@@ -434,6 +434,17 @@ def test_it_answers_instead_of_refusing(make, told_first):
     assert "안정형" in chat.explain_llm.free and "번 상품" in chat.explain_llm.free and f"고객: {WISH}" in chat.explain_llm.free
 
 
+def test_why_after_an_opinion_explains_the_opinion(make):
+    """"2번이 더 맞습니다"에 "왜요?"라고 하면 의견의 까닭이 아니라 처음에 두 상품을 추천한 까닭이 나왔다."""
+    chat = recommended(make, [turn("상품 질문")] * 3, guide=[told(where="답할 수 없음"), told(where="추천한 까닭"), told((1, "환매수수료는 없어요.", FEE)), told(where="추천한 까닭")])
+    chat.explain_llm.thinks = THINKS
+    chat.say("둘 중에 뭐가 좋아?")
+    assert chat.say("왜요?")[-1].text == OPINION
+    chat = recommended(make, [turn("상품 질문")], guide=[told(where="추천한 까닭")])
+    chat.explain_llm.thinks = THINKS
+    assert chat.say("왜 이 상품을 추천했어요?")[-1].text.endswith(c.WHY_THESE)
+
+
 def test_the_reply_buttons_stay_after_an_opinion(make):
     """금액을 물은 뒤 "둘 중에 뭐가 좋아?"라고 하면 금액 버튼이 사라졌다."""
     chat = make([turn("원하는 것"), {}, turn("상품 질문")])
