@@ -23,7 +23,7 @@ class Catalog:
     products: list[Product]
     retriever: Retriever | None
     note: str   # 푸터에 적는 상품의 출처
-    listed: bool = True   # 로그인하지 않은 사람에게도 목록을 보여 줘도 되는가(수록 펀드 찾기)
+    listed: bool = False   # 로그인하지 않은 사람에게도 목록을 보여 줘도 되는가(수록 펀드 찾기). 적지 않으면 보여 주지 않는다
 
 
 def _on_screen(product: Product) -> Product:
@@ -34,11 +34,11 @@ def _on_screen(product: Product) -> Product:
 def open_catalog() -> Catalog:
     disclosed = os.environ.get("PRODUCT_FILE")
     if not disclosed and not os.environ.get("PRODUCT_INDEX_PATH"):
-        return Catalog([_on_screen(p) for p in load_products()], None, FICTIONAL_NOTE)
+        return Catalog([_on_screen(p) for p in load_products()], None, FICTIONAL_NOTE, listed=True)
     import ollama
     embedder = OllamaEmbedder(client=ollama.Client(timeout=EMBED_TIMEOUT))
     if disclosed:   # 몇십 개라 켤 때마다 색인을 만들어도 금방이다
         products = load_products(Path(disclosed))
-        return Catalog(products, Retriever(build_index(products, embedder), embedder), DISCLOSED_NOTE)
+        return Catalog(products, Retriever(build_index(products, embedder), embedder), DISCLOSED_NOTE, listed=True)
     products, retriever = open_retriever(embedder)
-    return Catalog(products, retriever, REAL_NOTE, listed=False)
+    return Catalog(products, retriever, REAL_NOTE)

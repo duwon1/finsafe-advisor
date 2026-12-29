@@ -17,7 +17,7 @@ def client(catalog=None):
 
 
 def test_the_funds_the_ai_uses_are_listed_without_signing_in():
-    got = client(Catalog([FUND, DEPOSIT], None, DISCLOSED_NOTE)).get("/api/funds")
+    got = client(Catalog([FUND, DEPOSIT], None, DISCLOSED_NOTE, listed=True)).get("/api/funds")
     assert got.status_code == 200
     assert got.json() == {"note": DISCLOSED_NOTE, "funds": [{"name": "국공채 1호", "company": "하나자산운용", "kind": "채권형", "grade": 5}]}   # 예금은 펀드가 아니다
 
@@ -25,7 +25,7 @@ def test_the_funds_the_ai_uses_are_listed_without_signing_in():
 def test_a_new_catalog_changes_the_list():
     """따로 적어 둔 목록이면 상품을 바꿨을 때 어긋난다."""
     other = FUND.model_copy(update={"product_name": "국공채 2호"})
-    assert [f["name"] for f in client(Catalog([other], None, DISCLOSED_NOTE)).get("/api/funds").json()["funds"]] == ["국공채 2호"]
+    assert [f["name"] for f in client(Catalog([other], None, DISCLOSED_NOTE, listed=True)).get("/api/funds").json()["funds"]] == ["국공채 2호"]
 
 
 def test_products_of_ai_hub_are_never_listed(monkeypatch):
@@ -35,6 +35,11 @@ def test_products_of_ai_hub_are_never_listed(monkeypatch):
     monkeypatch.setattr("app.catalog.open_retriever", lambda embedder: ([FUND], "검색기"))
     got = client(open_catalog()).get("/api/funds")
     assert got.json() == {"note": REAL_NOTE, "funds": []} and FUND.product_name not in got.text
+
+
+def test_a_catalog_is_not_listed_unless_it_says_so():
+    """새 상품 자료를 이을 때 적는 것을 잊어도 새지 않는다."""
+    assert client(Catalog([FUND], None, REAL_NOTE)).get("/api/funds").json()["funds"] == []
 
 
 def test_the_page_opens_without_signing_in():
@@ -54,7 +59,7 @@ def test_the_footer_leads_to_the_list_and_the_notices(path):
 @pytest.mark.parametrize("path", ["/", "/privacy"])
 def test_the_footer_says_where_the_products_come_from(path):
     assert FICTIONAL_NOTE in client().get(path).text
-    page = client(Catalog([FUND], None, DISCLOSED_NOTE)).get(path).text
+    page = client(Catalog([FUND], None, DISCLOSED_NOTE, listed=True)).get(path).text
     assert DISCLOSED_NOTE in page and FICTIONAL_NOTE not in page
 
 
