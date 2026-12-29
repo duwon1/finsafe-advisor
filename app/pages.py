@@ -84,6 +84,10 @@ def routes(desk: Desk) -> APIRouter:
     def privacy_page() -> HTMLResponse:
         return HTMLResponse(noted("privacy"), headers=FRESH)
 
+    @router.get("/notice")
+    def notice_page() -> HTMLResponse:
+        return HTMLResponse(noted("notice"), headers=FRESH)
+
     @router.get("/funds")
     def funds_page() -> FileResponse:
         return _page("funds")

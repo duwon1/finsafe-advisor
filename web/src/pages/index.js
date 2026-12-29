@@ -4,6 +4,7 @@ import { Chat } from './Chat.jsx';
 import { Funds } from './Funds.jsx';
 import { Login } from './Login.jsx';
 import { Main } from './Main.jsx';
+import { Notice } from './Notice.jsx';
 import { Privacy } from './Privacy.jsx';
 import { Profile } from './Profile.jsx';
 import { Signin } from './Signin.jsx';
@@ -21,5 +22,6 @@ export const pages = {
   survey: { Page: Survey, live: true, first: '/api/survey', title: '투자성향 알아보기', script: 'survey.jsx', clock: 'gate', styles: ['base', 'gate'] },
   chat: { Page: Chat, live: true, first: '/api/chat', title: '상담', script: 'chat.jsx', room: true, styles: ['base', 'chat'] },
   privacy: { Page: Privacy, title: '개인정보 처리방침', clock: 'gate', styles: ['base', 'gate', 'foot'] },
+  notice: { Page: Notice, title: '이용 안내', clock: 'gate', styles: ['base', 'gate', 'foot'] },
   funds: { Page: Funds, live: true, first: '/api/funds', title: '수록 펀드 찾기', script: 'funds.jsx', styles: ['base', 'foot', 'funds'] },
 };

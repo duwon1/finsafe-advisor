@@ -34,5 +34,5 @@
 .gate form .acts { margin-top:10px; }
 #pick h1 { width:max-content; max-width:calc(100vw - 2*clamp(20px,5vw,72px)); }   /* 칸보다 조금 넓어도 한 줄로 */
 .gate:has(.doc) { background:linear-gradient(90deg,#000000eb 44%,#00000000 78%); }   /* 긴 글이 금색 눈금 위에서도 읽히게 */
-.gate .doc { align-self:start; width:min(100%,760px); } .doc dl { margin:36px 0 0; } .doc dl div { display:grid; grid-template-columns:150px 1fr; gap:6px 28px; padding:20px 0; border-top:1px solid var(--edge); } .doc dt { font-weight:600; } .doc dd { margin:0; color:#d6d9dc; }
+.gate .doc { align-self:start; width:min(100%,760px); } .doc dl { margin:36px 0 0; } .doc dl div { display:grid; grid-template-columns:150px 1fr; gap:6px 28px; padding:20px 0; border-top:1px solid var(--edge); } .doc dt { font-weight:600; } .doc dd { margin:0; color:#d6d9dc; } .doc ul { margin-block:-8px; } .doc li a { display:inline-block; padding-block:8px; }
 @media (max-width:820px) { .demo ul { grid-template-columns:1fr; } .doc dl div { grid-template-columns:minmax(0,1fr); } .gate:has(.doc) { background:#000000c4; } }

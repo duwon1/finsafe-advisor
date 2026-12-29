@@ -42,7 +42,7 @@ def test_words_from_the_server_are_only_put_in_as_text():
         assert not re.search("dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML", file.read_text(encoding="utf-8")), file.name
 
 
-@pytest.mark.parametrize("name, live", [("index", False), ("signin", False), ("arrive", False), ("privacy", False), ("login", True), ("profile", True), ("survey", True), ("chat", True), ("funds", True)])
+@pytest.mark.parametrize("name, live", [("index", False), ("signin", False), ("arrive", False), ("privacy", False), ("notice", False), ("login", True), ("profile", True), ("survey", True), ("chat", True), ("funds", True)])
 def test_react_is_only_sent_to_the_screens_that_change(name, live):
     """글이 고정된 화면은 HTML로만 나간다. 첫 화면이 React를 기다리지 않는다."""
     todo, seen = re.findall(r"/static/assets/([\w.-]+\.js)", (ROOT / f"app/static/{name}.html").read_text(encoding="utf-8")), set()
@@ -54,7 +54,7 @@ def test_react_is_only_sent_to_the_screens_that_change(name, live):
     assert any(file.startswith("react-") for file in seen) == live
 
 
-@pytest.mark.parametrize("name", ["index", "signin", "login", "profile", "survey", "privacy"])
+@pytest.mark.parametrize("name", ["index", "signin", "login", "profile", "survey", "privacy", "notice"])
 def test_the_clock_is_started_by_one_script_on_every_screen_that_shows_it(name):
     """화면을 옮길 때 시계를 새로 만들지 않으려면, 시계가 있는 화면은 모두 같은 스크립트(entries/move.js)가 켜야 한다. 화면마다 다른 것은 data-start에 적힌 스크립트뿐이다."""
     page = (ROOT / f"app/static/{name}.html").read_text(encoding="utf-8")
@@ -62,7 +62,7 @@ def test_the_clock_is_started_by_one_script_on_every_screen_that_shows_it(name):
     [script] = re.findall(r"<script[^>]*>", page)
     assert re.fullmatch(r'<script type="module" src="/static/assets/move-[\w-]+\.js">', script)
     own = re.search(r'<div id="root"(?: data-start="/static/assets/([\w-]+)\.js")?>', page)
-    assert own and (own[1] or "").partition("-")[0] == {"index": "main", "privacy": ""}.get(name, name)
+    assert own and (own[1] or "").partition("-")[0] == {"index": "main", "privacy": "", "notice": ""}.get(name, name)
 
 
 def test_screens_change_places_only_through_go():

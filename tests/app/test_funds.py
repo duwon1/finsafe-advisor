@@ -1,4 +1,4 @@
-"""푸터와 수록 펀드 찾기(/funds). AI가 쓰는 상품 목록이 그대로 나오고, 보여 줄 수 없는 자료는 나가지 않는다."""
+"""푸터와 이용 안내(/notice), 수록 펀드 찾기(/funds). AI가 쓰는 상품 목록이 그대로 나오고, 보여 줄 수 없는 자료는 나가지 않는다."""
 import re
 
 import pytest
@@ -47,28 +47,30 @@ def test_the_page_opens_without_signing_in():
     assert page.status_code == 200 and "수록 펀드 찾기" in page.text and '<link rel="preload" href="/api/funds" as="fetch" crossorigin>' in page.text
 
 
-@pytest.mark.parametrize("path", ["/", "/privacy", "/funds"])
+@pytest.mark.parametrize("path", ["/", "/privacy", "/notice", "/funds"])
 def test_the_footer_leads_to_the_list_and_the_notices(path):
     page = client().get(path).text
     foot = re.search('<footer class="site-foot">.*</footer>', page, re.S)[0]
-    assert {"/login", "/funds", "/privacy"} <= set(re.findall('href="([^"]+)"', foot))
-    for words in ("예금자보호법에 따라 보호되지 않습니다", "과거 수익률", "투자설명서", "금융회사가 아니며", "개인이 만들어 운영합니다"):
+    assert {"/funds", "/notice", "/privacy"} <= set(re.findall('href="([^"]+)"', foot))
+    for words in ("예금자보호법에 따라 보호되지 않으며", "원금 손실", "금융회사가 아니며", "개인이 만들어 운영합니다"):
         assert words in foot
+    assert len(re.sub("<[^>]+>", "", foot)) < 250   # 길어지면 이용 안내로 옮긴다 (작성자 결정 2026-12-29)
 
 
-def test_the_footer_credits_the_data_the_ai_learned_from():
+def test_the_notice_credits_the_data_the_ai_learned_from():
     """AI Hub의 이용정책: 데이터로 만든 것에도 데이터의 이름, AI Hub, 한국지능정보사회진흥원의 사업 결과임을 밝힌다."""
-    page = client().get("/").text
-    for words in ("금융상품·서비스 및 소비자 특성 데이터", "aihub.or.kr", "한국지능정보사회진흥원"):
+    page = client().get("/notice").text
+    for words in ("과거 수익률", "투자설명서", "금융상품·서비스 및 소비자 특성 데이터", "aihub.or.kr", "한국지능정보사회진흥원"):
         assert words in page
 
 
-def test_the_footer_claims_nothing_we_do_not_have():
+@pytest.mark.parametrize("path", ["/notice", "/funds"])
+def test_we_claim_nothing_we_do_not_have(path):
     """실제 금융회사의 푸터에는 있지만 우리에게는 없는 것들이다."""
-    assert not re.search("사업자|대표이사|준법감시인|심사필|고객센터|금융투자업 등록", client().get("/funds").text)
+    assert not re.search("사업자|대표이사|준법감시인|심사필|고객센터|금융투자업 등록", client().get(path).text)
 
 
-@pytest.mark.parametrize("path", ["/", "/privacy"])
+@pytest.mark.parametrize("path", ["/", "/privacy", "/notice"])
 def test_the_footer_says_where_the_products_come_from(path):
     assert FICTIONAL_NOTE in client().get(path).text
     page = client(Catalog([FUND], None, DISCLOSED_NOTE, listed=True)).get(path).text

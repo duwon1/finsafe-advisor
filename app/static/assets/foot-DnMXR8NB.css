@@ -1,0 +1,7 @@
+/* 화면 맨 아래. 뒤의 시계가 비치지 않게 까만 바탕을 깐다 */
+.site-foot { position:relative; border-top:1px solid var(--edge); background:var(--black); padding:28px clamp(20px,4vw,56px) max(32px,env(safe-area-inset-bottom)); color:var(--mute); font-size:14px; line-height:1.7; }
+.site-foot > * { max-width:1240px; }
+.ways { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 40px; margin-bottom:12px; } .ways .brand { color:var(--text); }
+.ways nav { display:flex; flex-wrap:wrap; gap:0 28px; } .ways nav a { display:inline-flex; align-items:center; min-height:44px; color:#d6d9dc; font-size:15px; text-decoration:none; transition:color .2s ease; } .ways nav a:hover { color:var(--gold); } .ways b { color:var(--text); }
+.copy { margin-top:10px; }
+@media (max-width:820px) { .ways { flex-direction:column; align-items:flex-start; } .ways nav { gap:0 22px; } }
