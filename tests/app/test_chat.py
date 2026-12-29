@@ -3,6 +3,7 @@ import pytest
 
 from agents.caution import CAUTION_SYSTEM_PROMPT, NOT_PROTECTED
 from agents.explain import COMPARE_SYSTEM_PROMPT
+from agents.general import GENERAL_SYSTEM_PROMPT
 from agents.llm import FakeLLM
 from agents.needs import INSURANCE_SYSTEM_PROMPT
 from agents.understanding import CHOICE_SYSTEM_PROMPT, MOMENT_SYSTEM_PROMPT
@@ -61,9 +62,14 @@ class Judge(FakeLLM):
 
 
 class Guide(FakeLLM):
-    """상품을 견주라고 하면 손해 문장을 근거로 한 줄씩 소개하고, 언제 손해를 보느냐고 하면 글에 적힌 대로 답한다. 다른 물음에는 정한 답을 차례로 준다."""
+    """상품을 견주라고 하면 손해 문장을 근거로 한 줄씩 소개하고, 언제 손해를 보느냐고 하면 글에 적힌 대로 답한다. 금융 상식은 knows에 적힌 것만 안다. 다른 물음에는 정한 답을 차례로 준다."""
+
+    knows = ""
 
     def chat_json(self, system, user, schema):
+        if system == GENERAL_SYSTEM_PROMPT:
+            self.general = user   # 상식을 물었을 때 읽은 글
+            return schema(found="있는 말" if self.knows else "답할 것이 아님", text=self.knows)
         if system == COMPARE_SYSTEM_PROMPT:
             shelves = user.split("번 상품\n")[1:]
             return schema(products=[{"product_number": n, "invests": {"text": "", "quote": ""},
@@ -334,6 +340,51 @@ def test_answers_the_code_writes(make, where, words):
     chat = recommended(make, [turn("상품 질문")], guide=[told(where=where)])
     [answer] = chat.say("왜요?")
     assert answer.text == words and answer.sources == [] and chat.to_ask == []
+
+
+# ---- 상품 자료 밖의 금융 상식 ----
+
+MANAGER = "펀드 매니저는 여러 사람의 돈을 모아 대신 투자하는 전문가입니다."
+
+
+@pytest.mark.parametrize("told_first", [told((None, MANAGER, "없는 구절을 지어냈다"), where="낱말 풀이"), told(where="답할 수 없음"), told(where="없음")])
+def test_general_knowledge_is_answered_and_marked(make, told_first):
+    """전에는 "지금은 확인하지 못했습니다"나 "답변하기 어려운 질문입니다"로 끝났다."""
+    chat, seen = recommended(make, [turn("상품 질문")], guide=[told_first]), []
+    chat.explain_llm.knows = MANAGER
+    [answer] = chat.say("펀드 매니저가 뭐예요?", on_step=seen.append)
+    assert answer.text == f"{MANAGER} 일반적인 금융 상식이며, 특정 상품의 정보는 아닙니다."
+    assert answer.sources == [] and chat.to_ask == []
+    assert [e.result for e in seen] == [told_first["where"], "일반 상식"]
+    assert FEE not in chat.explain_llm.general   # 상품 글을 보여 주지 않으므로 상품 이야기를 섞지 못한다
+
+
+def test_general_knowledge_shows_the_word_list_it_read(make):
+    chat = recommended(make, [turn("상품 질문")], guide=[told(where="낱말 풀이")])
+    chat.explain_llm.knows = "채권에 투자한 돈을 돌려받는 평균 기간입니다."
+    [answer] = chat.say("듀레이션이 뭐예요?")
+    assert [s.label.split(" (")[0] for s in answer.sources] == ["낱말 풀이: 듀레이션"]
+
+
+def test_product_facts_are_never_filled_in_from_general_knowledge(make):
+    """상품에 대한 말은 전처럼 근거가 있어야 나간다."""
+    chat = recommended(make, [turn("상품 질문")], guide=[told((1, "수수료는 0%예요.", "없는 구절을 지어냈다"))])
+    chat.explain_llm.knows = "보통 수수료는 연 1%쯤입니다."
+    assert chat.say("1번 수수료 얼마예요?")[-1].text == c.NOT_CHECKED
+    assert not hasattr(chat.explain_llm, "general")
+
+
+def test_a_product_fact_that_is_not_written_still_goes_to_the_seller(make):
+    """자료에 없는 것 가운데 상식도 아닌 것은 전처럼 금융회사에 물어볼 목록에 적는다."""
+    chat = recommended(make, [turn("상품 질문")], guide=[told(where="없음")])
+    assert chat.say("펀드 매니저가 누구예요?")[-1].text == c.NOT_WRITTEN and chat.to_ask == ["펀드 매니저가 누구예요?"]
+
+
+def test_general_knowledge_can_be_asked_before_any_recommendation(make):
+    chat = make([turn("상품 질문"), named("모자형 펀드"), {"numbers": []}])
+    chat.explain_llm.knows = MANAGER
+    for question in ("펀드 매니저가 뭐예요?", "모자형 펀드가 뭐예요?"):   # 낱말을 상품 이름으로 들을 때가 있다
+        assert chat.say(question)[-1].text.startswith(MANAGER)
 
 
 # ---- 추천하지 않은 상품을 이름으로 묻기 ----

@@ -17,6 +17,7 @@ from agents.explain import JOINED, Answer, Source, answer, compare, without_numb
 from agents.extractor import extract_conditions
 from agents.find_product import find_product
 from agents.flow import consult, model_name
+from agents.general import explain_general
 from agents.llm import LLM, LLMOutputError
 from agents.needs import missing_needs, wants_insurance
 from agents.turn import Turn, read_turn
@@ -72,6 +73,7 @@ NO_THANKS = "알겠습니다. 조건을 바꿔 말씀해 주시면 다시 찾아
 NOT_WRITTEN = "상품 설명에 없는 내용입니다. 금융회사에 확인할 목록에 추가하겠습니다."
 CANNOT_ANSWER = "답변하기 어려운 질문입니다. 상품 설명에 있는 내용만 안내할 수 있습니다."
 NOT_CHECKED = "지금은 확인하지 못했습니다. 다시 질문해 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
+GENERAL = "일반적인 금융 상식이며, 특정 상품의 정보는 아닙니다."
 NOT_PROMISED = "지난 수익률이며, 앞으로의 수익을 뜻하지 않습니다."   # 금융소비자보호법 제22조 제3항이 판매업자의 광고에 요구하는 내용
 WHY_THESE = "조건에 맞는 상품 가운데 AI가 선정했습니다. 더 자세한 이유는 안내하기 어렵습니다."
 BEFORE_CHOOSING = "선택하기 전에 한 가지만 확인하겠습니다."
@@ -390,13 +392,23 @@ class Chat:
             found = self._find(turn.product_name)
             if found is None:
                 return self._reply(NOT_CHECKED)
+            if not found:   # "모자형 펀드"처럼 낱말을 상품 이름으로 들었을 수 있다
+                return self._general(text, on_step) or self._reply(NO_SUCH_NAME)
             if len(found) != 1:
-                return self._reply(" ".join([WHICH_NAME, ", ".join(f"'{p.product_name}'" for p in found)]) if found else NO_SUCH_NAME)
+                return self._reply(" ".join([WHICH_NAME, ", ".join(f"'{p.product_name}'" for p in found)]))
             number, text = self._shown_number(found[0]), self._with_question(text)
             if number is None:
                 return self._answer_other(text, found[0], on_step)
         self.other = None
-        return self._answer(text, on_step, number) if self.shown else self._reply(NOTHING_SHOWN)
+        return self._answer(text, on_step, number) if self.shown else self._general(text, on_step) or self._reply(NOTHING_SHOWN)
+
+    def _general(self, text: str, on_step) -> list[Message] | None:
+        """상품 자료로 답할 수 없는 금융 상식. AI도 모르면 None이고, 부른 쪽이 모른다고 답한다."""
+        known = explain_general(text, TERMS, self.explain_llm)
+        if known is None:
+            return None
+        self._note_answer(text, Answer(where="일반 상식"), on_step, said=known.text)
+        return self._reply(f"{known.text} {GENERAL}", sources=[Source(label=f"낱말 풀이: {term.word} ({term.source})", text=term.meaning) for term in known.words])
 
     def _answer_other(self, text: str, product: Product, on_step) -> list[Message]:
         """추천하지 않은 상품. 그 상품의 자료만 읽고 답하며, 추천이 아니라는 것을 먼저 말한다."""
@@ -445,6 +457,10 @@ class Chat:
         talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in self.messages[:-1]]
         got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
         self._note_answer(text, got, on_step)
+        if got.where in ("없음", "답할 수 없음") or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
+            general = self._general(text, on_step)
+            if general:
+                return general
         if got.where == "없음":
             about = f" ({self.shown[number - 1].name})" if number and len(self.shown) > 1 else ""   # 요약에는 번호가 없다
             return self._not_written(text + about)

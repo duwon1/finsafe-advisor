@@ -441,7 +441,7 @@ def test_the_steps_go_with_the_answer_not_with_the_question_asked_again(open_cli
     """이해 확인 중에 물으면 답과 질문이 함께 나간다. 확인 과정은 답의 것이다."""
     ask = {"kind": "상품 질문", "product_number": 1}
     models = (FakeLLM([WISH, FULL, {"wants_insurance": False}, ask]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]),
-              FakeLLM([COMPARED, {"when": ""}, {"choice": 0}, {"where": "답할 수 없음", "sentences": []}]))
+              FakeLLM([COMPARED, {"when": ""}, {"choice": 0}, {"where": "답할 수 없음", "sentences": []}, {"found": "답할 것이 아님", "text": ""}]))
     client = open_client(models=lambda: models, who="A")
     say(client)
     client.post("/api/chat/choose", json={"product_id": "F-001"})

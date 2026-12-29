@@ -85,7 +85,7 @@ class Compared(BaseModel):
 
 
 class Answer(BaseModel):
-    where: Where | Literal["못 읽음"]
+    where: Where | Literal["못 읽음", "일반 상식"]   # 일반 상식은 agents/general.py가 답했을 때 부른 쪽이 적는다
     lines: list[Line] = []
     dropped: int = 0
 

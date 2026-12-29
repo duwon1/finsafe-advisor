@@ -31,7 +31,8 @@ def test_checks_keep_what_was_said_first_and_what_went_out():
 
 @pytest.mark.parametrize("where, words", [
     ("상품 정보", "상품 정보에서 찾음"), ("낱말 풀이", "낱말 풀이에서 찾음"), ("추천한 까닭", "조건에 맞는 점을 보여 줌"), ("없음", "상품 정보에 없음"),
-    ("답할 수 없음", "상품 정보로 답할 수 없는 질문"), ("어느 상품인지 모름", "어느 상품인지 다시 확인"), ("못 읽음", "AI의 답을 읽지 못함")])
+    ("답할 수 없음", "상품 정보로 답할 수 없는 질문"), ("어느 상품인지 모름", "어느 상품인지 다시 확인"), ("못 읽음", "AI의 답을 읽지 못함"),
+    ("일반 상식", "일반 금융 상식으로 답함")])
 def test_an_answer_says_where_it_was_found(where, words):
     view = s.step_view(LogEntry(step="질문에 답하기", result=where, detail={"question": "q", "dropped": 0, "lines": []}), {})
     assert (view["title"], view["text"], view["note"], view["checks"]) == ("답변", words, None, [])
