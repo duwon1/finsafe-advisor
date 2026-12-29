@@ -46,6 +46,10 @@ def routes(desk: Desk) -> APIRouter:
         except Unreachable:
             return True
 
+    def to(request: Request, path: str) -> RedirectResponse:
+        """발표용 주소(?demo)를 다음 화면까지 가져간다(web/src/parts/server.js의 keep과 같다)."""
+        return RedirectResponse(path + ("?demo" if "demo" in request.query_params else ""), 303)
+
     @router.get("/")
     def main_page(request: Request) -> HTMLResponse:
         text = (STATIC / "index.html").read_text(encoding="utf-8")
@@ -56,21 +60,21 @@ def routes(desk: Desk) -> APIRouter:
 
     @router.get("/login")
     def login_page(request: Request):
-        return RedirectResponse("/chat", 303) if inside(request) else _page("signin" if desk.door.kind == "google" else "login")
+        return to(request, "/chat") if inside(request) else _page("signin" if desk.door.kind == "google" else "login")
 
     @router.get("/profile")
     def profile_page(request: Request):
-        return _page("profile") if inside(request) else RedirectResponse("/login", 303)
+        return _page("profile") if inside(request) else to(request, "/login")
 
     @router.get("/survey")
     def survey_page(request: Request):
-        return _page("survey") if inside(request) else RedirectResponse("/login", 303)
+        return _page("survey") if inside(request) else to(request, "/login")
 
     @router.get("/chat")
     def chat_page(request: Request):
         if not inside(request):
-            return RedirectResponse("/login", 303)
-        return _page("chat") if request.cookies.get(CHAT) else RedirectResponse("/profile", 303)
+            return to(request, "/login")
+        return _page("chat") if request.cookies.get(CHAT) else to(request, "/profile")
 
     @router.get("/privacy")
     def privacy_page() -> FileResponse:

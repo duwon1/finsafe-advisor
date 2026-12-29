@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.chat import Chat
+from app.chat import Chat, NotOffered
 from app.desk import Desk, Here
 from app.members import about
 from app.steps import step_view
@@ -21,23 +21,21 @@ from core.models import Product
 from search.embedder import SearchError
 
 SERVER_DOWN = "지금은 상담할 수 없습니다. 잠시 후 다시 시도해 주세요."
-MOVED = "다른 창에서 상담이 바뀌었습니다. 지금 상담을 확인한 뒤 다시 보내 주세요."
+NO_TALK = "이 상담 내역은 불러올 수 없습니다."
+MOVED = "다른 창에서 새 상담을 시작했거나 다른 상담을 열었습니다. 이 상담에서 다시 말씀해 주세요."
 OTHER_RISK = "투자성향이 바뀌기 전의 상담이라 이어서 상담할 수 없습니다. 새 상담을 이용해 주세요."
-GONE = "상담을 찾을 수 없습니다. 이미 삭제한 상담일 수 있습니다."
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
-class ToTalk(BaseModel):
-    chat_id: str | None = None   # 화면에 보이는 상담
-
-
-class Said(ToTalk):
+class Said(BaseModel):
     text: Words
+    chat_id: str | None = None   # 화면이 보고 있는 상담. 지금 상담은 쿠키로 정해져 다른 창에서 바뀔 수 있다
 
 
-class Choice(ToTalk):
+class Choice(BaseModel):
     product_id: str
+    chat_id: str | None = None
 
 
 class NewProduct(BaseModel):
@@ -55,9 +53,8 @@ def _view(chat: Chat, start: int = 0) -> dict:
     return {"messages": messages, "suggestions": chat.suggestions(), "choosable": [card.product_id for card in chat.shown]}
 
 
-def _same_talk(body: ToTalk, here: Here) -> None:
-    """창을 둘 열고 한쪽에서 상담을 바꿨으면, 다른 쪽에서 한 말을 엉뚱한 상담에 넣지 않는다."""
-    if body.chat_id and body.chat_id != here.kept.state.chat_id:
+def _same_talk(chat_id: str | None, here: Here) -> None:
+    if chat_id not in (None, here.kept.state.chat_id):
         raise HTTPException(409, MOVED)
 
 
@@ -65,7 +62,7 @@ def _found(here: Here, chat_id: str) -> Kept:
     with suppress(Unreadable):
         if found := here.person.talks.get(chat_id):
             return found
-    raise HTTPException(404, GONE)
+    raise HTTPException(404, NO_TALK)
 
 
 def _failed(error: Exception) -> None:
@@ -74,7 +71,7 @@ def _failed(error: Exception) -> None:
 
 def routes(desk: Desk) -> APIRouter:
     router = APIRouter()
-    Talking, Speaking = Annotated[Here, Depends(desk.talking)], Annotated[Here, Depends(desk.speaking)]
+    Talking = Annotated[Here, Depends(desk.talking)]
 
     @router.get("/api/chat")
     def chat(here: Talking) -> dict:
@@ -92,9 +89,9 @@ def routes(desk: Desk) -> APIRouter:
         return {"ok": True}
 
     @router.post("/api/chat/say")
-    def say(body: Said, here: Speaking) -> StreamingResponse:
+    def say(body: Said, here: Talking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
-        _same_talk(body, here)
+        _same_talk(body.chat_id, here)
         turn, events = here.take_turn(body.text), queue.Queue()
 
         def work() -> None:
@@ -126,13 +123,13 @@ def routes(desk: Desk) -> APIRouter:
         return StreamingResponse(lines(), media_type="application/x-ndjson")
 
     @router.post("/api/chat/choose")
-    def choose(body: Choice, here: Speaking) -> dict:
-        _same_talk(body, here)
+    def choose(body: Choice, here: Talking) -> dict:
+        _same_talk(body.chat_id, here)
         turn = here.take_turn()
         try:
             with desk.going_on(here, turn) as chat:
                 new = chat.choose(body.product_id)
-        except ValueError as error:
+        except NotOffered as error:   # ValueError를 모두 받으면 JSON이 아닌 답을 읽다 난 오류의 영어 글이 고객에게 보인다
             raise HTTPException(409, str(error)) from None
         except Exception as error:   # 이해 확인 질문을 만들 모델이 꺼져 있다. 대화는 누르기 전으로 돌아가 있다
             _failed(error)
@@ -159,7 +156,7 @@ def routes(desk: Desk) -> APIRouter:
                 if chat_id == here.kept.state.chat_id:
                     desk.open_talk(response)
                 return {"ok": True}
-        raise HTTPException(404, GONE)
+        raise HTTPException(404, NO_TALK)
 
     return router
 

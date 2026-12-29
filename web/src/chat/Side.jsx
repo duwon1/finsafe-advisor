@@ -9,7 +9,7 @@ export function Side({ ref, me, talks, reading, busy, onOpen, onDelete, onSignOu
       <h2>지난 상담</h2>
       <div className="talks">
         {talks && talks.map(t => (
-          <div key={t.chat_id} className="kept">
+          <div key={t.chat_id} className="talk">
             <button className="open" aria-current={t.chat_id === reading ? 'true' : undefined} disabled={busy} onClick={() => onOpen(t)}><span>{t.title}</span><small>{day(t.created_at)}</small></button>
             <button className="delete" aria-label={`'${t.title}' 상담 삭제`} disabled={busy} onClick={() => onDelete(t)}><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M2 4.5h14M6.5 4.5v-2h5v2M4 4.5l.8 11h8.4l.8-11M7.3 7.5v5M10.7 7.5v5" /></svg></button>
           </div>

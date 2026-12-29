@@ -554,7 +554,7 @@ def test_the_steps_go_with_the_answer_not_with_the_question_asked_again(open_cli
     """이해 확인 중에 물으면 답과 질문이 함께 나간다. 확인 과정은 답의 것이다."""
     ask = {"kind": "상품 질문", "product_number": 1}
     models = (FakeLLM([WISH, FULL, {"wants_insurance": False}, ask]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]),
-              FakeLLM([COMPARED, {"when": ""}, {"choice": 0}, {"where": "답할 수 없음", "sentences": []}, {"found": "답할 것이 아님", "text": ""}]))
+              FakeLLM([COMPARED, {"when": ""}, {"choice": 0}, {"where": "답할 수 없음", "sentences": []}, {"found": "답할 것이 아님", "text": ""}, {"sentences": []}]))
     client = open_client(models=lambda: models, who="A")
     say(client)
     client.post("/api/chat/choose", json={"product_id": "F-001"})
@@ -569,3 +569,27 @@ def test_main_page_tells_what_the_service_does_now(open_client):
         assert gone not in page, gone
     for now in ("금융상품 추천 AI", "투자성향에 맞는 상품", "언제 손실이 나는지", "금융회사에 확인할", "11개 문항"):
         assert now in page, now
+
+
+def test_choosing_never_shows_a_raw_error(open_client):
+    """JSON이 아닌 답을 읽다 난 오류(ValueError)의 영어 글이 고객에게 그대로 보였다."""
+    class Html(FakeLLM):
+        def chat_json(self, *args):
+            return super().chat_json(*args) if self.responses else json.loads("<!doctype html>")
+    client = open_client(models=lambda: (FakeLLM([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), Html([COMPARED])), who="A")
+    say(client)
+    got = client.post("/api/chat/choose", json={"product_id": "F-001"})
+    assert (got.status_code, got.json()["detail"]) == (503, talking.SERVER_DOWN)
+
+
+def test_a_wrong_address_shows_a_page(open_client):
+    """주소를 잘못 치면 {"detail":"Not Found"}가 그대로 보였다."""
+    client = open_client()
+    got = client.get("/chatt")
+    assert got.status_code == 404 and "text/html" in got.headers["content-type"] and 'href="/"' in got.text
+    assert client.get("/api/nope").json() == {"detail": "Not Found"}
+
+
+def test_privacy_says_where_the_ai_runs(open_client):
+    page = open_client().get("/privacy").text
+    assert "학원의 서버" in page and "운영자 컴퓨터에서 실행" not in page

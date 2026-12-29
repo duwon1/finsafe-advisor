@@ -4,7 +4,7 @@ from core.decision_log import (
     STEP_APPROVAL, STEP_CAUTION, STEP_EXTRACT, STEP_FACT, STEP_NEEDS, STEP_RECOMMEND, STEP_RETRIEVE, STEP_RISK, STEP_SELF_CHECK, STEP_SUITABILITY, LogEntry)
 
 FOUND_IN = {"상품 정보": "상품 정보에서 찾음", "낱말 풀이": "낱말 풀이에서 찾음", "추천한 까닭": "조건에 맞는 점을 보여 줌", "없음": "상품 정보에 없음",
-            "답할 수 없음": "상품 정보로 답할 수 없는 질문", "어느 상품인지 모름": "어느 상품인지 다시 확인", "못 읽음": "AI의 답을 읽지 못함", "일반 상식": "일반 금융 상식으로 답함"}
+            "답할 수 없음": "상품 정보로 답할 수 없는 질문", "어느 상품인지 모름": "어느 상품인지 다시 확인", "못 읽음": "AI의 답을 읽지 못함", "일반 상식": "일반 금융 상식으로 답함", "AI 의견": "AI가 자료를 보고 의견을 말함"}
 TITLES = {STEP_RISK: "투자성향", STEP_EXTRACT: "원하는 조건", STEP_SUITABILITY: "위험등급 확인",
           STEP_RETRIEVE: "상품 검색", STEP_RECOMMEND: "AI 추천", STEP_NEEDS: "꼭 필요한 조건", STEP_SELF_CHECK: "답변 다시 확인",
           STEP_FACT: "근거 확인", STEP_CAUTION: "주의할 점", STEP_COMPARE: "상품 비교", STEP_ANSWER: "답변", STEP_QUIZ: "손실 위험 확인", STEP_CHOICE: "선택한 상품", STEP_APPROVAL: "선택 확인"}

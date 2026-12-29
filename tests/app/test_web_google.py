@@ -501,23 +501,15 @@ def test_the_privacy_page_tells_what_is_kept(site):
     assert not re.search("가상|체험|수업", page)
 
 
-# ---- 하루에 쓸 수 있는 횟수 ----
-
-def test_each_word_and_choice_is_counted_and_reading_is_not(member, fake):
+def test_the_demo_address_is_kept_when_already_signed_in(member):
     client = member()
-    client.get("/profile"), client.get("/api/me"), client.get("/chat"), client.get("/api/chat")
-    assert fake.counted == 0
-    say(client, FIRST)
-    assert fake.counted == 1
-    client.post("/api/chat/choose", json={"product_id": "F-001"})
-    assert fake.counted == 2
+    assert goes(client, "/login?demo") == "/chat?demo" and goes(client, "/login") == "/chat"
+    client.cookies.delete(desk.CHAT)
+    assert goes(client, "/chat?demo") == "/profile?demo"
+    client.post("/api/logout")
+    assert goes(client, "/profile?demo") == goes(client, "/survey?demo") == goes(client, "/chat?demo") == "/login?demo"
 
 
-def test_after_the_last_use_the_model_is_not_called_and_the_talk_stays(member, fake):
-    client = member()
-    say(client, FIRST)
-    before, fake.enough = client.get("/api/chat").json(), True
-    for path, body in (("say", {"text": "수수료는 얼마인가요?"}), ("choose", {"product_id": "F-001"})):
-        refused = client.post(f"/api/chat/{path}", json=body)
-        assert refused.status_code == 429 and refused.json() == {"detail": desk.ENOUGH}
-    assert client.get("/api/chat").json() == before   # 답을 만드는 중으로 남거나 말이 더해지지 않는다
+def test_the_in_app_words_fit_every_app(site):
+    page = TestClient(site()).get("/login").text
+    assert 'id="inapp"' in page and "카카오톡 안에서는" not in page

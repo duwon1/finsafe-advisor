@@ -17,6 +17,7 @@ from agents.explain import JOINED, Answer, Source, answer, compare, without_numb
 from agents.extractor import extract_conditions
 from agents.find_product import find_product
 from agents.flow import consult, model_name
+from agents.free import answer_freely
 from agents.general import explain_general
 from agents.llm import LLM, LLMOutputError
 from agents.needs import missing_needs, wants_insurance
@@ -74,12 +75,17 @@ NOT_WRITTEN = "상품 설명에 없는 내용입니다. 금융회사에 확인�
 CANNOT_ANSWER = "답변하기 어려운 질문입니다. 상품 설명에 있는 내용만 안내할 수 있습니다."
 NOT_CHECKED = "지금은 확인하지 못했습니다. 다시 질문해 주세요."   # 답을 읽지 못했거나 근거를 찾지 못했다. 정보에 없는 것과 다르다
 GENERAL = "일반적인 금융 상식이며, 특정 상품의 정보는 아닙니다."
+OPINION = "AI의 의견입니다. 상품 설명을 함께 확인하세요."
 NOT_PROMISED = "지난 수익률이며, 앞으로의 수익을 뜻하지 않습니다."   # 금융소비자보호법 제22조 제3항이 판매업자의 광고에 요구하는 내용
 WHY_THESE = "조건에 맞는 상품 가운데 AI가 선정했습니다. 더 자세한 이유는 안내하기 어렵습니다."
 BEFORE_CHOOSING = "선택하기 전에 한 가지만 확인하겠습니다."
 ONCE_MORE = "상품 설명을 확인하고 다시 답해 주세요."
 PICK_ONE = "보기 가운데 하나를 선택해 주세요."
 SUMMED = "상담 내용을 정리했습니다. 핀세이프에서는 가입할 수 없습니다."
+
+
+class NotOffered(ValueError):
+    """지금 고를 수 있는 상품이 아니다."""
 
 
 class Message(BaseModel):
@@ -172,7 +178,7 @@ class Chat:
         """고객이 상품의 버튼을 누른다. 대화에 남도록 고객의 말도 함께 돌려준다."""
         number = next((n for n, card in enumerate(self.shown, 1) if card.product_id == product_id), None)
         if number is None:
-            raise ValueError("지금 고를 수 있는 상품이 아닙니다")
+            raise NotOffered("지금 고를 수 있는 상품이 아닙니다")
 
         def press() -> list[Message]:
             self.messages.append(Message(role="고객", text=f"{number}번 상품 선택"))
@@ -185,7 +191,7 @@ class Chat:
             return []
         if self.phase == "보여 줄까요":
             return SHOW_OR_NOT
-        field = next((f for f, question in QUESTIONS.items() if question == self.messages[-1].text), None)
+        field = next((f for f, question in QUESTIONS.items() if question == self._last_words()), None)
         if field:
             return REPLIES[field]
         if self.shown:
@@ -218,17 +224,24 @@ class Chat:
         self.messages.append(Message(role="AI", text=text, **extra))
         return self.messages[-1:]
 
+    def _last_words(self) -> str:
+        """AI가 마지막으로 한 말. 상식을 끼워 물어도 하던 상담을 잇도록 상식으로 답한 말은 건너뛴다."""
+        return next(m.text for m in reversed(self.messages) if m.role == "AI" and not m.text.endswith(GENERAL))
+
     def _product(self, product_id: str) -> Product:
         return next(p for p in self.products if p.product_id == product_id)
 
     def _hear(self, text: str, on_step) -> list[Message]:
-        last = next(m.text for m in reversed(self.messages) if m.role == "AI" and not m.text.endswith(GENERAL))   # 상식을 끼워 물어도 하던 상담을 잇는다
+        last = self._last_words()
         self.messages.append(Message(role="고객", text=text))
         if self.customer.risk_type is None:
             return self._recommend(text, Conditions(), on_step)
         if self.quiz and text in self.quiz.options:   # 버튼을 눌렀다
             return self._mark(text, on_step)
-        turn = read_turn(text, last, [card.name for card in self.shown], self.llm, other=self._other_name())
+        if text == UNSURE and last in QUESTIONS.values():   # 되물은 말의 버튼이다. 뜻이 정해져 있어 모델에 묻지 않는다
+            turn = Turn(kind="그냥 추천")
+        else:
+            turn = read_turn(text, last, [card.name for card in self.shown], self.llm, other=self._other_name())
         if self.quiz:
             asked = [card.product_id for card in self.shown].index(self.quiz.product_id) + 1
             other = turn.kind == "고름" and turn.product_number not in (None, asked)   # "2번으로 할게요"의 번호를 보기로 읽지 않게 먼저 본다
@@ -249,7 +262,7 @@ class Chat:
             self.phase, self.offered = "대화", []
             return self._reply(NO_THANKS)
         if turn.kind == "그 밖" or turn.kind == "좋아요":
-            return self._reply(GUIDE)
+            return self._free(text, on_step, note="") or self._reply(GUIDE)
         if turn.kind == "상품 질문":
             return self._about(text, turn, on_step)
         if turn.kind == "고름":
@@ -302,6 +315,7 @@ class Chat:
             field = next((f for f in QUESTIONS if f not in self.asked and getattr(conditions, f) is None), None)
             if field:
                 self.asked.append(field)
+                self.phase, self.offered = "대화", []   # 앞서 보여 줄지 물은 것은 그만둔다
                 return self._reply(QUESTIONS[field])
         return self._recommend(question, conditions, on_step)
 
@@ -393,14 +407,14 @@ class Chat:
             if found is None:
                 return self._reply(NOT_CHECKED)
             if not found:   # "모자형 펀드"처럼 낱말을 상품 이름으로 들었을 수 있다
-                return self._general(text, on_step) or self._reply(NO_SUCH_NAME)
+                return self._general(text, on_step) or self._free(text, on_step) or self._reply(NO_SUCH_NAME)
             if len(found) != 1:
                 return self._reply(" ".join([WHICH_NAME, ", ".join(f"'{p.product_name}'" for p in found)]))
             number, text = self._shown_number(found[0]), self._with_question(text)
             if number is None:
                 return self._answer_other(text, found[0], on_step)
         self.other = None
-        return self._answer(text, on_step, number) if self.shown else self._general(text, on_step) or self._reply(NOTHING_SHOWN)
+        return self._answer(text, on_step, number) if self.shown else self._general(text, on_step) or self._free(text, on_step) or self._reply(NOTHING_SHOWN)
 
     def _general(self, text: str, on_step) -> list[Message] | None:
         """상품 자료로 답할 수 없는 금융 상식. AI도 모르면 None이고, 부른 쪽이 모른다고 답한다."""
@@ -409,6 +423,20 @@ class Chat:
             return None
         self._note_answer(text, Answer(where="일반 상식"), on_step, said=known)
         return self._reply(f"{known} {GENERAL}")
+
+    def _free(self, text: str, on_step, note: str = OPINION) -> list[Message] | None:
+        """정해진 거절 문장 대신 AI가 자료와 앞 대화를 보고 답한다. 거짓말을 걸러 남는 말이 없으면 None이고, 부른 쪽이 정해진 문장으로 답한다."""
+        products = [self._product(card.product_id) for card in self.shown]
+        said = answer_freely(text, products, risk_order(products) if products else "", self._talk(self.messages[:-1]), self.customer.risk_type, self.explain_llm)
+        if said is None:
+            return None
+        self._note_answer(text, Answer(where="AI 의견"), on_step, said=said)
+        return self._reply(f"{said} {note}".strip())
+
+    @staticmethod
+    def _talk(messages: list[Message]) -> list[tuple[str, str]]:
+        """모델에게 보여 줄 앞 대화. 카드에 적은 소개도 함께 넣는다."""
+        return [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in messages]
 
     def _answer_other(self, text: str, product: Product, on_step) -> list[Message]:
         """추천하지 않은 상품. 그 상품의 자료만 읽고 답하며, 추천이 아니라는 것을 먼저 말한다."""
@@ -454,9 +482,8 @@ class Chat:
     def _answer(self, text: str, on_step, number: int | None = None) -> list[Message]:
         """추천한 상품에 대한 물음. number는 고객이 말한 상품의 번호다. 견주는 물음에도 답하도록 추천한 상품을 모두 읽는다."""
         products, said = [self._product(card.product_id) for card in self.shown], self.messages[:-1]
-        said = [m for n, m in enumerate(said) if not any(near.text.endswith(GENERAL) for near in said[n:n + 2])]   # 상식을 묻고 답한 것은 뺀다. 남겨 두면 AI가 그 말을 상품 자료처럼 근거로 댄다
-        talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in said]
-        got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
+        said = [m for n, m in enumerate(said) if not any(near.text.endswith((GENERAL, OPINION)) for near in said[n:n + 2])]   # 상식과 의견을 묻고 답한 것은 뺀다. 남겨 두면 AI가 그 말을 상품 자료처럼 근거로 댄다
+        got = answer(text, products, risk_order(products), self._talk(said), TERMS, self.explain_llm)
         self._note_answer(text, got, on_step)
         if got.where == "없음" and number is None or got.where == "답할 수 없음" or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
             general = self._general(text, on_step)
@@ -470,7 +497,7 @@ class Chat:
             return self._reply(" ".join([*fits, WHY_THESE]))
         fixed = {"답할 수 없음": CANNOT_ANSWER, "어느 상품인지 모름": WHICH_PRODUCT}.get(got.where) or (None if got.lines else NOT_CHECKED)
         if fixed:
-            return self._reply(fixed)
+            return (self._free(text, on_step) if fixed != WHICH_PRODUCT else None) or self._reply(fixed)
         return self._reply(self._words(got), sources=self._sources(got))
 
     # ---- 이해를 확인하고 정리하기 ----
