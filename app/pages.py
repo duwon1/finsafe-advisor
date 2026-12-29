@@ -15,6 +15,7 @@ from app.supabase import Unreachable
 STATIC = Path(__file__).resolve().parent / "static"
 mimetypes.add_type("font/woff2", ".woff2")   # 윈도우의 파이썬은 모르는 형식이라, 알려 주지 않으면 이미 압축된 글꼴을 또 압축한다
 SIGN_IN, SIGN_OUT = '<a class="line" href="/login">로그인</a>', '<button class="line" id="signout" type="button">로그아웃</button>'   # 메인 화면 오른쪽 위. 누르면 하는 일은 web/src/entries/main.js
+DOORS, DEMO_IN = '<div class="doors">', '<a class="line" href="/demo">시연</a>'   # 누르면 노트북의 시연 서버로 이어진다(app/relay.py)
 FRESH = {"Cache-Control": "no-store"}   # 담아 두면 로그아웃한 뒤에도 뒤로 가기로 대화가 보인다
 
 
@@ -36,7 +37,7 @@ def _page(name: str) -> FileResponse:
     return FileResponse(STATIC / f"{name}.html", headers=FRESH)
 
 
-def routes(desk: Desk) -> APIRouter:
+def routes(desk: Desk, demo: bool = False) -> APIRouter:
     router = APIRouter()
 
     def inside(request: Request) -> bool:
@@ -56,11 +57,15 @@ def routes(desk: Desk) -> APIRouter:
         with suppress(Unreachable):   # Supabase에 닿지 않아 모르면 "로그인"으로 둔다. 눌러도 들어와 있으면 상담으로 간다
             if desk.door.who(request) is not None:
                 text = text.replace(SIGN_IN, SIGN_OUT)
+        if demo:
+            text = text.replace(DOORS, DOORS + DEMO_IN)
         return HTMLResponse(text.replace(FICTIONAL_NOTE, desk.catalog.note), headers=FRESH)
 
     @router.get("/login")
     def login_page(request: Request):
-        return to(request, "/chat") if inside(request) else _page("signin" if desk.door.kind == "google" else "login")
+        if inside(request):
+            return to(request, "/chat")
+        return RedirectResponse("/demo", 303) if desk.door.kind == "demo" else _page("signin" if desk.door.kind == "google" else "login")
 
     @router.get("/profile")
     def profile_page(request: Request):

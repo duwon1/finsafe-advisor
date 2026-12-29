@@ -21,8 +21,8 @@ const Scene = ({ pose, first, children }) => <section className={first ? 'scene 
 export function Main() {
   return (
     <>
-      {/* 들어와 있으면 서버가 "로그인"을 로그아웃 단추로 바꿔 보낸다(app/pages.py) */}
-      <header className="top"><Brand /><a className="line" href="/login">로그인</a></header>
+      {/* 들어와 있으면 서버가 "로그인"을 로그아웃 단추로 바꾸고, 시연을 열었으면 그 앞에 시연 단추를 넣어 보낸다(app/pages.py) */}
+      <header className="top"><Brand /><div className="doors"><a className="line" href="/login">로그인</a></div></header>
       <main>
         <Scene pose="hero" first>
           <h1 className="big">내게 맞는 금융상품을<br />AI가 추천합니다</h1>
