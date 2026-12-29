@@ -30,6 +30,12 @@ def test_the_word_list_is_read_for_the_words_the_customer_said():
     assert FEE.meaning in llm.calls[0]["user"] and DURATION.meaning not in llm.calls[0]["user"]
 
 
+def test_facts_that_change_come_from_the_word_list_even_when_not_named():
+    llm = FakeLLM([{"found": "있는 말", "text": "1억 원까지 돌려받습니다."}])
+    explain_general("은행이 망해도 돌려받아?", [FEE, Term(word="예금자보호", meaning="1인당 1억 원까지 보호한다.", source="직접 씀")], llm)
+    assert "1인당 1억 원까지" in llm.calls[0]["user"] and FEE.meaning not in llm.calls[0]["user"]
+
+
 def test_the_model_is_told_to_keep_away_from_products_and_forecasts():
     for words in ("특정 상품", "바뀔 수 있는 숫자", "사도 되는지"):
         assert words in GENERAL_SYSTEM_PROMPT

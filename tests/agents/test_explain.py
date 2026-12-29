@@ -1,8 +1,9 @@
 """추천한 상품을 견주고 물음에 답하기(agents/explain.py). 근거가 상품 정보나 낱말 풀이에 있는 문장만 내보낸다."""
 import pytest
 
-from agents.explain import ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in, without_number
+from agents.explain import ALWAYS, ANSWER_SYSTEM_PROMPT, COMPARE_SYSTEM_PROMPT, TALK_LIMIT, answer, compare, terms_in, without_number
 from agents.llm import FakeLLM
+from core.fixtures import load_terms
 from core.models import Term
 
 RISE = "금리가 오르면 채권 가격이 내려 손실이 발생할 수 있다"
@@ -175,6 +176,23 @@ def test_only_words_written_in_the_products_are_given(pair):
     other = Term(word="환헤지", meaning="m", source="직접 씀")
     spaced = Term(word="환매 수수료", meaning="m", source="직접 씀")
     assert terms_in(pair, [DURATION, other, spaced]) == [spaced]   # 띄어쓰기는 보지 않는다
+
+
+def test_facts_that_must_not_come_from_memory_are_always_shown(pair):
+    always = [t for t in load_terms() if t.word in ALWAYS]
+    assert len(always) == len(ALWAYS) == 3 and [t for t in terms_in(pair, load_terms()) if t in always] == always
+    for words in ("1억 원까지", "숫자가 작을수록 위험", "빚을 갚는 데 쓰이지 않는다", "더 물어내지"):
+        assert any(words in t.meaning for t in always), words
+
+
+def test_what_a_fund_is_can_be_answered():
+    """"펀드가 정확히 뭐임?"에 환매의 뜻을 답했다. 낱말 풀이에 펀드가 없었다."""
+    assert "여러 사람의 돈을 모아" in next(t for t in load_terms() if t.word == "펀드").meaning
+
+
+def test_the_remaining_life_of_the_bonds_is_not_the_end_of_the_fund():
+    """"만기 언제야"에 펀드가 담은 채권의 잔존 만기를 답했다."""
+    assert "펀드의 만기가 아니다" in next(t for t in load_terms() if t.word == "잔존 만기").meaning
 
 
 # ---- 설명 글 말고 다른 칸 ----

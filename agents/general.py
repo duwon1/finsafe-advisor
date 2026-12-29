@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from agents.explain import terms_in
 from agents.llm import LLM, LLMOutputError
 from core.models import Term
 
@@ -33,8 +34,7 @@ def explain_general(question: str, terms: list[Term], llm: LLM) -> str | None:
 
     낱말 풀이는 글자가 겹치면 읽힌다("보수적으로"에 "보수"). 뜻이 다를 수 있어서 근거로 보여 주지는 않는다.
     """
-    asked = "".join(question.split())
-    words = [term for term in terms if "".join(term.word.split()) in asked]
+    words = terms_in([], terms, question)
     prompt = "\n\n".join(["[낱말 풀이]\n" + ("\n".join(f"{t.word}: {t.meaning}" for t in words) or "없음"), f"[고객이 물은 말]\n{question}"])
     try:
         told = llm.chat_json(GENERAL_SYSTEM_PROMPT, prompt, _Told)

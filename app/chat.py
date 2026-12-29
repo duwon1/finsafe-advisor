@@ -427,7 +427,7 @@ class Chat:
     def _free(self, text: str, on_step, note: str = OPINION) -> list[Message] | None:
         """정해진 거절 문장 대신 AI가 자료와 앞 대화를 보고 답한다. 거짓말을 걸러 남는 말이 없으면 None이고, 부른 쪽이 정해진 문장으로 답한다."""
         products = [self._product(card.product_id) for card in self.shown]
-        said = answer_freely(text, products, risk_order(products) if products else "", self._talk(self.messages[:-1]), self.customer.risk_type, self.explain_llm)
+        said = answer_freely(text, products, risk_order(products) if products else "", self._talk(self.messages[:-1]), self.customer.risk_type, TERMS, self.explain_llm)
         if said is None:
             return None
         self._note_answer(text, Answer(where="AI 의견"), on_step, said=said)

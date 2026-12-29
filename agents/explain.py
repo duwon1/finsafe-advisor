@@ -40,10 +40,10 @@ ANSWER_SYSTEM_PROMPT = (
     + NEVER_INVENT.format(given="상품 정보와 낱말 풀이") +
     "먼저 where에 답이 어디에 있는지 고르세요.\n"
     "- 상품 정보: 물은 것의 답이 상품 정보에 있다. 수수료를 물으면 적혀 있는 총보수와 환매수수료가 답이다. 앞에서 이미 답한 것을 다시 물어도 상품 정보에서 찾아 답한다.\n"
-    "- 낱말 풀이: 낱말의 뜻을 물었고, 그 낱말이 낱말 풀이에 있다.\n"
-    "- 추천한 까닭: 왜 이 상품을 추천했는지, 왜 자기에게 맞는지 묻는다.\n"
+    "- 낱말 풀이: 낱말의 뜻을 물었고, 바로 그 낱말이 낱말 풀이에 있다. 비슷한 다른 낱말만 있으면 답할 수 없음이다. 예금자보호가 되는지와 그 한도, 위험등급의 숫자가 크면 좋은지, 회사가 망하면 맡긴 돈이 어떻게 되는지, 낸 돈보다 더 물어내는지를 물었을 때도 여기에 든다.\n"
+    "- 추천한 까닭: 왜 이 상품을 추천했는지, 왜 자기에게 맞는지 묻는다. 상품 정보에 까닭이 적혀 있지 않아도 여기에 든다.\n"
     "- 없음: 담당자나 가입 방법처럼 상품에 대한 사실을 물었는데 상품 정보에 없다.\n"
-    "- 답할 수 없음: 앞으로 오를지 내릴지, 어느 것을 사야 하는지, 금융의 원리나 시장 이야기처럼 상품 정보로 답할 것이 아니다.\n"
+    "- 답할 수 없음: 앞으로 오를지 내릴지, 어느 것을 사야 하는지, 당신이라면 무엇을 살지, 사기는 아닌지 믿어도 되는지, 금융의 원리나 시장 이야기처럼 상품 정보로 답할 것이 아니다.\n"
     "- 어느 상품인지 모름: 대화를 다시 읽어도 어느 상품을 묻는지 정말로 알 수 없다. 추천한 상품 모두에 대해 답할 수 있으면 고르지 마세요.\n"
     "where가 상품 정보나 낱말 풀이면 sentences에 답을 쓰고, 나머지면 sentences를 빈 목록으로 두세요.\n"
     "- 한 문장에는 상품 하나만 말하세요. 두 상품이 같아도 상품마다 한 문장씩 쓰세요. 어느 상품이 더 위험하거나 안전한지는 [위험등급 비교]를 보고 말하세요.\n"
@@ -110,10 +110,13 @@ class _Answered(BaseModel):
     sentences: list[_Said]
 
 
-def terms_in(products: list[Product], terms: list[Term]) -> list[Term]:
-    """상품 글에 글자 그대로 나오는 낱말만. 띄어쓰기는 보지 않는다."""
-    text = "".join("".join(p.description.split()) for p in products)
-    return [term for term in terms if "".join(term.word.split()) in text]
+ALWAYS = ("예금자보호", "투자위험등급", "펀드 재산")   # 고객이 낱말을 말하지 않고 물어도("은행이 망해도 돌려받아?") 보여 주는 사실. AI가 기억하는 한도는 옛것일 수 있다
+
+
+def terms_in(products: list[Product], terms: list[Term], said: str = "") -> list[Term]:
+    """상품 글과 고객의 말(said)에 글자 그대로 나오는 낱말과, 늘 보여 주는 사실. 띄어쓰기는 보지 않는다."""
+    text = "".join("".join(t.split()) for t in [*(p.description for p in products), said])
+    return [term for term in terms if "".join(term.word.split()) in text or term.word in ALWAYS]
 
 
 def shelf(products: list[Product]) -> str:
