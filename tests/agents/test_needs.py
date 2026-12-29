@@ -1,5 +1,5 @@
 from agents.llm import FakeLLM
-from agents.needs import MAX_NEEDS, check_needs, extract_needs, missing_needs, wants_insurance
+from agents.needs import MAX_NEEDS, NEEDS_SYSTEM_PROMPT, check_needs, extract_needs, missing_needs, wants_insurance
 from core.models import ConsultResult, NeedCheck, Product, Reason, Recommendation
 
 
@@ -7,6 +7,12 @@ def test_needs_are_trimmed_and_limited():
     llm = FakeLLM([{"needs": [" 원금 보장 ", "", "원금 보장", "중간에 빼기", "수수료 없음", "하나 더"]}])
     assert extract_needs("원금 보장되는 걸로요", llm) == ["원금 보장", "중간에 빼기", "수수료 없음"]
     assert MAX_NEEDS == 3 and "원금 보장되는 걸로요" in llm.calls[0]["user"]
+
+
+def test_a_deposit_is_a_need_because_the_kinds_have_no_such_name():
+    """조건 읽기가 아는 종류 여섯 가지에 예금이 없어서, 예금을 달라는 말이 사라지고 말없이 펀드를 권했다."""
+    from agents.extractor import EXTRACT_SYSTEM_PROMPT
+    assert "예금" not in EXTRACT_SYSTEM_PROMPT and "예금이나 적금을 들고 싶다고 했으면" in NEEDS_SYSTEM_PROMPT
 
 
 def test_unreadable_answer_means_no_needs():

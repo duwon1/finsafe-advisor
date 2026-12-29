@@ -256,7 +256,7 @@ class Chat:
             self.quiz = None
         if self.phase == "보여 줄까요" and turn.kind in ("좋아요", "그냥 추천"):
             return self._show(self.offered, on_step)
-        if turn.kind == "싫어요" and self._new_wish(text):   # "아니요, 1년만 할게요"처럼 거절하면서 새로 바라는 것을 말한다
+        if (turn.kind == "싫어요" or turn.kind == "고름" and not self.shown) and self._new_wish(text):   # "아니요, 1년만 할게요"나 "그럼 채권형으로 해 주세요"처럼 새로 바라는 것을 말한다
             turn.kind = "원하는 것"
         if turn.kind == "싫어요":
             self.phase, self.offered = "대화", []

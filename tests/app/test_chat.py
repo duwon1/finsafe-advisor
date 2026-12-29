@@ -434,6 +434,14 @@ def test_it_answers_instead_of_refusing(make, told_first):
     assert "안정형" in chat.explain_llm.free and "번 상품" in chat.explain_llm.free and f"고객: {WISH}" in chat.explain_llm.free
 
 
+def test_changing_the_wish_after_nothing_was_found(make):
+    """예금이 없다고 한 뒤 "그럼 채권형 펀드로 해 주세요"를 고르는 말로 읽어, "아직 추천한 상품이 없습니다"로 막혔다."""
+    chat = make([turn("원하는 것"), FULL, turn("고름"), {"product_type": "채권형"}, {**FULL, "product_type": "채권형"}], [["F-001"], ["F-002"]],
+                [{"needs": ["예금"]}, need("안 맞음"), NONE])
+    assert chat.say("노후 자금 3천만 원 3년 예금으로요")[-1].text.startswith("'예금' 조건에 맞는 상품은 찾지 못했습니다.")
+    assert [card.product_id for card in chat.say("그럼 채권형 펀드로 해 주세요")[-1].cards] == ["F-002"]
+
+
 def test_why_after_an_opinion_explains_the_opinion(make):
     """"2번이 더 맞습니다"에 "왜요?"라고 하면 의견의 까닭이 아니라 처음에 두 상품을 추천한 까닭이 나왔다."""
     chat = recommended(make, [turn("상품 질문")] * 3, guide=[told(where="답할 수 없음"), told(where="추천한 까닭"), told((1, "환매수수료는 없어요.", FEE)), told(where="추천한 까닭")])
@@ -792,7 +800,7 @@ def test_the_talk_goes_on_after_choosing_and_the_choice_can_change(make):
 
 
 def test_nothing_to_choose_yet(make):
-    chat = make([turn("고름")])
+    chat = make([turn("고름"), conditions()])   # 새로 바라는 것을 말한 것인지 먼저 본다
     assert chat.say("이거로 할게요")[-1].text == c.NOTHING_SHOWN
     with pytest.raises(ValueError):
         chat.choose("F-001")
