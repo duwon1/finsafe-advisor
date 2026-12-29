@@ -13,7 +13,7 @@ MANAGER = "펀드 매니저는 여러 사람의 돈을 모아 대신 투자하�
 def test_what_the_model_knows_goes_out_as_it_is():
     llm = FakeLLM([{"found": "있는 말", "text": f" {MANAGER} "}])
     got = explain_general("펀드 매니저가 뭐예요?", [FEE, DURATION], llm)
-    assert (got.text, got.words) == (MANAGER, [])
+    assert got == MANAGER
     [call] = llm.calls
     assert call["system"] == GENERAL_SYSTEM_PROMPT and "펀드 매니저가 뭐예요?" in call["user"]
 
@@ -26,8 +26,7 @@ def test_it_says_nothing_when_the_model_does_not_know(told):
 def test_the_word_list_is_read_for_the_words_the_customer_said():
     """상품 글에 없는 낱말이라도 고객이 말했으면 풀이를 읽는다. 전에는 상품 글에 나온 낱말만 읽었다."""
     llm = FakeLLM([{"found": "있는 말", "text": "해마다 떼는 비용입니다."}])
-    got = explain_general("총 보수가 무슨 뜻이에요?", [FEE, DURATION], llm)
-    assert got.words == [FEE]
+    explain_general("총 보수가 무슨 뜻이에요?", [FEE, DURATION], llm)
     assert FEE.meaning in llm.calls[0]["user"] and DURATION.meaning not in llm.calls[0]["user"]
 
 

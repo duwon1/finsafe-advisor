@@ -359,13 +359,6 @@ def test_general_knowledge_is_answered_and_marked(make, told_first):
     assert FEE not in chat.explain_llm.general   # 상품 글을 보여 주지 않으므로 상품 이야기를 섞지 못한다
 
 
-def test_general_knowledge_shows_the_word_list_it_read(make):
-    chat = recommended(make, [turn("상품 질문")], guide=[told(where="낱말 풀이")])
-    chat.explain_llm.knows = "채권에 투자한 돈을 돌려받는 평균 기간입니다."
-    [answer] = chat.say("듀레이션이 뭐예요?")
-    assert [s.label.split(" (")[0] for s in answer.sources] == ["낱말 풀이: 듀레이션"]
-
-
 def test_product_facts_are_never_filled_in_from_general_knowledge(make):
     """상품에 대한 말은 전처럼 근거가 있어야 나간다."""
     chat = recommended(make, [turn("상품 질문")], guide=[told((1, "수수료는 0%예요.", "없는 구절을 지어냈다"))])
@@ -378,6 +371,25 @@ def test_a_product_fact_that_is_not_written_still_goes_to_the_seller(make):
     """자료에 없는 것 가운데 상식도 아닌 것은 전처럼 금융회사에 물어볼 목록에 적는다."""
     chat = recommended(make, [turn("상품 질문")], guide=[told(where="없음")])
     assert chat.say("펀드 매니저가 누구예요?")[-1].text == c.NOT_WRITTEN and chat.to_ask == ["펀드 매니저가 누구예요?"]
+
+
+def test_the_next_words_are_read_after_the_talk_not_after_the_general_answer(make):
+    """"펀드 매니저가 뭐예요?" 바로 뒤의 "누구예요?"를 상담과 관계없는 말로 들었다. 상식을 끼워 물어도 하던 상담이 이어진다."""
+    chat = recommended(make, [turn("상품 질문")] * 2, guide=[told(where="낱말 풀이"), told(where="없음")])
+    before = chat.messages[-1].text
+    chat.explain_llm.knows = MANAGER
+    chat.say("펀드 매니저가 뭐예요?")
+    chat.explain_llm.knows = ""
+    chat.say("펀드 매니저가 누구예요?")
+    seen = chat.llm.calls[-1]["user"]
+    assert f"바로 앞에 한 말: {before}" in seen and MANAGER not in seen
+
+
+def test_what_is_asked_about_a_numbered_product_goes_to_the_seller(make):
+    """검토에서 찾음: "1번은 중간에 해지하면 손해예요?"에 상식으로 답하면, 자료에 없다는 말과 물어볼 목록이 빠진다."""
+    chat = recommended(make, [turn("상품 질문", 1)], guide=[told(where="없음")])
+    chat.explain_llm.knows = "중간에 해지하면 손해를 볼 수 있습니다."
+    assert chat.say("1번은 중간에 해지하면 손해예요?")[-1].text == c.NOT_WRITTEN and len(chat.to_ask) == 1
 
 
 def test_general_knowledge_is_not_read_as_product_data_later(make):

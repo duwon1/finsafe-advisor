@@ -222,7 +222,7 @@ class Chat:
         return next(p for p in self.products if p.product_id == product_id)
 
     def _hear(self, text: str, on_step) -> list[Message]:
-        last = self.messages[-1].text
+        last = next(m.text for m in reversed(self.messages) if m.role == "AI" and not m.text.endswith(GENERAL))   # 상식을 끼워 물어도 하던 상담을 잇는다
         self.messages.append(Message(role="고객", text=text))
         if self.customer.risk_type is None:
             return self._recommend(text, Conditions(), on_step)
@@ -407,8 +407,8 @@ class Chat:
         known = explain_general(text, TERMS, self.explain_llm)
         if known is None:
             return None
-        self._note_answer(text, Answer(where="일반 상식"), on_step, said=known.text)
-        return self._reply(f"{known.text} {GENERAL}", sources=[Source(label=f"낱말 풀이: {term.word} ({term.source})", text=term.meaning) for term in known.words])
+        self._note_answer(text, Answer(where="일반 상식"), on_step, said=known)
+        return self._reply(f"{known} {GENERAL}")
 
     def _answer_other(self, text: str, product: Product, on_step) -> list[Message]:
         """추천하지 않은 상품. 그 상품의 자료만 읽고 답하며, 추천이 아니라는 것을 먼저 말한다."""
@@ -458,7 +458,7 @@ class Chat:
         talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in said]
         got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
         self._note_answer(text, got, on_step)
-        if got.where in ("없음", "답할 수 없음") or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
+        if got.where == "없음" and number is None or got.where == "답할 수 없음" or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다
             general = self._general(text, on_step)
             if general:
                 return general
