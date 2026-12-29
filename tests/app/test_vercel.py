@@ -20,7 +20,7 @@ LOGIN = {"SUPABASE_URL": "https://abc.supabase.co", "SUPABASE_PUBLISHABLE_KEY": 
 @pytest.fixture
 def start(monkeypatch):
     def build(**env):
-        for name in (*LOGIN, "SITE_URL", "OLLAMA_HOST", "OLLAMA_API_KEY"):
+        for name in (*LOGIN, "SITE_URL"):
             monkeypatch.delenv(name, raising=False)
         for name, value in {"VERCEL_PROJECT_PRODUCTION_URL": "finsafe.example.app", **env}.items():
             monkeypatch.setenv(name, value)
@@ -41,12 +41,6 @@ def test_google_brings_people_back_to_the_public_address(start):
     went = client.get("/auth/google", follow_redirects=False)
     assert "redirect_uri=https%3A%2F%2Ffinsafe.example.app%2Fauth%2Fcallback" in went.headers["location"]
     assert "secure" in went.headers["set-cookie"].lower()
-
-
-def test_the_demo_button_is_there_when_the_laptop_is(start):
-    assert 'href="/demo"' not in TestClient(start(**LOGIN)).get("/").text
-    client = TestClient(start(**LOGIN, OLLAMA_HOST="http://127.0.0.1:1", OLLAMA_API_KEY="k" * 43), base_url="https://finsafe.example.app")
-    assert 'href="/demo"' in client.get("/").text and client.get("/demo").status_code == 503   # 노트북이 꺼져 있다
 
 
 def test_nobody_can_add_products_there(start):

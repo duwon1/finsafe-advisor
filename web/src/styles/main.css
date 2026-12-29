@@ -1,6 +1,6 @@
 /* 메인 화면 */
 .top { position:fixed; inset:0 0 auto; z-index:2; display:flex; align-items:center; justify-content:space-between; padding:22px clamp(20px,4vw,56px); background:linear-gradient(#000000c8 20%,#00000000); }
-.doors { display:flex; gap:10px; } .top .line { min-height:44px; padding:0 20px; background:#00000066; }
+.top .line { min-height:44px; padding:0 20px; background:#00000066; }
 .scene { min-height:100vh; min-height:100svh; display:grid; padding:120px clamp(20px,4vw,56px) 64px; }
 .scene > div { align-self:end; } .scene .big { font-size:clamp(34px,5vw,80px); line-height:1.22; letter-spacing:-.035em; font-weight:300; }
 .scene .sub { margin-top:26px; max-width:560px; text-wrap:pretty; font-size:clamp(18px,1.6vw,23px); line-height:1.6; color:#dee0e3; } .scene .acts { margin-top:34px; } .scene .solid { min-height:60px; padding:0 34px; font-size:19px; }

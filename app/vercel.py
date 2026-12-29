@@ -5,14 +5,10 @@
 import os
 
 from app.door import open_door
-from app.relay import Relay
 from app.web import create_app
 
 os.environ.setdefault("SITE_URL", f"https://{os.environ['VERCEL_PROJECT_PRODUCTION_URL']}")   # 버셀이 알려 주는 이 사이트의 주소
 door = open_door()
 if door.kind != "google":
     raise SystemExit("SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, GOOGLE_CLIENT_ID가 없어요. 버셀의 Environment Variables에 적어 주세요.")
-laptop, key = os.environ.get("OLLAMA_HOST"), os.environ.get("OLLAMA_API_KEY")   # 노트북의 문지기. 모델과 시연 서버가 그 뒤에 있다
-app = create_app(door=door, practice=False, demo=bool(laptop and key))
-if laptop and key:
-    app.add_middleware(Relay, base=laptop, key=key)
+app = create_app(door=door, practice=False)

@@ -67,15 +67,12 @@ class PasswordDoor:
         customer_id = sign_in(login_id, password)
         if customer_id is None:
             return False
-        self.open(get_customer(customer_id), request, response)
-        return True
-
-    def open(self, customer: Customer, request: Request, response: Response) -> None:
         self.sessions.pop(request.cookies.get(COOKIE, ""), None)
         token, visitor = secrets.token_urlsafe(32), request.cookies.get(VISITOR) or secrets.token_urlsafe(32)
-        self.sessions[token] = (customer, visitor)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=self.secure)
-        response.set_cookie(VISITOR, visitor, max_age=MONTH, httponly=True, samesite="lax", secure=self.secure)
+        self.sessions[token] = (get_customer(customer_id), visitor)
+        response.set_cookie(COOKIE, token, httponly=True, samesite="lax")
+        response.set_cookie(VISITOR, visitor, max_age=MONTH, httponly=True, samesite="lax")
+        return True
 
     def set_risk(self, request: Request, risk_type: RiskType) -> None:
         """다시 로그인하면 처음 성향으로 돌아간다."""
