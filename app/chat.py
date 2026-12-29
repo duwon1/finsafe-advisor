@@ -453,8 +453,9 @@ class Chat:
 
     def _answer(self, text: str, on_step, number: int | None = None) -> list[Message]:
         """추천한 상품에 대한 물음. number는 고객이 말한 상품의 번호다. 견주는 물음에도 답하도록 추천한 상품을 모두 읽는다."""
-        products = [self._product(card.product_id) for card in self.shown]
-        talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in self.messages[:-1]]
+        products, said = [self._product(card.product_id) for card in self.shown], self.messages[:-1]
+        said = [m for n, m in enumerate(said) if not any(near.text.endswith(GENERAL) for near in said[n:n + 2])]   # 상식을 묻고 답한 것은 뺀다. 남겨 두면 AI가 그 말을 상품 자료처럼 근거로 댄다
+        talk = [(m.role, " ".join([m.text, *(f"{n}번: {line.text}" for n, card in enumerate(m.cards, 1) for line in card.lines)])) for m in said]
         got = answer(text, products, risk_order(products), talk, TERMS, self.explain_llm)
         self._note_answer(text, got, on_step)
         if got.where in ("없음", "답할 수 없음") or got.where == "낱말 풀이" and not got.lines:   # 상품 자료로 답했는데 근거가 없는 것은 여기에 오지 않는다. 상식으로 메우면 안 된다

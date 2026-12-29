@@ -380,6 +380,19 @@ def test_a_product_fact_that_is_not_written_still_goes_to_the_seller(make):
     assert chat.say("펀드 매니저가 누구예요?")[-1].text == c.NOT_WRITTEN and chat.to_ask == ["펀드 매니저가 누구예요?"]
 
 
+def test_general_knowledge_is_not_read_as_product_data_later(make):
+    """상식으로 답한 말이 앞 대화에 남으면, 다음 물음에서 AI가 그 말을 근거로 대다가 "확인하지 못했습니다"가 나갔다."""
+    chat = recommended(make, [turn("상품 질문")] * 3, guide=[told(where="낱말 풀이"), told((1, "환매수수료는 없어요.", FEE)), told(where="없음")])
+    chat.explain_llm.knows = MANAGER
+    chat.say("펀드 매니저가 뭐예요?")
+    chat.say("1번 수수료 있어요?")
+    chat.explain_llm.knows = ""
+    chat.say("펀드 매니저가 누구예요?")
+    seen = chat.explain_llm.calls[-1]["user"]
+    assert MANAGER not in seen and "펀드 매니저가 뭐예요?" not in seen
+    assert "고객: 1번 수수료 있어요?" in seen and "AI: 환매수수료는 없어요." in seen
+
+
 def test_general_knowledge_can_be_asked_before_any_recommendation(make):
     chat = make([turn("상품 질문"), named("모자형 펀드"), {"numbers": []}])
     chat.explain_llm.knows = MANAGER
