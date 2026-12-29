@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Leaving, NewProduct, openDialog } from '../chat/Dialogs.jsx';
+import { Deleting, Leaving, NewProduct, openDialog } from '../chat/Dialogs.jsx';
 import { Living } from '../chat/Living.jsx';
 import { fold, measure, print } from '../chat/motion.js';
 import { hang } from '../chat/photo.js';
@@ -16,8 +16,8 @@ const Notice = ({ words, problem }) => <p className={cx('notice', problem && 'pr
 /** 상담 화면. 상태와 규칙은 chat/talk.js에, 말풍선의 모양은 chat/Say.jsx에, 답을 만드는 동안의 모습은 chat/Living.jsx에 있다. */
 export function Chat() {
   const [s, act] = useReducer(talk, start);
-  const [menu, setMenu] = useState(false), [light, setLight] = useState(''), [practice, setPractice] = useState(false);
-  const stage = useRef(null), log = useRef(null), scroll = useRef(null), text = useRef(null), side = useRef(null), menuButton = useRef(null), living = useRef(null), leaving = useRef(null), product = useRef(null);
+  const [menu, setMenu] = useState(false), [light, setLight] = useState(''), [practice, setPractice] = useState(false), [doomed, setDoomed] = useState(null);   // doomed: 지울지 묻고 있는 지난 상담
+  const stage = useRef(null), log = useRef(null), scroll = useRef(null), text = useRef(null), side = useRef(null), menuButton = useRef(null), living = useRef(null), leaving = useRef(null), deleting = useRef(null), product = useRef(null);
   const clock = useRef({ stop() {} }), waiting = useRef(null), watching = useRef(0);   // waiting: 답을 만드는 동안 새로 연 화면이 기다리는 말
   const opening = useRef(null), latest = useRef(s);   // opening: 대화를 처음 받는 일
   useLayoutEffect(() => { latest.current = s; });   // 기다린 뒤에 이어 하는 일은 그때의 상태를 봐야 한다
@@ -25,7 +25,7 @@ export function Chat() {
   const down = () => { scroll.current.scrollTop = scroll.current.scrollHeight; };
   const now = a => flushSync(() => act(a));   // 바로 그린다. 다음 줄에서 자리를 재거나 내린다
   const notice = (words, problem) => { now({ type: 'notice', words, problem }); down(); };
-  const guard = work => async (...args) => { try { await work(...args); } catch (error) { notice(told(error), true); } };   // 조용히 실패하지 않게 한다
+  const guard = work => async (...args) => { try { await work(...args); } catch (error) { setMenu(false); notice(told(error), true); } };   // 조용히 실패하지 않게 한다. 메뉴가 알림을 가리지 않게 닫는다
   const grow = () => { const t = text.current; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
   const bubble = n => log.current.querySelector(`[data-n="${n}"]`);
 
@@ -76,7 +76,7 @@ export function Chat() {
     now({ type: 'asked', words, doing: '조건 확인 중' }); down();
     let last = { type: 'error', text: LOST };
     try {
-      for await (const line of lines(await call('/api/chat/say', { text: words }))) if (line.type === 'step') living.current.step(line); else last = line;
+      for await (const line of lines(await call('/api/chat/say', { text: words, chat_id: latest.current.chat_id }))) if (line.type === 'step') living.current.step(line); else last = line;
     } catch (error) { last = { type: 'error', text: told(error) }; }
     if (last.type === 'done') {
       await living.current.finish();
@@ -96,7 +96,7 @@ export function Chat() {
     const words = `${number}번 상품 선택`, at = s.messages.length, before = s.messages.filter(mine).length;
     now({ type: 'asked', words, doing: '선택한 상품 확인 중' }); down();
     try {
-      const got = await ask('/api/chat/choose', { product_id: id });
+      const got = await ask('/api/chat/choose', { product_id: id, chat_id: s.chat_id });
       now({ ...got, type: 'answered', messages: got.messages.slice(1) });   // 첫 말은 이미 그린 고객의 말이다
       down();
       got.messages.slice(1).forEach((m, i) => { if (m.summary) print(bubble(at + 1 + i)); });
@@ -106,11 +106,19 @@ export function Chat() {
     }
   }
   const fresh = guard(async () => { await call('/api/chat/new', {}); setMenu(false); await load(); text.current.focus(); });
-  const read = guard(async t => {
+  // 지난 상담을 지금 상담으로 바꾼다. 예전 투자성향으로 한 상담은 이어 갈 수 없어 보여 주기만 한다
+  const open = guard(async t => {
     if (s.busy) return;
+    const { ok, text: why } = await ask(`/api/talks/${t.chat_id}/open`, {});
+    if (ok) { setMenu(false); await load(); text.current.focus(); return; }
     const old = await ask(`/api/talks/${t.chat_id}`);
-    now({ type: 'past', talk: { ...old, chat_id: t.chat_id } });
+    now({ type: 'past', talk: { ...old, chat_id: t.chat_id, why } });
     setMenu(false); scroll.current.scrollTop = 0;
+  });
+  const drop = guard(async () => {
+    await call(`/api/talks/${doomed.chat_id}/delete`, {});
+    now({ type: 'deleted', chat_id: doomed.chat_id });
+    if (s.past?.chat_id === doomed.chat_id) await fresh(); else side.current.focus();   // 누른 단추가 사라졌다
   });
   const signOut = guard(async () => { await call('/api/logout', {}); location.href = '/'; });
   const leave = guard(async () => { setMenu(false); await call('/api/leave', {}); location.href = '/'; });
@@ -155,7 +163,7 @@ export function Chat() {
             {s.past && <Notice words={`${day(s.past.created_at)} 상담 내역`} />}
             {notices(0)}
             {messages.map((m, n) => (
-              <Fragment key={`${s.past?.chat_id ?? ''}${n}`}>
+              <Fragment key={`${s.past?.chat_id ?? s.chat_id}${n}`}>
                 <Say message={m} mark={seen[n]} n={n} busy={s.busy} past={!!s.past} onSay={say} onChoose={choose} onMore={() => text.current.focus()} onFresh={fresh} />
                 {notices(n + 1)}
               </Fragment>
@@ -168,10 +176,11 @@ export function Chat() {
           <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 노후 자금 3천만 원, 3년" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
           <p className="careful">AI 답변은 틀릴 수 있습니다.</p>
         </footer>
-        <footer className="foot" inert={menu} hidden={!s.past}><button className="line" onClick={guard(load)}>지금 상담으로</button></footer>
-        <Side ref={side} me={s.me} talks={s.talks} reading={s.past?.chat_id} onRead={read} onSignOut={signOut} onLeave={() => openDialog(leaving)} />
+        <footer className="foot" inert={menu} hidden={!s.past}><Notice words={s.past?.why} /><button className="solid" onClick={fresh}>새 상담</button></footer>
+        <Side ref={side} me={s.me} talks={s.talks} reading={s.past?.chat_id} busy={s.busy} onOpen={open} onDelete={t => { flushSync(() => setDoomed(t)); openDialog(deleting); }} onSignOut={signOut} onLeave={() => openDialog(leaving)} />
       </div>
       <Leaving ref={leaving} onOk={leave} />
+      <Deleting ref={deleting} talk={doomed} onOk={drop} />
       <NewProduct ref={product} onOk={addProduct} />
     </>
   );

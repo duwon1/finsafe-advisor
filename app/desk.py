@@ -76,11 +76,16 @@ class Desk:
             chat = self.seat(person.customer)
             chat.chat_id = chat_id
             return Kept(state=chat.state())
-        return kept if kept.state.risk_type == person.customer.risk_type else None   # 예전 성향으로 권한 상품을 고르면 안 된다
+        return kept if self.fits(person, kept) else None
 
-    def open_talk(self, response: Response) -> None:
-        """새 상담의 번호만 준다. 고객이 말하기 전에는 아무 데도 적지 않는다."""
-        response.set_cookie(CHAT, str(uuid4()), httponly=True, samesite="lax", secure=self.door.secure)
+    @staticmethod
+    def fits(person: Person, kept: Kept) -> bool:
+        """지금의 투자성향으로 한 상담인지. 예전 성향으로 권한 상품을 고르면 안 된다."""
+        return kept.state.risk_type == person.customer.risk_type
+
+    def open_talk(self, response: Response, chat_id: str | None = None) -> None:
+        """지금 하는 상담의 번호를 바꾼다. chat_id가 없으면 새 상담이고, 고객이 말하기 전에는 아무 데도 적지 않는다."""
+        response.set_cookie(CHAT, chat_id or str(uuid4()), httponly=True, samesite="lax", secure=self.door.secure)
 
     def seat(self, customer: Customer, state: TalkState | None = None, reading: bool = False) -> Chat:
         """reading: 보기만 한다. 검색기를 붙이지 않아, 넣은 상품이 있어도 검색 모델을 부르지 않는다."""

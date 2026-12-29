@@ -1,5 +1,5 @@
 // 상담 화면의 상태와 규칙. 무엇을 누를 수 있는지는 적어 두지 않고 marks가 대화를 보고 계산한다.
-export const start = { ready: false, me: null, messages: [], suggestions: [], choosable: [], talks: null, notices: [], busy: false, live: null, past: null };
+export const start = { ready: false, me: null, chat_id: null, messages: [], suggestions: [], choosable: [], talks: null, notices: [], busy: false, live: null, past: null };
 
 export const mine = m => m.role === '고객';
 export const customer = (text, more) => ({ role: '고객', text, cards: [], options: [], sources: [], summary: null, ...more });
@@ -20,6 +20,7 @@ export function talk(s, act) {
       return { ...s, live: null, messages: s.messages.slice(0, -1) };
     case 'free': return { ...s, busy: false };
     case 'past': return { ...s, past: act.talk, notices: [] };
+    case 'deleted': return { ...s, talks: s.talks && s.talks.filter(t => t.chat_id !== act.chat_id) };
     case 'notice':     // after: 몇 번째 말 뒤에 놓을지
       return { ...s, notices: [...s.notices, { id: ++count, words: act.words, problem: !!act.problem, after: shown(s).length }] };
   }

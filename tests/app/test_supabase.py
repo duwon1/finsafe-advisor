@@ -184,11 +184,28 @@ def test_past_talks_are_the_ones_with_words_latest_first(fake, base):
     assert [(h.chat_id, h.title) for h in box.past()] == [(TWO, "나중"), (ONE, "먼저")] and [h.chat_id for h in box.past(besides=TWO)] == [ONE]
 
 
+def test_a_deleted_talk_is_gone_and_only_its_owner_can_delete_it(fake, base):
+    mine, other = (t.SupabaseTalks(base, sign_in(fake, base, name).access) for name in ("가", "나"))
+    keep(mine, talk(ONE, "안녕"))
+    keep(mine, talk(TWO, "남길 말"))
+    assert not other.delete(ONE) and mine.get(ONE)
+    fake.tables["talks"][0]["state"] = {"옛": "모양"}   # 목록에는 보이므로 읽지 못해도 지울 수 있어야 한다
+    assert mine.delete(ONE) and mine.get(ONE) is None and not mine.delete(ONE)
+    assert [h.chat_id for h in mine.past()] == [TWO]
+
+
+def test_an_answer_does_not_bring_a_deleted_talk_back(fake, base):
+    box = t.SupabaseTalks(base, sign_in(fake, base).access)
+    turn = box.take_turn(talk(ONE, "안녕"), "두 번째 말")
+    assert box.delete(ONE)
+    assert not box.save(talk(ONE, "안녕", "두 번째 말"), turn) and fake.tables["talks"] == []
+
+
 @pytest.mark.parametrize("chat_id", ["../x", "1", "", ONE + "&select=*"])
 def test_a_strange_number_is_never_sent(fake, base, chat_id):
     box = t.SupabaseTalks(base, sign_in(fake, base).access)
     before = len(fake.requests)
-    assert box.get(chat_id) is None and len(fake.requests) == before
+    assert box.get(chat_id) is None and not box.delete(chat_id) and len(fake.requests) == before
 
 
 def test_a_letter_the_database_cannot_keep_is_left_out(fake, base):

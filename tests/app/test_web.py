@@ -175,6 +175,109 @@ def test_another_browser_with_the_same_account_does_not_see_the_talk(open_client
     assert [t["chat_id"] for t in past(mine)] == [talk["chat_id"]]
 
 
+def two_talks():
+    """상담을 두 번 하고, 그 가운데 하나에서 상품을 고를 수 있는 모델."""
+    return FakeLLM([WISH, FULL, {"wants_insurance": False}] * 2), FakeLLM([{"picks": [1]}] * 2), FakeLLM([{"needs": []}, CAUTIONS] * 2), FakeLLM([COMPARED, COMPARED, {"when": ""}])
+
+
+def test_a_past_talk_goes_on_where_it_stopped(open_client):
+    client = open_client(models=two_talks, who="A")
+    say(client)
+    first, before = client.cookies[desk.CHAT], client.get("/api/chat").json()
+    client.post("/api/chat/new")
+    say(client)
+    second = client.cookies[desk.CHAT]
+    assert client.post(f"/api/talks/{first}/open").json() == {"ok": True}
+    now = client.get("/api/chat").json()
+    assert now["chat_id"] == first and {**now, "talks": []} == before
+    assert [t["chat_id"] for t in now["talks"]] == [second]   # 하던 상담은 지난 상담으로 남는다
+    assert client.post("/api/chat/choose", json={"product_id": "F-001"}).status_code == 200   # 그때 권한 상품을 고르고 이해 확인과 요약까지 간다
+    assert say(client, "아니요, 원금을 잃을 수 있습니다")[-1]["messages"][-1]["summary"]["product_id"] == "F-001"
+    assert len(client.get("/api/chat").json()["messages"]) == 7 and len(client.get(f"/api/talks/{second}").json()["messages"]) == 3
+
+
+@pytest.mark.parametrize("what", ["open", "delete"])
+def test_a_talk_of_someone_else_is_neither_opened_nor_deleted(open_client, what):
+    mine = open_client(who="A")
+    say(mine)
+    chat_id = mine.cookies[desk.CHAT]
+    other = open_client(who="B")
+    before = other.cookies[desk.CHAT]
+    for number in (chat_id, "00000000-0000-4000-8000-000000000000", "..%2Fx"):
+        assert other.post(f"/api/talks/{number}/{what}").status_code == 404
+    assert other.cookies[desk.CHAT] == before and len(mine.get("/api/chat").json()["messages"]) == 3
+    assert TestClient(mine.app).post(f"/api/talks/{chat_id}/{what}").status_code == 401
+
+
+def slow_talk(entered, leave):
+    class Slow(FakeLLM):
+        def chat_json(self, *args):
+            entered.set()
+            leave.wait(10)
+            return super().chat_json(*args)
+    return Slow([WISH, FULL, {"wants_insurance": False}]), FakeLLM([{"picks": [1]}]), FakeLLM([{"needs": []}, CAUTIONS]), FakeLLM([COMPARED, {"when": ""}])
+
+
+def test_an_answer_stays_in_its_own_talk_while_another_is_opened(open_client):
+    entered, leave = threading.Event(), threading.Event()
+    client = open_client(models=lambda: slow_talk(entered, leave), who="A")
+    first, tab = client.cookies[desk.CHAT], TestClient(client.app, cookies=client.cookies)
+    answer = threading.Thread(target=say, args=(client,))
+    answer.start()
+    assert entered.wait(10)
+    try:
+        tab.post("/api/chat/new")
+        second = tab.cookies[desk.CHAT]
+        assert tab.get("/api/chat").json()["busy"] is False
+        assert tab.post(f"/api/talks/{first}/open").json() == {"ok": True} and tab.get("/api/chat").json()["busy"] is True   # 만들고 있는 상담으로 돌아와도 기다릴 수 있다
+        tab.post("/api/chat/new")
+    finally:
+        leave.set()
+        answer.join()
+    assert second != first and len(tab.get("/api/chat").json()["messages"]) == 1
+    tab.post(f"/api/talks/{first}/open")
+    assert len(tab.get("/api/chat").json()["messages"]) == 3
+
+
+def test_words_meant_for_another_talk_are_not_mixed_in(open_client):
+    """두 창을 열어 두고 한 창에서 상담을 바꿨다. 다른 창에 보이는 상담은 이제 지금 상담이 아니다."""
+    client = open_client(who="A")
+    say(client)
+    seen = client.cookies[desk.CHAT]
+    client.post("/api/chat/new")
+    for path, body in (("say", {"text": "2번은 어떤가요?"}), ("choose", {"product_id": "F-001"})):
+        refused = client.post(f"/api/chat/{path}", json={**body, "chat_id": seen})
+        assert (refused.status_code, refused.json()["detail"]) == (409, talking.MOVED)
+    assert len(client.get("/api/chat").json()["messages"]) == 1
+
+
+def test_a_deleted_past_talk_is_gone(open_client):
+    client = open_client(who="A")
+    say(client)
+    first = client.cookies[desk.CHAT]
+    client.post("/api/chat/new")
+    now = client.cookies[desk.CHAT]
+    assert client.post(f"/api/talks/{first}/delete").json() == {"ok": True}
+    assert past(client) == [] and client.cookies[desk.CHAT] == now
+    assert client.get(f"/api/talks/{first}").status_code == client.post(f"/api/talks/{first}/open").status_code == 404
+
+
+def test_deleting_the_talk_being_answered_opens_an_empty_one(open_client):
+    entered, leave = threading.Event(), threading.Event()
+    client = open_client(models=lambda: slow_talk(entered, leave), who="A")
+    first, tab = client.cookies[desk.CHAT], TestClient(client.app, cookies=client.cookies)
+    answer = threading.Thread(target=say, args=(client,))
+    answer.start()
+    assert entered.wait(10)
+    try:
+        assert tab.post(f"/api/talks/{first}/delete").json() == {"ok": True}
+    finally:
+        leave.set()
+        answer.join()
+    assert tab.cookies[desk.CHAT] != first and past(tab) == [] and len(tab.get("/api/chat").json()["messages"]) == 1   # 늦게 끝난 답이 되살리지 않는다
+    assert tab.get(f"/api/talks/{first}").status_code == 404
+
+
 def test_the_browser_mark_cannot_be_read_by_a_script(open_client):
     client = open_client()
     client.post("/api/login", json=ACCOUNT["A"])

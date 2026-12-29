@@ -32,6 +32,8 @@ for (const [table, key] of [['talks', 'chat_id'], ['profiles', 'user_id']]) {
   const give = await as(A, `update ${table} set user_id = $1 where user_id = $2`, [B, A]); check(`${table}: 자기 줄을 남에게 넘기지 못한다`, !!give.error, JSON.stringify(give));
   for (const [what, text] of [['읽기', `select * from ${table}`], ['지우기', `delete from ${table}`]]) { const r = await as(null, text); check(`${table}: 로그인하지 않으면 ${what} 안 됨`, !!r.error || (r.rows?.length === 0 && !r.n), JSON.stringify(r)); }
 }
+const SPARE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'; await add(A, SPARE, '지울 말'); const drop = await as(A, 'delete from talks where chat_id = $1 returning chat_id', [SPARE]);
+check('회원은 자기 상담 하나만 골라 지운다', drop.rows?.length === 1 && (await as(A, 'select chat_id from talks')).rows?.map(r => r.chat_id).join() === TALK, JSON.stringify(drop));
 const forge = await as(A, `insert into talks (chat_id, user_id, title, state) values (gen_random_uuid(), $1, 'x', '{}')`, [B]); check('남의 이름으로 상담을 넣지 못한다', !!forge.error, JSON.stringify(forge));
 const clash = await add(A, OTHER, '덮어쓰기'); check('남의 상담 번호로 넣으면 오류이고 내용이 드러나지 않는다', clash.error === '23505' && !/B의 말/.test(clash.words), JSON.stringify(clash));
 const nobody = await add(null, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'x'); check('로그인하지 않으면 넣지 못한다', !!nobody.error, JSON.stringify(nobody));

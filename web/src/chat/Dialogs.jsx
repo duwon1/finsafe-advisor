@@ -16,6 +16,14 @@ export const Leaving = ({ ref, onOk }) => (
   </Ask>
 );
 
+/** talk: 지울 상담. */
+export const Deleting = ({ ref, talk, onOk }) => (
+  <Ask ref={ref} name="deleting-title" title="상담을 삭제하시겠습니까?" onOk={onOk}>
+    <p className="notice"><b className="which">{talk?.title}</b>삭제한 상담은 되돌릴 수 없습니다.</p>
+    <form method="dialog"><div className="acts"><button className="solid" value="no">취소</button><button className="line" value="ok">삭제하기</button></div></form>
+  </Ask>
+);
+
 const SAMPLE = '만기 1년 동안 연 3.0%의 정해진 이자를 주는 정기예금이다. 예금자보호법에 따라 원금과 이자를 합해 1인당 1억 원까지 보호된다. 만기 전에 해지하면 이자가 연 0.5%로 줄어든다. 가입 금액은 10만 원부터다.';
 
 /** 발표용. 주소 뒤에 ?demo를 붙였을 때만 열 수 있다. */

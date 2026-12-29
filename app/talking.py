@@ -15,21 +15,28 @@ from app.desk import Desk, Here
 from app.members import about
 from app.steps import step_view
 from app.supabase import Unreachable
-from app.talks import Unreadable
+from app.talks import Kept, Unreadable
 from core.decision_log import LogEntry
 from core.models import Product
 from search.embedder import SearchError
 
 SERVER_DOWN = "지금은 상담할 수 없습니다. 잠시 후 다시 시도해 주세요."
+MOVED = "다른 창에서 상담이 바뀌었습니다. 지금 상담을 확인한 뒤 다시 보내 주세요."
+OTHER_RISK = "투자성향이 바뀌기 전의 상담이라 이어서 상담할 수 없습니다. 새 상담을 이용해 주세요."
+GONE = "상담을 찾을 수 없습니다. 이미 삭제한 상담일 수 있습니다."
 
 Words = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
-class Said(BaseModel):
+class ToTalk(BaseModel):
+    chat_id: str | None = None   # 화면에 보이는 상담
+
+
+class Said(ToTalk):
     text: Words
 
 
-class Choice(BaseModel):
+class Choice(ToTalk):
     product_id: str
 
 
@@ -48,6 +55,19 @@ def _view(chat: Chat, start: int = 0) -> dict:
     return {"messages": messages, "suggestions": chat.suggestions(), "choosable": [card.product_id for card in chat.shown]}
 
 
+def _same_talk(body: ToTalk, here: Here) -> None:
+    """창을 둘 열고 한쪽에서 상담을 바꿨으면, 다른 쪽에서 한 말을 엉뚱한 상담에 넣지 않는다."""
+    if body.chat_id and body.chat_id != here.kept.state.chat_id:
+        raise HTTPException(409, MOVED)
+
+
+def _found(here: Here, chat_id: str) -> Kept:
+    with suppress(Unreadable):
+        if found := here.person.talks.get(chat_id):
+            return found
+    raise HTTPException(404, GONE)
+
+
 def _failed(error: Exception) -> None:
     print(f"상담 오류: {type(error).__name__}: {error!a}")
 
@@ -63,7 +83,7 @@ def routes(desk: Desk) -> APIRouter:
         if not kept.busy:   # 답을 기다리며 되풀이해 물을 때는 목록을 읽지 않는다
             with suppress(Unreachable):   # 목록 하나 때문에 지금 하는 상담까지 못 보게 하지 않는다
                 talks = here.person.talks.past(besides=kept.state.chat_id)
-        return {**_view(desk.seat(here.person.customer, kept.state, reading=True)), "busy": kept.busy, "pending": kept.pending,
+        return {**_view(desk.seat(here.person.customer, kept.state, reading=True)), "chat_id": kept.state.chat_id, "busy": kept.busy, "pending": kept.pending,
                 "me": about(here.person, desk.door.kind == "google"), "talks": talks}
 
     @router.post("/api/chat/new")
@@ -74,6 +94,7 @@ def routes(desk: Desk) -> APIRouter:
     @router.post("/api/chat/say")
     def say(body: Said, here: Speaking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
+        _same_talk(body, here)
         turn, events = here.take_turn(body.text), queue.Queue()
 
         def work() -> None:
@@ -106,6 +127,7 @@ def routes(desk: Desk) -> APIRouter:
 
     @router.post("/api/chat/choose")
     def choose(body: Choice, here: Speaking) -> dict:
+        _same_talk(body, here)
         turn = here.take_turn()
         try:
             with desk.going_on(here, turn) as chat:
@@ -119,13 +141,25 @@ def routes(desk: Desk) -> APIRouter:
 
     @router.get("/api/talks/{chat_id}")
     def talk(chat_id: str, here: Talking) -> dict:
-        try:
-            found = here.person.talks.get(chat_id)
-        except Unreadable:
-            found = None
-        if found is None:
-            raise HTTPException(404)
+        found = _found(here, chat_id)
         return {"created_at": found.state.created_at, "messages": [m.model_dump() for m in found.state.messages]}
+
+    @router.post("/api/talks/{chat_id}/open")
+    def open_past(chat_id: str, response: Response, here: Talking) -> dict:
+        """지난 상담을 지금 상담으로 한다. 예전 성향으로 한 상담이면 잇지 않고 까닭을 준다."""
+        if not desk.fits(here.person, _found(here, chat_id)):
+            return {"ok": False, "text": OTHER_RISK}
+        desk.open_talk(response, chat_id)
+        return {"ok": True}
+
+    @router.post("/api/talks/{chat_id}/delete")
+    def delete(chat_id: str, response: Response, here: Talking) -> dict:
+        with suppress(Unreadable):
+            if here.person.talks.delete(chat_id):
+                if chat_id == here.kept.state.chat_id:
+                    desk.open_talk(response)
+                return {"ok": True}
+        raise HTTPException(404, GONE)
 
     return router
 

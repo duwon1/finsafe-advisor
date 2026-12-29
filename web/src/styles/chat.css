@@ -24,7 +24,8 @@
 .who b { font-weight:700; font-size:20px; } .who button { min-height:44px; color:var(--dust); font-size:16px; text-decoration:underline; text-underline-offset:4px; }
 .side h2 { margin-top:8px; font-size:16px; color:var(--dust); }
 .talks { overflow-y:auto; min-height:0; flex:1; display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:4px; margin:0 -12px; }
-.talks button { width:100%; padding:11px 12px; border-radius:10px; text-align:left; line-height:1.45; } .talks button:hover, .talks button[aria-current=true] { background:var(--lift); }
+.kept { display:grid; grid-template-columns:minmax(0,1fr) 44px; } .talks button { width:100%; border-radius:10px; } .talks button:hover:not(:disabled), .talks button[aria-current=true] { background:var(--lift); }
+.kept .open { padding:11px 12px; text-align:left; line-height:1.45; } .kept .delete { display:grid; place-items:center; min-height:44px; color:var(--dust); } .kept .delete:hover:not(:disabled) { color:var(--ink); }
 .talks span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:17px; } .talks small { font-size:16px; color:var(--dust); } .talks p { padding:0 12px; color:var(--dust); font-size:17px; }
 .talks button:focus-visible, .scroll:focus-visible { outline-offset:-2px; }   /* 칸 밖으로 나간 고리는 잘린다 */
 
@@ -119,7 +120,7 @@
 
 /* ---- 물어보는 창 ---- */
 dialog { width:min(560px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:28px; border:0; border-radius:20px; background:#18191b; color:var(--ink); } dialog::backdrop { background:#000000cc; }
-dialog h2 { font-size:26px; font-weight:700; letter-spacing:-.03em; } dialog .notice { text-align:left; } dialog form { margin-top:20px; display:grid; gap:16px; } dialog .acts { margin-top:4px; }
+dialog h2 { font-size:26px; font-weight:700; letter-spacing:-.03em; } dialog .notice { text-align:left; } dialog form { margin-top:20px; display:grid; gap:16px; } dialog .acts { margin-top:4px; } .which { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--ink); }
 .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .tick { display:flex; align-items:center; gap:10px; min-height:44px; } .tick input { width:22px; height:22px; accent-color:var(--mint); }
 
 /* ---- 휴대폰. 시계는 첫 화면 위쪽에만 두고, 대화가 시작되거나 자판이 올라와 자리가 좁아지면 치운다 ---- */

@@ -203,6 +203,20 @@ def test_past_talks_are_seen_on_every_device_of_the_member_only(member, site):
     assert past(other) == [] and other.get(f"/api/talks/{chat_id}").status_code == 404
 
 
+def test_a_past_talk_goes_on_and_is_deleted_on_every_device(member, site):
+    app = site()
+    client = member(app=app)
+    say(client)
+    chat_id = client.cookies[desk.CHAT]
+    client.post("/api/chat/new")
+    phone, other = member(app=app), member("다른 회원", app=app)
+    assert phone.post(f"/api/talks/{chat_id}/open").json() == {"ok": True}
+    assert phone.post("/api/chat/choose", json={"product_id": "F-001"}).json()["messages"][-1]["options"]
+    assert [other.post(f"/api/talks/{chat_id}/{what}").status_code for what in ("open", "delete")] == [404, 404]
+    assert client.post(f"/api/talks/{chat_id}/delete").json() == {"ok": True}
+    assert past(client) == [] and len(phone.get("/api/chat").json()["messages"]) == 1
+
+
 def test_the_number_of_someone_elses_talk_opens_nothing(member, site, fake):
     app = site()
     mine = member(app=app)
@@ -315,6 +329,17 @@ def test_changing_the_risk_type_starts_a_new_talk_everywhere(member, site):
         assert ask().status_code == 403   # 예전 성향으로 권한 상품을 고르지 못한다
     assert phone.post("/api/profile", json={"unchanged": True}).json() == {"ok": True}   # 바뀐 성향을 확인하면 새 상담이 열린다
     assert [len(phone.get("/api/chat").json()["messages"]), len(past(phone))] == [1, 1]
+
+
+def test_a_talk_under_another_risk_type_can_be_read_but_not_gone_on(member):
+    client = member(risk="공격투자형")
+    say(client)
+    old = client.cookies[desk.CHAT]
+    client.post("/api/risk", json={"risk_type": "안정형"})
+    now = client.cookies[desk.CHAT]
+    assert client.post(f"/api/talks/{old}/open").json() == {"ok": False, "text": talking.OTHER_RISK}
+    assert client.cookies[desk.CHAT] == now != old and len(client.get(f"/api/talks/{old}").json()["messages"]) == 3
+    assert client.post(f"/api/talks/{old}/delete").json() == {"ok": True} and past(client) == []
 
 
 def test_confirming_again_keeps_the_talk(member, site):
