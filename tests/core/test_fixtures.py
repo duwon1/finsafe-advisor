@@ -33,7 +33,7 @@ def test_get_customer_unknown_id_raises_key_error():
 
 def test_terms_are_easy_to_read_and_say_where_they_came_from():
     terms = {t.word: t for t in load_terms()}
-    assert len(terms) == len(load_terms()) and 80 <= len(terms) <= 120
+    assert len(terms) == len(load_terms()) and 80 <= len(terms) <= 130
     own = {"모투자신탁", "자투자신탁", "환헤지", "환위험", "장내파생상품", "상장지수"}   # 사전에 없어 직접 쓰기로 한 것 (설계 5장)
     assert own <= {word for word, t in terms.items() if t.source == "직접 씀"}
     assert "평균 기간" in terms["듀레이션"].meaning and terms["듀레이션"].source.endswith("직접 고침")   # 사전에는 다른 낱말의 풀이가 적혀 있다

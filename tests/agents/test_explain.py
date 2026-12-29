@@ -180,8 +180,8 @@ def test_only_words_written_in_the_products_are_given(pair):
 
 def test_facts_that_must_not_come_from_memory_are_always_shown(pair):
     always = [t for t in load_terms() if t.word in ALWAYS]
-    assert len(always) == len(ALWAYS) == 3 and [t for t in terms_in(pair, load_terms()) if t in always] == always
-    for words in ("1억 원까지", "숫자가 작을수록 위험", "빚을 갚는 데 쓰이지 않는다", "더 물어내지"):
+    assert len(always) == len(ALWAYS) == 6 and [t for t in terms_in(pair, load_terms()) if t in always] == always
+    for words in ("1억 원까지", "숫자가 작을수록 위험", "빚을 갚는 데 쓰이지 않습니다", "더 물어내지"):
         assert any(words in t.meaning for t in always), words
 
 
