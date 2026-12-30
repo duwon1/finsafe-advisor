@@ -604,4 +604,5 @@ def test_privacy_tells_about_the_search_company_and_nothing_we_no_longer_do(open
 
 def test_privacy_says_where_the_ai_runs(open_client):
     page = open_client().get("/privacy").text
-    assert "학원의 서버" in page and "운영자 컴퓨터에서 실행" not in page
+    assert "Modal" in page and "미국" in page and "7일" in page   # 어느 회사에, 어느 나라로, 얼마 동안
+    assert not any(old in page for old in ("학원의 서버", "ngrok", "운영자의 컴퓨터", "운영자 컴퓨터"))   # 노트북을 거치던 때의 말

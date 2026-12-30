@@ -65,6 +65,7 @@ export function Living({ ref, words, fresh, light, follow }) {
     }
     return {
       get box() { return box.current; },
+      wait(words) { if (rows.current && !rows.current.children.length) tell(words); },   // 첫 단계가 오기 전에 기다리는 까닭을 바꿔 적는다
       step(s) {
         show.queue = show.queue.then(() => pane.current && (s.checks.length ? review(s) : hear(s))).then(() => { if (DOING[s.title]) tell(DOING[s.title]); });
       },

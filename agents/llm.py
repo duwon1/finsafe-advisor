@@ -18,6 +18,8 @@ class LLMOutputError(Exception):
 class LLM(Protocol):
     def chat_json(self, system: str, user: str, schema: type[T]) -> T: ...
 
+    def wake(self) -> None: ...
+
 
 class FakeLLM:
     """미리 정한 응답을 순서대로 schema로 검증해 돌려준다."""
@@ -38,6 +40,9 @@ class FakeLLM:
             return schema.model_validate(response.model_dump())
         except ValidationError as e:
             raise LLMOutputError(str(e)) from e
+
+    def wake(self) -> None:
+        pass
 
 
 class OllamaLLM:
@@ -71,3 +76,7 @@ class OllamaLLM:
             except ValidationError as e:
                 error = e
         raise LLMOutputError(str(error)) from error
+
+    def wake(self) -> None:
+        """쉬던 AI 서버를 켠다. 대답이 오면 켜진 것이다. 글을 만들게 하지는 않는다."""
+        self.client.ps()

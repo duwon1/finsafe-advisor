@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { Deleting, Leaving, NewProduct, openDialog } from '../chat/Dialogs.jsx';
 import { Living } from '../chat/Living.jsx';
+import { waker } from '../chat/awake.js';
 import { fold, measure, print } from '../chat/motion.js';
 import { hang } from '../chat/photo.js';
 import { Say } from '../chat/Say.jsx';
@@ -10,6 +11,9 @@ import { isFirst, marks, mine, start, talk } from '../chat/talk.js';
 import { cx } from '../parts/cx.js';
 import { Brand } from '../parts/Brand.jsx';
 import { ask, call, demo, lines, LOST, told } from '../parts/server.js';
+
+const WAKING = 'AI를 켜는 중 (보통 1분 안, 길면 3분쯤 걸립니다)';
+const ai = waker(() => ask('/api/chat/wake', {}, { stay: true }));
 
 const Notice = ({ words, problem }) => <p className={cx('notice', problem && 'problem')} role={problem ? 'alert' : undefined}>{words}</p>;
 
@@ -64,6 +68,14 @@ export function Chat() {
     } catch { now({ type: 'free' }); return false; }
   }
 
+  // AI가 잠들어 있었으면 켜지는 동안 그렇다고 알린다. 금방 대답하면 알리지 않는다
+  function waitFor(doing) {
+    const waking = ai.rouse();
+    if (!waking) return;
+    const late = setTimeout(() => living.current?.wait(WAKING), 1500);
+    waking.then(() => { clearTimeout(late); living.current?.wait(doing); });
+  }
+
   // ---- 하는 일 ----
   async function say(words) {
     words = words.trim();
@@ -74,12 +86,13 @@ export function Chat() {
     const at = messages.length, before = messages.filter(mine).length;
     clock.current.stop();
     if (!text.current.value || text.current.value.trim() === words) { text.current.value = ''; grow(); }
-    now({ type: 'asked', words, doing: '조건 확인 중' }); down();
+    now({ type: 'asked', words, doing: '조건 확인 중' }); down(); waitFor('조건 확인 중');
     let last = { type: 'error', text: LOST };
     try {
       for await (const line of lines(await call('/api/chat/say', { text: words, chat_id }))) if (line.type === 'step') living.current.step(line); else last = line;
     } catch (error) { last = { type: 'error', text: told(error) }; }
     if (last.type === 'done') {
+      ai.stay();
       await living.current.finish();
       const was = measure(living.current.box);
       now({ ...last, type: 'answered' });
@@ -95,9 +108,10 @@ export function Chat() {
   async function choose(id, number) {   // 이해 확인 질문을 AI가 만들어서 몇 초 걸린다
     if (s.busy) return;
     const words = `${number}번 상품 선택`, at = s.messages.length, before = s.messages.filter(mine).length;
-    now({ type: 'asked', words, doing: '선택한 상품 확인 중' }); down();
+    now({ type: 'asked', words, doing: '선택한 상품 확인 중' }); down(); waitFor('선택한 상품 확인 중');
     try {
       const got = await ask('/api/chat/choose', { product_id: id, chat_id: s.chat_id });
+      ai.stay();
       now({ ...got, type: 'answered', messages: got.messages.slice(1) });   // 첫 말은 이미 그린 고객의 말이다
       const answer = bubble(at + 1);
       if (answer.offsetHeight < scroll.current.clientHeight) down(); else bubble(at).scrollIntoView();
@@ -135,6 +149,7 @@ export function Chat() {
 
   useEffect(() => {
     setPractice(demo());
+    ai.rouse();   // 고객이 첫 말을 쓰는 동안 켜진다
     opening.current = guard(async () => { await load(); ready(); })();
     opening.current.then(() => hang(stage.current)).then(c => { clock.current = c; });   // 대화를 먼저 보여 주고 시계를 그린다
     return () => clearTimeout(watching.current);
@@ -176,7 +191,7 @@ export function Chat() {
         </main>
         <footer className="foot" inert={menu} hidden={!!s.past}>
           <div className="chips">{s.suggestions.map(words => <button key={`${messages.length}${words}`} type="button" disabled={s.busy} onClick={() => say(words)}>{words}</button>)}</div>
-          <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 노후 자금 3천만 원, 3년" onInput={grow} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
+          <form className="write" onSubmit={e => { e.preventDefault(); say(text.current.value); }}><textarea ref={text} rows="1" maxLength="1000" aria-label="보낼 말" placeholder="예: 노후 자금 3천만 원, 3년" onInput={() => { grow(); ai.rouse(); }} onKeyDown={enter} /><button className="solid" disabled={s.busy}>보내기</button></form>
           <p className="careful">AI 답변은 틀릴 수 있습니다.</p>
         </footer>
         <footer className="foot" inert={menu} hidden={!s.past}><Notice words={s.past?.why} /><button className="solid" onClick={fresh}>새 상담</button></footer>

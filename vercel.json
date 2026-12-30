@@ -4,7 +4,7 @@
   "functions": {
     "app/vercel.py": {
       "maxDuration": 300,
-      "excludeFiles": "{docs/**,eval/**,finetune/**,supabase/**,tests/**,tools/**,web/**}"
+      "excludeFiles": "{deploy/**,docs/**,eval/**,finetune/**,supabase/**,tests/**,tools/**,web/**}"
     }
   }
 }

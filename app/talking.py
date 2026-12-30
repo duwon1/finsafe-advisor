@@ -88,6 +88,16 @@ def routes(desk: Desk) -> APIRouter:
         desk.open_talk(response)
         return {"ok": True}
 
+    @router.post("/api/chat/wake", dependencies=[Depends(desk.signed)])
+    def wake() -> dict:
+        """상담 화면이 열릴 때 부른다. AI 서버는 쉬다가 요청이 오면 켜져서, 고객이 첫 말을 쓰는 동안 켜 둔다."""
+        try:
+            desk.models()[0].wake()
+        except Exception as error:   # 못 깨워도 상담 화면은 쓸 수 있어야 한다
+            _failed(error)
+            return {"awake": False}
+        return {"awake": True}
+
     @router.post("/api/chat/say")
     def say(body: Said, here: Talking) -> StreamingResponse:
         """한 줄에 JSON 하나씩 보낸다. 단계가 끝날 때마다 step, 마지막에 done이나 error."""
